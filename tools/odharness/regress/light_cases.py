@@ -909,6 +909,72 @@ def run_lightlook(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+SMALL_OUT = Path(__file__).resolve().parent.parent / "out" / "lightsmall"
+SMALL_GOLDEN = Path(__file__).resolve().parent / "golden" / "light_small.txt"  # BYOND, case light_small
+SMALL_LAMPS = {"switch": (1.4, 1, 0), "airalarm": (1.5, 1, 0), "display": (1.5, 0.7, 0), "firealarm": (1.6, 1, 0),
+               "firealarm_hung": (1.6, 1, 0.5), "firealarm_on": (2.5, 1.5, 0), "r3": (3, 1, 0), "r5": (5, 1, 0),
+               "r7": (7, 0.8, 0)}
+SMALL_TILE_MAX = {0: 3.0, 1: 6.0}  # of 255, a tile's mean off BYOND's, by look
+
+
+def tile_means(img, n=15):
+    """Mean level of each tile of a square n-tile view, rows from the north"""
+    h, w = img.shape[:2]
+    t = min(h, w) / n
+    x0, y0 = (w - t * n) / 2, (h - t * n) / 2
+    g = img.astype(np.float64).mean(axis=2)
+    return np.array([[g[round(y0 + j * t):round(y0 + (j + 1) * t), round(x0 + i * t):round(x0 + (i + 1) * t)].mean()
+                      for i in range(n)] for j in range(n)])
+
+
+def run_lightsmall(case, golden, odh, Probe, ProbeError):
+    """tg's small lights (light switch, air alarm, fire alarm) and larger ones, one at a time on a white open floor
+    (scenes/enginelight -D ENGINE -D SMALL): each tile's mean against the BYOND golden of the server case light_small,
+    in both looks. The Cast shadows look took tg's falloff at the lamp itself, which no tile corner is near: small
+    lights were up to 1.8 times too bright on their own tile and stopped short of the next."""
+    SMALL_OUT.mkdir(parents=True, exist_ok=True)
+    want = {}
+    for line in SMALL_GOLDEN.read_text("utf-8").splitlines():
+        if "\t" in line:
+            name, row = line.split("\t")
+            want.setdefault(name.split()[0], []).append([int(v) * 0.255 for v in row.split()])
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "enginelight", 520, 540, "--od-only", "--wait", 0, "-D", "ENGINE", "-D", "SMALL", "--cvar", p.cvar)
+    fails, lines = [], []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.engine_lighting", "true")
+        last = {}
+        for name, (rng, power, offy) in SMALL_LAMPS.items():
+            ref = np.array(want[name])
+            p.command(f"small {rng} {power} {offy}")
+            for look in (0, 1):
+                p.set_cvar("opendream.light_look", str(look))
+                look_drawn(p, look == 1)
+                deadline = time.time() + 5
+                img = settled(p)
+                while time.time() < deadline and (img is None or np.array_equal(img, last.get(look))):
+                    img = settled(p)
+                last[look] = img
+                if img is None:
+                    fails.append(f"{case}: {name}: no frame")
+                    continue
+                Image.fromarray(img.astype(np.uint8)).save(SMALL_OUT / f"{name}_look{look}.png")
+                got = tile_means(img)
+                worst = float(np.abs(got - ref).max())
+                line = (f"{name} range {rng} power {power} look {look}: BYOND / OD at 0-4 tiles east "
+                        + ", ".join(f"{ref[7, 7 + d]:.0f}/{got[7, 7 + d]:.0f}" for d in range(5))
+                        + f", diagonal {ref[6, 8]:.0f}/{got[6, 8]:.0f}; worst tile off by {worst:.1f}")
+                lines.append(line)
+                print(f"  {case}: {line}")
+                if worst > SMALL_TILE_MAX[look]:
+                    fails.append(f"{case}: light is not as bright as BYOND's: {line}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    (SMALL_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails
+
+
 WALLS_OUT = Path(__file__).resolve().parent.parent / "out" / "lightwalls"
 WALL_SIDE_SHARE = 0.75   # a lit wall's far quarter against its near quarter, at least
 

@@ -109,7 +109,7 @@ CASE_CATS = {
     # light_cases.py, flash_cases.py, drift_cases.py, lightfx_cases.py
     "enginelight": "light", "lightship": "light shuttle", "dynlight": "light", "lightseam": "light shuttle",
     "lightdock": "light shuttle", "lightheld": "light shuttle", "lightlaunch": "light shuttle", "lightlook": "light",
-    "lightwalls": "light sight", "shuttleflash": "shuttle light render", "driftfilm": "movement",
+    "lightwalls": "light sight", "lightsmall": "light", "shuttleflash": "shuttle light render", "driftfilm": "movement",
     "driftship": "movement shuttle", "lightfx": "light",
     # fov_cases.py, bake_cases.py, click_cases.py, state, tooltip, walkhitch, filepick, anim_cases.py
     "fovglide": "sight", "fovworldup": "sight", "fovlevels": "sight", "zlight": "sight light", "fovfeather": "sight",

@@ -21,6 +21,9 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Static lights drawn per pixel in the last frame (test probe)</summary>
     public static int Lights14Drawn;
 
+    /// <summary>engine_light14_body.swsl falloffRing: the light reaches this far past its range</summary>
+    private const float Light14Ring = 0.6f;
+
     private bool Look14 => _configManager.GetCVar(OpenDreamCVars.LightLook) == 1;
 
     /// <summary>The static lights of the eye's map round the view, in the view's tiles (after the layers)</summary>
@@ -135,13 +138,15 @@ internal sealed partial class DreamViewOverlay {
             shader.SetParameter("center", light.Center);
             shader.SetParameter("origin", light.Origin);
             shader.SetParameter("range", light.Range);
+            var extent = light.Range + Light14Ring;
+            shader.SetParameter("extent", extent);
             shader.SetParameter("height", light.Height);
             shader.SetParameter("cone", light.Cone);
             shader.SetParameter("dirAngle", light.DirAngle);
             shader.SetParameter("lightColor", new Vector4(light.Color.R, light.Color.G, light.Color.B, 1));
             handle.UseShader(shader);
-            var corner = (light.Center - new Vector2(light.Range) + positionOffset) * IconSize;
-            handle.DrawTextureRect(Texture.White, Box2.FromDimensions(corner, new Vector2(2 * light.Range * IconSize)));
+            var corner = (light.Center - new Vector2(extent) + positionOffset) * IconSize;
+            handle.DrawTextureRect(Texture.White, Box2.FromDimensions(corner, new Vector2(2 * extent * IconSize)));
             Lights14Drawn++;
         }
 

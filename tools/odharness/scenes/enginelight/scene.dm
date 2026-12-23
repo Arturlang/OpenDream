@@ -6,6 +6,7 @@
 //    falloff, over 1 scaled down, round to 1/64; light.dmi "" is tg's corner weight map);
 //  - -D ENGINE: the engine (od_light_plane, od_set_light), no lighting objects.
 // Sources: white 4/1, orange 5/1.5 (over 1), blue on a turf 3/1, negative white 3/-1 by the orange, green 2/0.8.
+// -D SMALL: no sources and no walls at start, a white floor (the frame is the light); verb "small" puts one lamp at 8,8.
 // Verbs: "nv" (cutoff 10, colours 10,25,10), "plain" (cutoff 0), "lampoff" / "lampon" (the white lamp).
 
 // ENGINE: engine sources only; BOTH: tg's lighting objects and the engine's sources, as /tg/ on OD (each player picks
@@ -72,9 +73,18 @@
 	icon_state = "floor"
 	plane = FLOOR_PLANE
 
+#ifdef SMALL
+/turf/floor
+	icon_state = "white"
+#endif
+
 /turf/wall
 	icon = 'light.dmi'
+#ifdef SMALL
+	icon_state = "white"
+#else
 	icon_state = "wall"
+#endif
 	plane = FLOOR_PLANE
 	opacity = 1
 
@@ -260,6 +270,12 @@ var/turf/blue_turf
 
 /world/New()
 	..()
+#ifdef SMALL
+	od_light_plane(LIGHTING_PLANE, 0.01, 20)
+	for(var/turf/T in world)
+		od_light_tile(T)
+	return
+#endif
 	// A short wall south-east of the white lamp, a short wall by the orange lamp (the viewer at 8,8 sees both sides)
 	for(var/y in 2 to 4)
 		new /turf/wall(locate(6, y, 1))
@@ -476,6 +492,16 @@ var/list/holes = list()
 // The round's choice for every player (as /tg/'s OD_ENGINE_LIGHTING_ONLY): 1 the engine's light for all, 0 each picks
 /mob/viewer/verb/force(on as num)
 	od_light_force(on)
+
+#ifdef SMALL
+/mob/viewer/verb/small(range as num, power as num, offy as num)
+	var/obj/lamp/L = length(lamps) ? lamps[1] : null
+	if(!L)
+		L = new(locate(8, 8, 1))
+		L.icon = null
+		lamps += L
+	od_set_light(L, range, power, "#FFFFFF", 1, 360, NORTH, 0, offy)
+#endif
 
 /client
 	fps = 60

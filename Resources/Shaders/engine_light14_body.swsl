@@ -1,5 +1,6 @@
 // The Cast shadows look: one static light per pixel, added to (or taken from) the light the layers left black. tg's
-// falloff at the pixel's own place (1 - sqrt(d^2 + height) / range, times power; a cone fades 30 degrees past its edge),
+// falloff (1 - sqrt(d^2 + height) / range, times power; a cone fades 30 degrees past its edge) as the mean of 8 points
+// round the pixel: tg takes it at tile corners and mixes them, so a lamp's own tile never has the peak at the lamp,
 // times the share of points of the light (a small square) whose lines reach the pixel past the walls of every grid,
 // each in its own frame (engine_walls.swsl seenAreaSized; the square's half side lightSoft, 0: hard shadows): soft
 // shadows that follow turned and moving ships. A wall takes the light of its open sides. Same sources as the tg look.
@@ -8,6 +9,7 @@ light_mode unshaded;
 uniform highp vec2 center; // the light, view tiles
 uniform highp vec2 origin; // where its shadows are cast from: the centre, kept inside its own tile
 uniform highp float range;
+uniform highp float extent; // half side of the quad: the range and falloffRing
 uniform highp float height;
 uniform highp float cone; // the fan's whole angle in degrees; 360 or more: none
 uniform highp float dirAngle; // the fan's middle, degrees clockwise from north in the view
@@ -15,12 +17,12 @@ uniform highp vec4 lightColor; // colour times |power|
 uniform highp float lightSoft; // half side of the light square (feathering); 0: a point, hard shadows
 #include "/Shaders/engine_walls.swsl"
 
-void fragment() {
-    // UV.y goes up the map here (the quad is drawn into a flipped render target)
-    highp vec2 p = center - vec2(range) + UV * 2.0 * range;
-    highp vec2 d = p - center;
+// Tiles; with it each tile's mean is tg's within 5 of 255 at every range
+const highp float falloffRing = 0.6;
+
+highp float falloffAt(highp vec2 d) {
     highp float f = 1.0 - clamp(sqrt(dot(d, d) + height) / max(1.0, range), 0.0, 1.0);
-    if (cone < 360.0 && cone > 0.0) {
+    if (f > 0.0 && cone < 360.0 && cone > 0.0) {
         // tg's delta_to_angle: 0 north, clockwise
         highp float a = degrees(atan(d.x, d.y));
         if (a < 0.0)
@@ -30,6 +32,18 @@ void fragment() {
             delta = 360.0 - delta;
         f = max(f * (1.0 - max(delta - cone / 2.0, 0.0) / 30.0), 0.0);
     }
+    return f;
+}
+
+void fragment() {
+    // UV.y goes up the map here (the quad is drawn into a flipped render target)
+    highp vec2 p = center - vec2(extent) + UV * 2.0 * extent;
+    highp float f = 0.0;
+    for (int i = 0; i < 8; i++) {
+        highp float a = (float(i) + 0.5) * 0.78539816;
+        f += falloffAt(p - center + falloffRing * vec2(cos(a), sin(a)));
+    }
+    f /= 8.0;
     if (f <= 0.0)
         discard;
     highp float seen = seenAreaSized(origin, p, lightSoft);
