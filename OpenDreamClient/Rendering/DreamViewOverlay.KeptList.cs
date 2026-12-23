@@ -1,0 +1,612 @@
+using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
+using Robust.Shared.Map;
+
+namespace OpenDreamClient.Rendering;
+
+// The map's finished sprites kept from frame to frame, in draw order (cvar opendream.kept_list).
+//   - Chunks of 8x8 tiles hold entries: a tile's turf, a tile's area, a movable that stands still. An entry's sprites
+//     are in _listAll while the frame finds the entry unchanged; a change takes out and puts in that entry only.
+//   - All else is made each frame as before ("loose") and merged in: movers, animate(), flicks, client images,
+//     particles, keep-together groups, render targets, screen objects, dim turfs.
+//   - An unchanged entry is one whose kept sprite list (SpriteCache) fits as it is, at the same place. A chunk's plain
+//     turfs are not looked at while their icons, the chunk's TileMarks and the area map are the same.
+//   - Frames with a turned view, other grids in view or an eye on a ship are made as before (ListFallback).
+// A kept sprite is only read after it is made; what a draw gives it is in RendererMetaData.Drawn.
+internal sealed partial class DreamViewOverlay {
+    private enum ListKind : byte { Turf, Area, Movable }
+
+    private sealed class ListEntry {
+        public readonly List<RendererMetaData> Sprites = new();
+        public ListChunk Chunk = default!;
+        public ListKind Kind;
+        /// <summary>Its index in the chunk's movables, or its tile's index in the chunk</summary>
+        public int Index;
+        public uint Seen;
+        public Vector2 DrawPos, SortPos;
+        // A turf or movable: the kept sprite list it was made from
+        public KeptSprites? Kept;
+        public int Version;
+        // An area
+        public DreamIcon? Icon;
+        public ImmutableAppearance? Look;
+    }
+
+    private sealed class ListChunk {
+        public Vector2i Index;
+        public uint Frame;
+        public readonly ListEntry?[] Turfs = new ListEntry?[64], Areas = new ListEntry?[64];
+        public readonly List<ListEntry> Movables = new();
+        // Tiles by bit: with an entry; whose entry fits this frame
+        public ulong TurfLive, TurfSeen, AreaLive, AreaSeen;
+        public int MovablesSeen;
+        /// <summary>Tiles whose turf and area change only with Icons, Marks and AreaVersion; those not looked at now</summary>
+        public ulong Plain, Skip;
+        public readonly List<(DreamIcon Icon, ImmutableAppearance? Look, int Version)> Icons = new();
+        public int Marks, AreaVersion;
+    }
+
+    private readonly record struct ListKey(EntityUid Grid, int Z, sbyte SeeVis, MapFormat Format, ColorMatrix ClientColor,
+        int IconSize, int KeptEpoch, bool Ring);
+
+    /// <summary>Frames a movable's sprites are the same before they are kept in the list</summary>
+    private const int ListStillFrames = 2;
+
+    // Sprites that tie up to SortIndex are of one tile or one atom: turf, then area, then loose
+    private const int AreaSortBase = 1 << 19, LooseSortBase = 1 << 20;
+
+    private readonly List<RendererMetaData> _listAll = new(), _listAdds = new(), _listScratch = new(), _listLoose = new();
+    private readonly Dictionary<Vector2i, ListChunk> _listChunks = new();
+    private readonly Stack<ListChunk> _listChunkPool = new();
+    private readonly List<Vector2i> _listChunksOld = new();
+    private ListKey _listKey;
+    private ListChunk? _listLastChunk;
+    private bool _listOn;
+    private uint _listFrame;
+    private int _listGone, _listAreaSprites;
+    private EntityUid _listGrid;
+    private int _listZ;
+    /// <summary>Steps when the kept sprite lists are dropped as a whole</summary>
+    private int _keptEpoch;
+
+    /// <summary>Since start (test probe "keptlist"): frames with the list, tiles not looked at, sprites from the list,
+    /// loose sprites, sprites put in and taken out</summary>
+    public static long ListFrames, ListTilesSkipped, ListSprites, ListLooseSprites, ListPutIn, ListTakenOut;
+    /// <summary>Main map frames made as before, by reason (test probe)</summary>
+    public static readonly Dictionary<string, long> ListFallback = new();
+    /// <summary>Main map: stopwatch ticks in CollectVisibleSprites, and its calls (test probe)</summary>
+    public static long CollectTicks, CollectCalls;
+
+    private string? ListRefusal(string? mapControlId) {
+        if (mapControlId != null || !_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.KeptList))
+            return "off";
+        if (_viewGridRank != 0)
+            return "eye on a ship";
+        if (_cameraTurned || !_viewIsWorld)
+            return "turned view";
+        if (_otherGrids.Count > 0)
+            return "other grids";
+        if (!_spriteCacheOn || !_turfCacheOn)
+            return "sprite cache off";
+        if (_bakeOn || TurfBakeActive || SpriteCacheVerify || MissWhyOn || KeepCountOn)
+            return "probe or bake";
+        return null;
+    }
+
+    private void StartList(EntityUid gridUid, int z, sbyte seeVis, string? mapControlId) {
+        var refusal = ListRefusal(mapControlId);
+        _listOn = refusal == null;
+        if (refusal != null) {
+            if (mapControlId != null)
+                return;
+            if (refusal != "off")
+                ListFallback[refusal] = ListFallback.GetValueOrDefault(refusal) + 1;
+            ResetList();
+            return;
+        }
+
+        var key = new ListKey(gridUid, z, seeVis, _interfaceManager.MapFormat, _interfaceManager.ClientColor, IconSize,
+            _keptEpoch, _multizRing);
+        if (key != _listKey) {
+            ResetList();
+            _listKey = key;
+        }
+
+        ListFrames++;
+        _listFrame++;
+        _listGrid = gridUid;
+        _listZ = z;
+        _listLastChunk = null;
+        _sortIndex = LooseSortBase;
+    }
+
+    private void ResetList() {
+        if (_listChunks.Count == 0 && _listAll.Count == 0)
+            return;
+
+        foreach (var chunk in _listChunks.Values)
+            EmptyChunk(chunk);
+        _listChunks.Clear();
+        _listLastChunk = null;
+        // The last drawn frame can still show them
+        _drawnMetaData.AddRange(_listAll);
+        _listAll.Clear();
+        _listGone = 0;
+    }
+
+    private ListChunk ListChunkOf(Vector2i tile) {
+        var index = TileMarks.ChunkOf(tile);
+        var chunk = _listLastChunk;
+        if (chunk == null || chunk.Index != index) {
+            if (!_listChunks.TryGetValue(index, out chunk)) {
+                chunk = _listChunkPool.Count > 0 ? _listChunkPool.Pop() : new ListChunk();
+                chunk.Index = index;
+                chunk.Frame = 0;
+                chunk.Plain = 0;
+                chunk.Icons.Clear();
+                _listChunks.Add(index, chunk);
+            }
+
+            _listLastChunk = chunk;
+        }
+
+        if (chunk.Frame != _listFrame)
+            StartChunk(chunk);
+        return chunk;
+    }
+
+    /// <summary>The chunk's first use in the frame: may its plain tiles be left as they are?</summary>
+    private void StartChunk(ListChunk chunk) {
+        chunk.Frame = _listFrame;
+        chunk.TurfSeen = chunk.AreaSeen = 0;
+        chunk.MovablesSeen = 0;
+        var marks = TileMarks.Shared.Count(chunk.Index, _listZ);
+        var same = chunk.Marks == marks && chunk.AreaVersion == _areaSystem.Version;
+        for (var i = 0; same && i < chunk.Icons.Count; i++) {
+            var (icon, look, version) = chunk.Icons[i];
+            same = icon.TreeVersion == version && icon.TreeReadIsPure() && ReferenceEquals(icon.Appearance, look);
+        }
+
+        if (!same && !ListBreak) {
+            chunk.Plain = 0;
+            chunk.Icons.Clear();
+            chunk.Marks = marks;
+            chunk.AreaVersion = _areaSystem.Version;
+        }
+
+        chunk.Skip = chunk.Plain;
+    }
+
+    /// <summary>The tile's turf and area are in the list and did not change</summary>
+    private bool ListTileSame(Vector2i tile) {
+        var chunk = ListChunkOf(tile);
+        var bit = 1UL << TileMarks.IndexOf(tile);
+        if ((chunk.Skip & bit) == 0)
+            return false;
+
+        chunk.TurfSeen |= bit;
+        chunk.AreaSeen |= chunk.AreaLive & bit;
+        TurfCacheHits++;
+        ListTilesSkipped++;
+        return true;
+    }
+
+    /// <summary>
+    /// After a tile's turf was handled: its area, and whether the tile may be left alone while nothing it is made from
+    /// changes. <paramref name="kept"/>: the turf is in the list.
+    /// </summary>
+    private void ListTileRest(Vector2i tile, uint typeId, DreamIcon turfIcon, bool kept, Vector2 position, sbyte seeVis) {
+        var chunk = ListChunkOf(tile);
+        var at = TileMarks.IndexOf(tile);
+        var bit = 1UL << at;
+        var areaPlain = ListArea(chunk, at, bit, tile, position, seeVis, kept);
+        if (!kept || !areaPlain || turfIcon.Appearance == null || !turfIcon.TreeReadIsPure() || ShowsVisContents(turfIcon) ||
+            !ReferenceEquals(turfIcon, _appearanceSystem.GetTurfIcon(typeId)))
+            return;
+
+        chunk.Plain |= bit;
+        WatchIcon(chunk, turfIcon);
+        if (_areaSystem.TryGetAreaAppearance(tile.X, tile.Y, _listZ, out var areaLook))
+            WatchIcon(chunk, _appearanceSystem.GetTurfIcon(areaLook));
+    }
+
+    private static void WatchIcon(ListChunk chunk, DreamIcon icon) {
+        foreach (var known in chunk.Icons) {
+            if (ReferenceEquals(known.Icon, icon))
+                return;
+        }
+
+        chunk.Icons.Add((icon, icon.Appearance, icon.TreeVersion));
+    }
+
+    private static bool ShowsVisContents(DreamIcon icon) {
+        if (icon.Appearance is { VisContents.Length: > 0 })
+            return true;
+        foreach (var underlay in icon.Underlays) {
+            if (ShowsVisContents(underlay))
+                return true;
+        }
+
+        foreach (var overlay in icon.Overlays) {
+            if (ShowsVisContents(overlay))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The area's sprites on a tile; false: they can change with no change of the area's icon</summary>
+    private bool ListArea(ListChunk chunk, int at, ulong bit, Vector2i tile, Vector2 position, sbyte seeVis, bool turfKept) {
+        var icon = _areaSystem.GetAreaIcon(tile.X, tile.Y, _listZ);
+        if (icon == null || icon.Appearance!.Invisibility > seeVis)
+            return true;
+
+        var pure = icon.TreeReadIsPure() && !ShowsVisContents(icon);
+        var entry = chunk.Areas[at];
+        // Kept only with its turf: the two can tie, and then the area goes after the turf
+        if (entry != null && turfKept && pure && ReferenceEquals(entry.Icon, icon) &&
+            ReferenceEquals(entry.Look, icon.Appearance) && entry.Version == icon.TreeVersion) {
+            chunk.AreaSeen |= bit;
+            return true;
+        }
+
+        if (entry != null)
+            TakeOut(entry);
+
+        var first = _spriteContainer.Count;
+        AddAreaSprites(tile, _listZ, position, seeVis);
+        if (!turfKept || !pure)
+            return false;
+        for (var i = first; i < _spriteContainer.Count; i++) {
+            if (!MayList(_spriteContainer[i]))
+                return false;
+        }
+
+        entry = new ListEntry { Kind = ListKind.Area, Icon = icon, Look = icon.Appearance, Version = icon.TreeVersion };
+        var sortFirst = first < _spriteContainer.Count ? _spriteContainer[first].SortIndex : 0;
+        for (var i = first; i < _spriteContainer.Count; i++)
+            PutIn(entry, _spriteContainer[i], Vector2.Zero, Vector2.Zero, AreaSortBase - sortFirst);
+        ProbeAreaSprites -= entry.Sprites.Count; // Counted with the list
+        _spriteContainer.RemoveRange(first, _spriteContainer.Count - first);
+        AddEntry(entry, chunk, at);
+        return true;
+    }
+
+    /// <summary>
+    /// A kept sprite list that fits this frame: its sprites are in the list, or go in now. False: they are loose, the
+    /// caller adds them.
+    /// </summary>
+    private bool KeepInList(KeptSprites kept, Vector2 drawPos, Vector2 sortPos, ListKind kind) {
+        if (!_listOn)
+            return false;
+
+        var entry = kept.Entry;
+        if (entry != null) {
+            if (ListBreak || (entry.Version == kept.Version && entry.DrawPos == drawPos && entry.SortPos == sortPos)) {
+                SeeEntry(entry);
+                VisTurfsDrawn += kept.VisTurfs;
+                return true;
+            }
+
+            TakeOut(entry);
+        }
+
+        if (kept.StillVersion != kept.Version || kept.StillDraw != drawPos || kept.StillSort != sortPos) {
+            kept.StillVersion = kept.Version;
+            kept.StillDraw = drawPos;
+            kept.StillSort = sortPos;
+            kept.StillFrames = 0;
+            kept.MayList = MayList(kept);
+        }
+
+        if (!kept.MayList || (kind == ListKind.Movable && ++kept.StillFrames < ListStillFrames))
+            return false;
+
+        entry = new ListEntry { Kind = kind, Kept = kept, Version = kept.Version, DrawPos = drawPos, SortPos = sortPos };
+        kept.Entry = entry;
+        foreach (var item in kept.Items)
+            PutIn(entry, item, drawPos - kept.DrawPos, sortPos - kept.SortPos, -kept.SortIndexFirst);
+        // A turf's place is the corner of its tile (ToView - 1), a movable's its middle
+        var tile = kind == ListKind.Turf ? _listTurf : new Vector2i((int)MathF.Floor(sortPos.X), (int)MathF.Floor(sortPos.Y));
+        AddEntry(entry, ListChunkOf(tile), kind == ListKind.Turf ? TileMarks.IndexOf(tile) : 0);
+        VisTurfsDrawn += kept.VisTurfs;
+        return true;
+    }
+
+    /// <summary>The tile whose turf is handled now</summary>
+    private Vector2i _listTurf;
+
+    private static bool MayList(KeptSprites kept) {
+        if (kept.DrawnTargets.Count > 0)
+            return false;
+        foreach (var item in kept.Items) {
+            if (!MayList(item))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Drawing it changes nothing but its Drawn record</summary>
+    private static bool MayList(RendererMetaData item) =>
+        item.KeepTogetherGroup == null && string.IsNullOrEmpty(item.RenderTarget) && !item.IsPlaneMaster && !item.IsScreen &&
+        item.Particles == null && item.Flick == null && item.BakedLayer == null;
+
+    private void PutIn(ListEntry entry, RendererMetaData item, Vector2 move, Vector2 sortMove, int sortMoveIndex) {
+        var sprite = _rendererMetaDataRental.Count > 0 ? _rendererMetaDataRental.Pop() : new RendererMetaData();
+        sprite.Reset();
+        sprite.CopyFrom(item, move, sortMove, item.SortIndex + sortMoveIndex);
+        sprite.GridUid = _listGrid;
+        sprite.GridToView = null;
+        sprite.GridRank = 0;
+        sprite.InList = true;
+        entry.Sprites.Add(sprite);
+        _listAdds.Add(sprite);
+    }
+
+    private void AddEntry(ListEntry entry, ListChunk chunk, int at) {
+        entry.Chunk = chunk;
+        switch (entry.Kind) {
+            case ListKind.Turf:
+                if (chunk.Turfs[at] is { } oldTurf)
+                    TakeOut(oldTurf);
+                chunk.Turfs[at] = entry;
+                chunk.TurfLive |= 1UL << at;
+                entry.Index = at;
+                break;
+            case ListKind.Area:
+                chunk.Areas[at] = entry;
+                chunk.AreaLive |= 1UL << at;
+                entry.Index = at;
+                _listAreaSprites += entry.Sprites.Count;
+                break;
+            default:
+                entry.Index = chunk.Movables.Count;
+                chunk.Movables.Add(entry);
+                break;
+        }
+
+        SeeEntry(entry);
+    }
+
+    private void SeeEntry(ListEntry entry) {
+        var chunk = entry.Chunk;
+        if (chunk.Frame != _listFrame)
+            StartChunk(chunk);
+        entry.Seen = _listFrame;
+        if (entry.Kind == ListKind.Movable)
+            chunk.MovablesSeen++;
+        else if (entry.Kind == ListKind.Turf)
+            chunk.TurfSeen |= 1UL << entry.Index;
+        else
+            chunk.AreaSeen |= 1UL << entry.Index;
+    }
+
+    private void TakeOut(ListEntry entry) {
+        foreach (var sprite in entry.Sprites)
+            sprite.Gone = true;
+        _listGone += entry.Sprites.Count;
+        var chunk = entry.Chunk;
+        switch (entry.Kind) {
+            case ListKind.Turf:
+                chunk.Turfs[entry.Index] = null;
+                chunk.TurfLive &= ~(1UL << entry.Index);
+                chunk.Plain &= ~(1UL << entry.Index);
+                break;
+            case ListKind.Area:
+                chunk.Areas[entry.Index] = null;
+                chunk.AreaLive &= ~(1UL << entry.Index);
+                chunk.Plain &= ~(1UL << entry.Index);
+                _listAreaSprites -= entry.Sprites.Count;
+                break;
+            default:
+                var last = chunk.Movables[^1];
+                chunk.Movables[entry.Index] = last;
+                last.Index = entry.Index;
+                chunk.Movables.RemoveAt(chunk.Movables.Count - 1);
+                break;
+        }
+
+        if (entry.Kept != null)
+            entry.Kept.Entry = null;
+    }
+
+    private void EmptyChunk(ListChunk chunk) {
+        for (var i = 0; i < 64; i++) {
+            if (chunk.Turfs[i] is { } turf)
+                TakeOut(turf);
+            if (chunk.Areas[i] is { } area)
+                TakeOut(area);
+        }
+
+        while (chunk.Movables.Count > 0)
+            TakeOut(chunk.Movables[^1]);
+        _listChunkPool.Push(chunk);
+    }
+
+    /// <summary>After the map's turfs and movables: entries the frame did not see go, and the list gets its changes</summary>
+    private void EndListCollect() {
+        if (!_listOn)
+            return;
+
+        _listChunksOld.Clear();
+        foreach (var chunk in _listChunks.Values) {
+            if (chunk.Frame != _listFrame) {
+                EmptyChunk(chunk);
+                _listChunksOld.Add(chunk.Index);
+                continue;
+            }
+
+            TakeOutTiles(chunk.Turfs, chunk.TurfLive & ~chunk.TurfSeen);
+            TakeOutTiles(chunk.Areas, chunk.AreaLive & ~chunk.AreaSeen);
+            if (chunk.MovablesSeen == chunk.Movables.Count)
+                continue;
+            for (var i = chunk.Movables.Count - 1; i >= 0; i--) {
+                if (chunk.Movables[i].Seen != _listFrame)
+                    TakeOut(chunk.Movables[i]);
+            }
+        }
+
+        foreach (var index in _listChunksOld)
+            _listChunks.Remove(index);
+        _listLastChunk = null;
+
+        ProbeAreaSprites += _listAreaSprites;
+        if (_listGone == 0 && _listAdds.Count == 0)
+            return;
+
+        ListPutIn += _listAdds.Count;
+        ListTakenOut += _listGone;
+        _listAdds.Sort();
+        // The last drawn frame can still show those taken out
+        SortedLists.Patch(_listAll, _listAdds, _listGone > 0 ? static s => s.Gone : null, _drawnMetaData, _listScratch);
+        _listAdds.Clear();
+        _listGone = 0;
+    }
+
+    private void TakeOutTiles(ListEntry?[] entries, ulong tiles) {
+        for (var i = 0; tiles != 0; i++, tiles >>= 1) {
+            if ((tiles & 1) != 0 && entries[i] is { } entry)
+                TakeOut(entry);
+        }
+    }
+
+    /// <summary>The frame's loose sprites, sorted, and the list's into the sprite list</summary>
+    private void MergeList() {
+        if (!_listOn)
+            return;
+
+        ListSprites += _listAll.Count;
+        ListLooseSprites += _spriteContainer.Count;
+        _listLoose.Clear();
+        _listLoose.AddRange(_spriteContainer);
+        SortedLists.Merge(_listAll, _listLoose, _spriteContainer);
+        _listLoose.Clear();
+        if (ListVerifyOn)
+            VerifyListOrder();
+    }
+
+    // Check mode (cvar opendream.kept_list_verify): each frame the map's sprites are made again in full, with no kept
+    // list of any kind, and compared with the list and the loose sprites; then the merged order with a full sort.
+
+    /// <summary>Set while the map's sprites are made again for the check: nothing kept is used or changed</summary>
+    private bool _plainCollect;
+
+    private bool ListVerifyOn => _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.KeptListVerify);
+
+    /// <summary>Since start (test probe): frames and sprites compared, frames that differ, the last difference</summary>
+    public static long ListVerified, ListVerifiedSprites, ListDiffer;
+    public static string? ListLastDiffer;
+
+    /// <summary>Test probe "keptlist break on": changes of still entries are missed (shows that the check finds it)</summary>
+    public static bool ListBreak;
+
+    private readonly List<RendererMetaData> _listCheck = new();
+    private Dictionary<string, (int NetId, RendererMetaData Sprite, RendererMetaData Placeholder)> _drawnTargetOwnersCheck = new();
+
+    private void VerifyList(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, Robust.Shared.Map.Components.MapGridComponent grid,
+        TileRef eyeTile, int eyeZ, sbyte seeVis, SightFlags sight, Box2 lookupBox) {
+        if (!_listOn || !ListVerifyOn)
+            return;
+
+        _listLoose.Clear();
+        _listLoose.AddRange(_spriteContainer);
+        _listCheck.Clear();
+        _listCheck.AddRange(_spriteContainer);
+        _listCheck.AddRange(_listAll);
+        _listCheck.Sort();
+
+        var counts = (_sortIndex, _drawnTargetCopies, VisTurfsDrawn, ProbeAreaSprites, DimTurfs, ProbeHeldEye,
+            HiddenLightsSkipped, EntitiesWorked);
+        (_drawnTargetOwners, _drawnTargetOwnersCheck) = (_drawnTargetOwnersCheck, _drawnTargetOwners);
+        ClearDrawnTargetOwners();
+        _spriteContainer.Clear();
+        _listOn = false;
+        _plainCollect = true;
+        try {
+            CollectMapTurfs(tiles, gridUid, grid, eyeTile, eyeZ, seeVis, sight);
+            CollectMapEntities(tiles, gridUid, grid, eyeTile, seeVis, sight, lookupBox, true);
+            _spriteContainer.Sort();
+            CompareLists();
+        } finally {
+            _plainCollect = false;
+            _listOn = true;
+            (_drawnTargetOwners, _drawnTargetOwnersCheck) = (_drawnTargetOwnersCheck, _drawnTargetOwners);
+            (_sortIndex, _drawnTargetCopies, VisTurfsDrawn, ProbeAreaSprites, DimTurfs, ProbeHeldEye, HiddenLightsSkipped,
+                EntitiesWorked) = counts;
+            _spriteContainer.Clear();
+            _spriteContainer.AddRange(_listLoose);
+            _listLoose.Clear();
+            _listCheck.Clear();
+        }
+    }
+
+    /// <summary>_listCheck (list and loose) against _spriteContainer (made now), both sorted</summary>
+    private void CompareLists() {
+        ListVerified++;
+        ListVerifiedSprites += _spriteContainer.Count;
+        string? why = null;
+        var n = Math.Min(_listCheck.Count, _spriteContainer.Count);
+        for (var i = 0; why == null && i < n; i++) {
+            var a = _listCheck[i];
+            var b = _spriteContainer[i];
+            why = DiffersInList(a, b);
+            var members = a.KeepTogetherGroup?.Count ?? 0;
+            if (why == null && members != (b.KeepTogetherGroup?.Count ?? 0))
+                why = "group count";
+            for (var j = 0; why == null && j < members; j++)
+                why = DiffersInList(a.KeepTogetherGroup![j], b.KeepTogetherGroup![j]);
+            if (why != null)
+                why = $"{i} of {_listCheck.Count} / {_spriteContainer.Count}: {why}: {(a.InList ? "list" : "loose")} {SortWhat(a)} at {a.Position}, made {SortWhat(b)} at {b.Position}";
+        }
+
+        if (why == null && _listCheck.Count != _spriteContainer.Count) {
+            var more = _listCheck.Count > n ? _listCheck[n] : _spriteContainer[n];
+            why = $"count {_listCheck.Count}, made {_spriteContainer.Count}, first over: {SortWhat(more)} at {more.Position}";
+        }
+
+        NoteListDiffer(why);
+    }
+
+    private static string? DiffersInList(RendererMetaData a, RendererMetaData b) {
+        if (Differs(a, b, a.SortIndex, b.SortIndex) is { } why)
+            return why;
+        if (a.GridUid != b.GridUid || a.GridRank != b.GridRank || a.GridToView != b.GridToView) return "grid";
+        if (a.MapFormat != b.MapFormat || a.SortRow != b.SortRow) return "row";
+        if (!ReferenceEquals(a.Particles, b.Particles) || !ReferenceEquals(a.Flick, b.Flick)) return "particles or flick";
+        if (a.MaptextSize != b.MaptextSize) return "maptext size";
+        return null;
+    }
+
+    private void VerifyListOrder() {
+        _listCheck.Clear();
+        _listCheck.AddRange(_spriteContainer);
+        _listCheck.Sort();
+        string? why = null;
+        for (var i = 0; why == null && i < _listCheck.Count; i++) {
+            if (!ReferenceEquals(_listCheck[i], _spriteContainer[i]))
+                why = $"order at {i}: merged {SortWhat(_spriteContainer[i])}, sorted {SortWhat(_listCheck[i])}";
+        }
+
+        _listCheck.Clear();
+        NoteListDiffer(why);
+    }
+
+    private void NoteListDiffer(string? why) {
+        if (why == null)
+            return;
+
+        ListDiffer++;
+        ListLastDiffer = why;
+        if (ListDiffer % 100 == 1)
+            _sawmill.Warning($"KEPTLIST DIFFER {ListDiffer}: {why}");
+    }
+
+    /// <summary>Entries and chunks now (test probe)</summary>
+    public (int Chunks, int Sprites, int Movables) ListStats() {
+        var movables = 0;
+        foreach (var chunk in _listChunks.Values)
+            movables += chunk.Movables.Count;
+        return (_listChunks.Count, _listAll.Count, movables);
+    }
+}

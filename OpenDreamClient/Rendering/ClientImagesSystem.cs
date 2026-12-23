@@ -47,9 +47,13 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
         return result.Count > 0;
     }
 
+    private static void MarkTurf(Vector3 turf) =>
+        TileMarks.Shared.Mark(new Vector2i((int)turf.X, (int)turf.Y), (int)turf.Z);
+
     private void OnAddClientImage(ClientImageOp e) {
         EntityUid ent = _entityManager.GetEntity(e.AttachedEntity);
         if (ent == EntityUid.Invalid) {
+            MarkTurf(e.TurfCoords);
             if (!_turfClientImages.TryGetValue(e.TurfCoords, out var iconList))
                 iconList = new List<NetEntity>();
             iconList.Add(e.ImageEntity);
@@ -65,6 +69,7 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
     private void OnRemoveClientImage(ClientImageOp e) {
         EntityUid ent = _entityManager.GetEntity(e.AttachedEntity);
         if (ent == EntityUid.Invalid) {
+            MarkTurf(e.TurfCoords);
             if (!_turfClientImages.TryGetValue(e.TurfCoords, out var iconList))
                 return;
             iconList.Remove(e.ImageEntity);

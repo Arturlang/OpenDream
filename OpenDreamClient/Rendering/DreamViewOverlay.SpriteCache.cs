@@ -33,6 +33,11 @@ internal sealed partial class DreamViewOverlay {
         public int Version;
         /// <summary>Turfs in vis_contents it draws (the probe counts them as drawn each frame)</summary>
         public long VisTurfs;
+        /// <summary>Its entry in the kept list of the map (KeptList), and since when it stands still</summary>
+        public ListEntry? Entry;
+        public Vector2 StillDraw, StillSort;
+        public int StillVersion, StillFrames;
+        public bool MayList;
         /// <summary>Drawn render targets (no "*"): the sprite, its placeholder (Member -1: an item, else a member of
         /// the item's group) and the target's name</summary>
         public readonly List<(int Item, int Member, int PItem, int PMember, string Name)> DrawnTargets = new();
@@ -142,12 +147,14 @@ internal sealed partial class DreamViewOverlay {
             _spriteCacheOn = on;
             _emptyListsKept = KeepEmptyLists;
             _keptSprites.Clear();
+            _keptEpoch++;
         }
 
         var turfs = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.TurfCache);
         if (turfs != _turfCacheOn) {
             _turfCacheOn = turfs;
             _keptTurfs.Clear();
+            _keptEpoch++;
         }
 
         // Kept lists hold the ring or not: made again when it is turned
@@ -156,6 +163,7 @@ internal sealed partial class DreamViewOverlay {
             _multizRing = ring;
             _keptSprites.Clear();
             _keptTurfs.Clear();
+            _keptEpoch++;
         }
 
         var screen = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.ScreenCache);
@@ -180,7 +188,7 @@ internal sealed partial class DreamViewOverlay {
         // Turfs not drawn for 2 s: their lists go
         _keptTurfsOld.Clear();
         foreach (var (key, kept) in _keptTurfs) {
-            if (_spriteCacheFrame - kept.LastUsed > 120)
+            if (_spriteCacheFrame - kept.LastUsed > 120 && kept.Entry == null)
                 _keptTurfsOld.Add(key);
         }
 
@@ -432,7 +440,7 @@ internal sealed partial class DreamViewOverlay {
     private bool TryKeptSprites(EntityUid uid, DMISpriteComponent sprite, Vector2 drawPos, Vector2 sortPos,
         sbyte seeVis, out bool cacheable) {
         cacheable = false;
-        if (!_spriteCacheOn)
+        if (!_spriteCacheOn || _plainCollect)
             return false;
         if (_imagesSystem.TryGetClientImages(uid, null, out _)) {
             SpriteCacheSkips[0]++;
@@ -491,7 +499,8 @@ internal sealed partial class DreamViewOverlay {
             SpriteCacheHits++;
         }
 
-        AddKept(kept, drawPos - kept.DrawPos, sortPos - kept.SortPos);
+        if (!KeepInList(kept, drawPos, sortPos, ListKind.Movable))
+            AddKept(kept, drawPos - kept.DrawPos, sortPos - kept.SortPos);
         return true;
     }
 
@@ -502,7 +511,7 @@ internal sealed partial class DreamViewOverlay {
     private bool TryKeptTurf(DreamIcon turfIcon, (EntityUid, Vector2i, int) key, Vector3 turfCoords, Vector2 position,
         sbyte seeVis, out bool cacheable) {
         cacheable = false;
-        if (!_turfCacheOn)
+        if (!_turfCacheOn || _plainCollect)
             return false;
         if (_imagesSystem.TryGetClientImages(EntityUid.Invalid, turfCoords, out _)) {
             NoteMiss("turf", "not kept: client images", turfIcon.Appearance);
@@ -541,7 +550,8 @@ internal sealed partial class DreamViewOverlay {
         kept.Misses = 0;
         kept.LastUsed = _spriteCacheFrame;
         TurfCacheHits++;
-        AddKept(kept, position - kept.DrawPos, position - kept.SortPos);
+        if (!KeepInList(kept, position, position, ListKind.Turf))
+            AddKept(kept, position - kept.DrawPos, position - kept.SortPos);
         return true;
     }
 

@@ -1300,6 +1300,36 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "keptlist": {
+                        // keptlist [reset|break on|off]: the map's kept sprite list (PERF-76; cvars opendream.kept_list,
+                        // opendream.kept_list_verify), counters since start or reset; break: changes are missed
+                        if (parts.Length > 3 && parts[2] == "break")
+                            SetSwitch("DreamViewOverlay.ListBreak", DreamViewOverlay.ListBreak, v => DreamViewOverlay.ListBreak = v, parts[3] == "on");
+                        if (parts.Length > 2 && parts[2] == "reset") {
+                            DreamViewOverlay.ListVerified = DreamViewOverlay.ListVerifiedSprites = DreamViewOverlay.ListDiffer = 0;
+                            DreamViewOverlay.ListLastDiffer = null;
+                            DreamViewOverlay.ListFallback.Clear();
+                        }
+
+                        var fallback = new Dictionary<string, object?>();
+                        foreach (var (k, v) in DreamViewOverlay.ListFallback)
+                            fallback[k] = v;
+                        var listNow = IoCManager.Resolve<IOverlayManager>().TryGetOverlay<DreamViewOverlay>(out var listView)
+                            ? listView.ListStats() : default;
+                        Write(resources, root, id, new() {
+                            ["on"] = cfg.GetCVar(OpenDreamCVars.KeptList), ["verify"] = cfg.GetCVar(OpenDreamCVars.KeptListVerify),
+                            ["verified"] = DreamViewOverlay.ListVerified, ["verified_sprites"] = DreamViewOverlay.ListVerifiedSprites,
+                            ["differ"] = DreamViewOverlay.ListDiffer, ["last"] = DreamViewOverlay.ListLastDiffer,
+                            ["frames"] = DreamViewOverlay.ListFrames, ["tiles_skipped"] = DreamViewOverlay.ListTilesSkipped,
+                            ["list_sprites"] = DreamViewOverlay.ListSprites, ["loose_sprites"] = DreamViewOverlay.ListLooseSprites,
+                            ["put_in"] = DreamViewOverlay.ListPutIn, ["taken_out"] = DreamViewOverlay.ListTakenOut,
+                            ["chunks_now"] = listNow.Chunks, ["sprites_now"] = listNow.Sprites, ["movables_now"] = listNow.Movables,
+                            ["fallback"] = fallback, ["collects"] = DreamViewOverlay.CollectCalls,
+                            ["collect_ms"] = DreamViewOverlay.CollectTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
                     case "parallelcollect": {
                         // parallelcollect [reset]: entities looked at on workers / on the main thread, kept lists the
                         // workers found to fit, frames with workers, verify compares and differences (PERF-47; cvars

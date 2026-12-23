@@ -417,6 +417,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
             icon = new DreamIcon(_spriteSystem.RenderTargetPool, _interfaceManager, _gameTiming, _clyde, this,
                 e.StartAppearanceId ?? e.TargetAppearanceId);
             _animatedTurfs[key] = icon;
+            TileMarks.Shared.Mark(new Vector2i(key.X, key.Y), key.Z);
         }
 
         icon.StartAppearanceAnimation(targetAppearance, e.Duration, e.Easing, e.Loop, e.Flags, e.Delay, e.ChainAnim, e.Tag,
@@ -612,6 +613,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
             switch (e.ClientRef.Type) {
                 case ClientObjectReference.RefType.Turf:
                     _turfFlicks[(e.ClientRef.TurfX, e.ClientRef.TurfY, e.ClientRef.TurfZ)] = flick;
+                    TileMarks.Shared.Mark(new Vector2i(e.ClientRef.TurfX, e.ClientRef.TurfY), e.ClientRef.TurfZ);
                     break;
                 case ClientObjectReference.RefType.Entity: {
                     if (!_entityManager.TryGetEntity(e.ClientRef.Entity, out var entity))

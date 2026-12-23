@@ -89,6 +89,15 @@ internal sealed partial class DreamViewOverlay {
         _preSight = sight;
         _preLookupBox = lookupBox;
         _preTiles = tiles;
+        if (_plainCollect) {
+            for (var j = 0; j < _preCount; j++) {
+                LookAtEntity(j, false, legacy: true);
+                _pre[j].KeptSame = false;
+            }
+
+            return;
+        }
+
         StartKeptLooks(mainView);
         var parallel = mainView && _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.ParallelCollect);
         if (parallel) {
@@ -500,7 +509,8 @@ internal sealed partial class DreamViewOverlay {
         kept.Misses = 0;
         kept.LastUsed = _spriteCacheFrame;
         SpriteCacheHits++;
-        AddKept(kept, drawPos - kept.DrawPos, sortPos - kept.SortPos);
+        if (!KeepInList(kept, drawPos, sortPos, ListKind.Movable))
+            AddKept(kept, drawPos - kept.DrawPos, sortPos - kept.SortPos);
         return true;
     }
 }

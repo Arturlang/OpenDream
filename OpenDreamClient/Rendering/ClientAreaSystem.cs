@@ -14,9 +14,12 @@ public sealed partial class ClientAreaSystem : EntitySystem {
     private int _width, _height;
     private bool _draw = true;
 
+    /// <summary>Steps on each change of the area map or the areas' looks</summary>
+    public int Version { get; private set; }
+
     public override void Initialize() {
         SubscribeNetworkEvent<AreaMapEvent>(OnAreaMap);
-        _cfg.OnValueChanged(OpenDreamCVars.DrawAreas, v => _draw = v, true);
+        _cfg.OnValueChanged(OpenDreamCVars.DrawAreas, v => { _draw = v; Version++; }, true);
     }
 
     public override void Shutdown() {
@@ -25,6 +28,7 @@ public sealed partial class ClientAreaSystem : EntitySystem {
     }
 
     private void OnAreaMap(AreaMapEvent e) {
+        Version++;
         if (e.Full || e.Width != _width || e.Height != _height) {
             if (e.Full)
                 _areaAppearance.Clear();

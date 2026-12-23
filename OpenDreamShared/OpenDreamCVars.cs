@@ -112,6 +112,18 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> KeptLooks =
         CVarDef.Create("opendream.kept_looks", true, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Client: the finished sprites of still turfs and movables of the map stay in one sorted list from frame to frame
+    /// (PERF-76), in chunks of 8x8 tiles; only what changed or moves is made and merged in. Off: the whole list is
+    /// made each frame.
+    /// </summary>
+    public static readonly CVarDef<bool> KeptList =
+        CVarDef.Create("opendream.kept_list", false, CVar.CLIENTONLY);
+
+    /// <summary>Client, tests: each frame the map's sprites are also made in full and compared with the kept list (slow)</summary>
+    public static readonly CVarDef<bool> KeptListVerify =
+        CVarDef.Create("opendream.kept_list_verify", false, CVar.CLIENTONLY);
+
     /// <summary>Client, tests: each worker's or kept look is worked out again on the main thread and compared (slow)</summary>
     public static readonly CVarDef<bool> ParallelCollectVerify =
         CVarDef.Create("opendream.parallel_collect_verify", false, CVar.CLIENTONLY);

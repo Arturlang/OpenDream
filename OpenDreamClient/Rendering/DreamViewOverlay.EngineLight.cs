@@ -284,6 +284,7 @@ internal sealed partial class DreamViewOverlay {
             // Kept lists hold what was hidden or drawn with the old set
             _keptSprites.Clear();
             _keptTurfs.Clear();
+            _keptEpoch++;
         }
 
         var hiding = EngineLightChosen && _engineLightHidden.Count > 0 &&
@@ -293,6 +294,7 @@ internal sealed partial class DreamViewOverlay {
             // Kept sprite lists were made with the other choice (PERF-16 sprite cache)
             _keptSprites.Clear();
             _keptTurfs.Clear();
+            _keptEpoch++;
             RequestRedraw();
         }
     }

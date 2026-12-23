@@ -306,6 +306,12 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
     private void HandleTileChanged(ref TileChangedEvent ev) {
         LoopStats.DipAdd("light_dirty_tile", 1);
+        var z = _levelSystem.GetZ(ev.Entity);
+        foreach (var change in ev.Changes) {
+            if (change.NewTile != change.OldTile)
+                TileMarks.Shared.Mark(change.GridIndices, z);
+        }
+
         // A level's tiles go to the marks by place, as opaque movables' moves: the server's PVS sends far chunks of
         // tiles again while the player walks (thousands a step at a multi-z hole)
         if (!OpacityMarks.AreaOff && !OpacityMarks.TilesOff && IsLevelGrid(ev.Entity)) {

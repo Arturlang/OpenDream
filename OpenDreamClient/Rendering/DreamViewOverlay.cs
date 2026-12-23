@@ -845,7 +845,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     // Drawn render targets (no "*") of this frame's sprites: name -> the atom that keeps the name
-    private readonly Dictionary<string, (int NetId, RendererMetaData Sprite, RendererMetaData Placeholder)> _drawnTargetOwners = new();
+    private Dictionary<string, (int NetId, RendererMetaData Sprite, RendererMetaData Placeholder)> _drawnTargetOwners = new();
     private int _drawnTargetCopies;
 
     private void ClearDrawnTargetOwners() {
@@ -2226,6 +2226,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         //all sprites with render targets get handled first - these are ordered by sprites.Sort(), so we can just iterate normally
         foreach (var sprite in _spriteContainer) {
+            if (sprite.InList)
+                sprite.ClearDrawn();
             // Not for a sprite that only fills a render target: an empty plane is freed in the next frame and made
             // again, a full size render target each frame (TG-43)
             var plane = sprite.IsPlaneMaster || string.IsNullOrEmpty(sprite.RenderTarget)
@@ -2578,15 +2580,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 worldAABB, Box2 lookupBox, string? mapControlId) {
+        var collectStart = System.Diagnostics.Stopwatch.GetTimestamp();
         ProbeAreaSprites = 0;
         _spriteContainer.Clear();
         _sortIndex = 0;
         ClearDrawnTargetOwners();
         SpriteCacheFrameStart();
 
-        // This exists purely because the tiebreaker var needs to exist somewhere
-        // It's set to 0 again before every unique call to ProcessIconComponents
-        int tValue;
         var eyeZ = _levelSystem.GetZ(gridUid);
         var bakeProbe = TurfBakeActive && mapControlId == null;
         if (bakeProbe)
@@ -2595,6 +2595,61 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // Visible turf sprites; with Line of sight, the hidden ones dim
         StartDimHidden(gridUid, mapControlId == null);
         PlanTurfBake(tiles, gridUid, grid, eyeTile, eyeZ, seeVis, sight, mapControlId);
+        StartList(gridUid, eyeZ, seeVis, mapControlId);
+        CollectMapTurfs(tiles, gridUid, grid, eyeTile, eyeZ, seeVis, sight, bakeProbe);
+
+        if (bakeProbe)
+            TurfBakeFrameEnd();
+        AddBakedChunkSprites(gridUid);
+
+        // Turfs of the other grids on the map, each in its own frame
+        foreach (var other in _otherGrids)
+            CollectOtherGridTurfs(other, tiles, eyeTile, seeVis, sight, worldAABB);
+
+        _turfSortId = 0;
+        SplitMark(2);
+        if (mapControlId == null)
+            KeepFrameStart();
+
+        // Visible entities
+        using (var _ = _prof.Group("process entities")) {
+            ProbeHeldEye = 0;
+            CollectMapEntities(tiles, gridUid, grid, eyeTile, seeVis, sight, lookupBox, mapControlId == null);
+            EndListCollect();
+            VerifyList(tiles, gridUid, grid, eyeTile, eyeZ, seeVis, sight, lookupBox);
+            DrawHeldEye();
+            _drawnEyeDrawnNow = false;
+        }
+
+        SplitMark(3);
+        ApplyCamera();
+        CollectScreenObjects(seeVis, DrawBox(worldAABB).BottomLeft, mapControlId);
+        SplitMark(4);
+
+        using (_prof.Group("sort sprites")) {
+            var sortStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            SortSprites(mapControlId == null);
+            MergeList();
+            var placeStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            SortTicks += placeStart - sortStart;
+            if (_interfaceManager.MapFormat == MapFormat.Side)
+                PlaceSpanningSprites(_spriteContainer);
+            PlaceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - placeStart;
+            _perfSprites = _spriteContainer.Count;
+        }
+
+        SplitMark(5);
+        if (mapControlId == null) {
+            CollectTicks += System.Diagnostics.Stopwatch.GetTimestamp() - collectStart;
+            CollectCalls++;
+        }
+    }
+
+    /// <summary>The turfs of the eye's grid (dim ones too), with their areas</summary>
+    private void CollectMapTurfs(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, int eyeZ, sbyte seeVis, SightFlags sight, bool bakeProbe = false) {
+        // This exists purely because the tiebreaker var needs to exist somewhere
+        // It's set to 0 again before every unique call to ProcessIconComponents
+        int tValue;
         foreach (var tile in tiles) {
             if (tile == null)
                 continue;
@@ -2607,6 +2662,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
 
             Vector2i tilePos = eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY);
+            if (_listOn && ListTileSame(tilePos))
+                continue;
+
+            _listTurf = tilePos;
             TileRef tileRef = _mapSystem.GetTileRef(gridUid, grid, tilePos);
             MapCoordinates worldPos = _mapSystem.GridTileToWorld(gridUid, grid, tilePos);
             if (TileBaked(tilePos)) {
@@ -2638,6 +2697,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             // PERF-16 part 5: the turf's sprites of the last frame while its icon tree is the same
             var firstSortIndex = _sortIndex;
             var turfCacheable = false;
+            var turfKept = false;
             if (MissWhyOn && flick != null)
                 NoteMiss("turf", "not kept: flick", turfIcon.Appearance);
             if (flick != null || !TryKeptTurf(turfIcon, turfKey, turfCoords, turfPosition, seeVis, out turfCacheable)) {
@@ -2645,141 +2705,112 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 ProcessIconComponents(turfIcon, turfPosition, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
                 if (turfCacheable)
                     StoreKeptTurf(turfKey, first, firstSortIndex, turfPosition, seeVis, visTurfsAt);
-            } else if (SpriteCacheVerify) {
-                VerifyKeptTurf(turfIcon, first, turfPosition, turfCoords, seeVis);
+            } else {
+                turfKept = _keptTurfs.TryGetValue(turfKey, out var keptTurf) && keptTurf.Entry != null;
+                if (SpriteCacheVerify)
+                    VerifyKeptTurf(turfIcon, first, turfPosition, turfCoords, seeVis);
             }
 
             if (bakeProbe)
                 NoteTurfBake(turfKey, (uint)tileRef.Tile.TypeId, turfIcon, first, turfPosition, turfCoords, flick != null);
-            AddAreaSprites(tilePos, eyeZ, ToView(worldPos.Position) - Vector2.One, seeVis);
+            if (_listOn)
+                ListTileRest(tilePos, (uint)tileRef.Tile.TypeId, turfIcon, turfKept, turfPosition, seeVis);
+            else
+                AddAreaSprites(tilePos, eyeZ, turfPosition, seeVis);
             TagGrid(first, gridUid, null, _viewGridRank);
         }
+    }
 
-        if (bakeProbe)
-            TurfBakeFrameEnd();
-        AddBakedChunkSprites(gridUid);
-
-        // Turfs of the other grids on the map, each in its own frame
-        foreach (var other in _otherGrids)
-            CollectOtherGridTurfs(other, tiles, eyeTile, seeVis, sight, worldAABB);
-
-        _turfSortId = 0;
-        SplitMark(2);
-        if (mapControlId == null)
-            KeepFrameStart();
-
-        // Visible entities
-        using (var _ = _prof.Group("process entities")) {
-            ProbeHeldEye = 0;
-            // Which entities are drawn and where: on workers with opendream.parallel_collect (PERF-47)
-            LookAtEntities(gridUid, grid, eyeTile, seeVis, sight, lookupBox, tiles, mapControlId == null);
-            for (var preIndex = 0; preIndex < _preCount; preIndex++) {
-                if (_pre[preIndex].Kind == PreKind.Serial) {
-                    LookAtEntity(preIndex, false);
-                    PreOnMain++;
-                } else {
-                    PreOnWorkers++;
-                }
-
-                ref var pre = ref _pre[preIndex];
-                if (pre.Reused)
-                    LooksReused++;
-                else if (pre.Sprite != null)
-                    LooksFull++;
-                var entity = pre.Uid;
-                if (pre.Kind == PreKind.Skip && pre.Sprite == null)
-                    continue;
-                if (pre.Kind == PreKind.Hidden) {
-                    HiddenLightsSkipped++;
-                    continue;
-                }
-
-                EntitiesWorked++;
-                if (pre.Kind == PreKind.Skip)
-                    continue;
-
-                var sprite = pre.Sprite!;
-                var transform = pre.Transform!;
-                var imagesOnly = pre.ImagesOnly;
-                if (pre.Kind == PreKind.OtherGrid) {
-                    if (!imagesOnly)
-                        CollectOtherGridEntity(entity, sprite, transform, tiles, eyeTile, seeVis, sight);
-                    continue;
-                }
-
-                // Sorting uses the visual (glide-interpolated) position: side-map rows are derived from where the
-                // sprite is drawn, so a gliding mob stays in its departure row (and above that row's floor objects)
-                // until it has visually arrived.
-                var worldPos = pre.WorldPos;
-                var flick = pre.Flick;
-                var viewPos = ToView(worldPos);
-                var sortPos = viewPos;
-
-                tValue = 0;
-                var firstSprite = _spriteContainer.Count;
-                // Drawn on whole pixels, as BYOND glides: the map corner is on whole pixels too, so the eye's mob and
-                // what moves with it keep their place on the screen. At a part of a pixel each sprite was rounded on
-                // its own (a turned one sampled bilinear): T73, the Behemoth's pillar shook 1 px against it.
-                // Whole pixels of the view's frame: on board a ship that is the ship's tiles, as for its view corner.
-                var drawPos = new Vector2(MathF.Round(viewPos.X * IconSize), MathF.Round(viewPos.Y * IconSize)) / IconSize;
-                // PERF-16: the sprites of the last frame, moved, while the icon tree is the same
-                var firstSortIndex = _sortIndex;
-                var cacheable = false;
-                if (MissWhyOn && (imagesOnly || flick != null))
-                    NoteMiss("entity", imagesOnly ? "not kept: images only" : "not kept: flick", sprite.Icon.Appearance);
-                var keptHit = !imagesOnly && flick == null && (pre.KeptSame
-                    ? TryKeptSame(entity, sprite, drawPos, sortPos, seeVis, out cacheable)
-                    : TryKeptSprites(entity, sprite, drawPos, sortPos, seeVis, out cacheable));
-                if (!keptHit) {
-                    if (cacheable)
-                        StartRecording();
-                    ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize), imagesOnly: imagesOnly);
-                    if (cacheable)
-                        StoreKeptSprites(entity, sprite, firstSprite, firstSortIndex, drawPos, sortPos, seeVis);
-                } else if (SpriteCacheVerify) {
-                    VerifyKept(entity, sprite, firstSprite, drawPos, sortPos, seeVis);
-                }
-
-                TagGrid(firstSprite, gridUid, null, _viewGridRank);
-                if (KeepCountOn && !imagesOnly)
-                    KeepCount(entity, sprite, transform, firstSprite, worldPos);
-                if (imagesOnly)
-                    continue;
-                if (entity == _drawnEye) {
-                    _drawnEyeDrawnNow = true;
-                    if (entity != _currentEye)
-                        ProbeHeldEye += _spriteContainer.Count - firstSprite;
-                }
-                if (entity == _currentEye && sprite.Icon.Appearance != null) {
-                    _drawnEye = entity;
-                    _drawnEyeIcon = sprite.Icon;
-                    _drawnEyePosition = viewPos - new Vector2(0.5f);
-                    _drawnEyeSeeVis = seeVis;
-                    _drawnEyeDrawnNow = true;
-                }
+    /// <summary>The movables on the eye's grid (and on the other grids, each in its own frame)</summary>
+    private void CollectMapEntities(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 lookupBox, bool mainView) {
+        int tValue;
+        // Which entities are drawn and where: on workers with opendream.parallel_collect (PERF-47)
+        LookAtEntities(gridUid, grid, eyeTile, seeVis, sight, lookupBox, tiles, mainView);
+        for (var preIndex = 0; preIndex < _preCount; preIndex++) {
+            if (_pre[preIndex].Kind == PreKind.Serial) {
+                LookAtEntity(preIndex, false);
+                PreOnMain++;
+            } else {
+                PreOnWorkers++;
             }
 
-            DrawHeldEye();
-            _drawnEyeDrawnNow = false;
+            ref var pre = ref _pre[preIndex];
+            if (pre.Reused)
+                LooksReused++;
+            else if (pre.Sprite != null)
+                LooksFull++;
+            var entity = pre.Uid;
+            if (pre.Kind == PreKind.Skip && pre.Sprite == null)
+                continue;
+            if (pre.Kind == PreKind.Hidden) {
+                HiddenLightsSkipped++;
+                continue;
+            }
+
+            EntitiesWorked++;
+            if (pre.Kind == PreKind.Skip)
+                continue;
+
+            var sprite = pre.Sprite!;
+            var transform = pre.Transform!;
+            var imagesOnly = pre.ImagesOnly;
+            if (pre.Kind == PreKind.OtherGrid) {
+                if (!imagesOnly)
+                    CollectOtherGridEntity(entity, sprite, transform, tiles, eyeTile, seeVis, sight);
+                continue;
+            }
+
+            // Sorting uses the visual (glide-interpolated) position: side-map rows are derived from where the
+            // sprite is drawn, so a gliding mob stays in its departure row (and above that row's floor objects)
+            // until it has visually arrived.
+            var worldPos = pre.WorldPos;
+            var flick = pre.Flick;
+            var viewPos = ToView(worldPos);
+            var sortPos = viewPos;
+
+            tValue = 0;
+            var firstSprite = _spriteContainer.Count;
+            // Drawn on whole pixels, as BYOND glides: the map corner is on whole pixels too, so the eye's mob and
+            // what moves with it keep their place on the screen. At a part of a pixel each sprite was rounded on
+            // its own (a turned one sampled bilinear): T73, the Behemoth's pillar shook 1 px against it.
+            // Whole pixels of the view's frame: on board a ship that is the ship's tiles, as for its view corner.
+            var drawPos = new Vector2(MathF.Round(viewPos.X * IconSize), MathF.Round(viewPos.Y * IconSize)) / IconSize;
+            // PERF-16: the sprites of the last frame, moved, while the icon tree is the same
+            var firstSortIndex = _sortIndex;
+            var cacheable = false;
+            if (MissWhyOn && (imagesOnly || flick != null))
+                NoteMiss("entity", imagesOnly ? "not kept: images only" : "not kept: flick", sprite.Icon.Appearance);
+            var keptHit = !imagesOnly && flick == null && (pre.KeptSame
+                ? TryKeptSame(entity, sprite, drawPos, sortPos, seeVis, out cacheable)
+                : TryKeptSprites(entity, sprite, drawPos, sortPos, seeVis, out cacheable));
+            if (!keptHit) {
+                if (cacheable)
+                    StartRecording();
+                ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize), imagesOnly: imagesOnly);
+                if (cacheable)
+                    StoreKeptSprites(entity, sprite, firstSprite, firstSortIndex, drawPos, sortPos, seeVis);
+            } else if (SpriteCacheVerify) {
+                VerifyKept(entity, sprite, firstSprite, drawPos, sortPos, seeVis);
+            }
+
+            TagGrid(firstSprite, gridUid, null, _viewGridRank);
+            if (KeepCountOn && !imagesOnly)
+                KeepCount(entity, sprite, transform, firstSprite, worldPos);
+            if (imagesOnly)
+                continue;
+            if (entity == _drawnEye) {
+                _drawnEyeDrawnNow = true;
+                if (entity != _currentEye)
+                    ProbeHeldEye += _spriteContainer.Count - firstSprite;
+            }
+            if (entity == _currentEye && sprite.Icon.Appearance != null) {
+                _drawnEye = entity;
+                _drawnEyeIcon = sprite.Icon;
+                _drawnEyePosition = viewPos - new Vector2(0.5f);
+                _drawnEyeSeeVis = seeVis;
+                _drawnEyeDrawnNow = true;
+            }
         }
-
-        SplitMark(3);
-        ApplyCamera();
-        CollectScreenObjects(seeVis, DrawBox(worldAABB).BottomLeft, mapControlId);
-        SplitMark(4);
-
-        using (_prof.Group("sort sprites")) {
-            var sortStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            SortSprites(mapControlId == null);
-            var placeStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            SortTicks += placeStart - sortStart;
-            if (_interfaceManager.MapFormat == MapFormat.Side)
-                PlaceSpanningSprites(_spriteContainer);
-            PlaceTicks += System.Diagnostics.Stopwatch.GetTimestamp() - placeStart;
-        _perfSprites = _spriteContainer.Count;
-        }
-
-        SplitMark(5);
     }
 
     /// <summary>Since start: sprites of more than one row looked at, and orders changed (test probe)</summary>
