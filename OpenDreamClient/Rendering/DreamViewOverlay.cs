@@ -2242,13 +2242,21 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         //all sprites with render targets get handled first - these are ordered by sprites.Sort(), so we can just iterate normally
         foreach (var sprite in _spriteContainer) {
+        // Sprites of one plane follow each other
+        DreamPlane? lastPlane = null;
+        var lastIndex = 0;
+
             if (sprite.InList)
                 sprite.ClearDrawn();
             // Not for a sprite that only fills a render target: an empty plane is freed in the next frame and made
             // again, a full size render target each frame (TG-43)
-            var plane = sprite.IsPlaneMaster || string.IsNullOrEmpty(sprite.RenderTarget)
-                ? GetPlane(planes, sprite.Plane, viewportSize)
-                : null!;
+            DreamPlane plane = null!;
+            if (sprite.IsPlaneMaster || string.IsNullOrEmpty(sprite.RenderTarget)) {
+                if (lastPlane == null || lastIndex != sprite.Plane)
+                    lastPlane = GetPlane(planes, sprite.Plane, viewportSize);
+                lastIndex = sprite.Plane;
+                plane = lastPlane;
+            }
 
             if (!string.IsNullOrEmpty(sprite.RenderTarget)) {
                 //if this sprite has a render target, draw it to a slate instead. If it needs to be drawn on the map, a second sprite instance will already have been created for that purpose
