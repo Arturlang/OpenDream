@@ -625,12 +625,12 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     var tilePos = pos + new Vector2(textureSize.X * tileX, textureSize.Y * tileY);
                     var drawMatrix = DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, tilePos, texturePixels, renderTargetSize, pivot, gridPixels);
                     handle.SetTransform(drawMatrix);
-                    if (!shipOnly && Matrix3x2.Invert(drawMatrix, out var fromMouseMap))
-                        overlay.MouseMapBoxes.Add(new(sprite.ClickUid, sprite.IsScreen, fromMouseMap, area, sprite, frame));
+                    if (!shipOnly && drawMatrix.GetDeterminant() != 0)
+                        overlay.MouseMapBoxes.Add(new(sprite.ClickUid, sprite.IsScreen, drawMatrix, area, sprite, frame));
                     // Pre-encode: the readback compares raw bytes against MouseMapLookup keys
                     // mouse_opacity 2 fills the group's box, not the empty margin of a keep-together texture (TG-33)
                     var rect = sprite.MouseOpacity == MouseOpacity.Opaque ? area : new Box2(Vector2.Zero, textureSize);
-                    handle.DrawTextureRect(texture, rect, Color.ToSrgb(targetColor));
+                    handle.DrawTextureRect(texture, rect, MouseMapColor.Encode(targetColor));
                 }
             }
         }

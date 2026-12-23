@@ -63,10 +63,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return color;
     }
 
-    /// <summary>A box drawn into the last mouse map: the atom, and the matrix from mouse map pixels to the box.
+    /// <summary>A box drawn into the last mouse map: the atom, and the matrix from the box to mouse map pixels.
     /// Frame: the main icon in the box (icon-x/icon-y count from it).</summary>
-    public readonly record struct MouseMapBox(EntityUid ClickUid, bool IsScreen, Matrix3x2 FromMouseMap, Box2 Area,
-        RendererMetaData? Sprite = null, Box2 Frame = default);
+    public readonly record struct MouseMapBox(EntityUid ClickUid, bool IsScreen, Matrix3x2 ToMouseMap, Box2 Area,
+        RendererMetaData? Sprite = null, Box2 Frame = default) {
+        // Worked out when asked for: each frame makes a box for each sprite, a click or a menu reads a few
+        public Matrix3x2 FromMouseMap => Matrix3x2.Invert(ToMouseMap, out var inverse) ? inverse : default;
+    }
 
     /// <summary>Each box drawn into the last mouse map, also those under others (the right-click menu lists them all)</summary>
     public readonly List<MouseMapBox> MouseMapBoxes = new();

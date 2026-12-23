@@ -29,4 +29,12 @@ public sealed class DrawMatrixTests {
                 Is.EqualTo(InFull(Matrix3x2.Identity, place + move, pivot ?? size / 2, target)));
         }
     }
+
+    [Test]
+    public void EncodedMouseColorsAreExact() {
+        for (var i = 1; i < 300000; i++) {
+            var color = MouseMapColor.Of(i);
+            Assert.That(MouseMapColor.Encode(color), Is.EqualTo(Color.ToSrgb(color)));
+        }
+    }
 }
