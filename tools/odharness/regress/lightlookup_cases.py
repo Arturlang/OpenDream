@@ -1,4 +1,4 @@
-"""PERF-47 (f): the engine light's lookups of lights kept, by entity id, in a box that moves in steps (scenes/lightcut)."""
+"""Cases for caching the engine light's lookups, using scenes/lightcut."""
 import os
 import time
 
@@ -21,12 +21,7 @@ def _rate(p, secs):
 
 
 def run_lightlookup(case, golden, odh, Probe, ProbeError, server_log):
-    """scenes/lightcut: the light's lookup of each map is kept while its box (steps of 8 tiles) and every light stay:
-    standing, lookups made a drawn frame under 0.1 (before: one a map each frame; LIGHTLOOKUP_OLD=1, probe
-    "lightlookup keep off", fails). With verify on (lookups and gathers compared with fresh ones every frame) while
-    lamps move, change, come and go, a lamp is carried, a bag with a lamp in it is carried (two levels under the mob)
-    and the player steps: no difference. LIGHTLOOKUP_BREAK=1 (a holder's move not told) must fail here. The picture is
-    the same, bit for bit, with keep off."""
+    """Light lookups must be reused while standing still. LIGHTLOOKUP_OLD=1 or LIGHTLOOKUP_BREAK=1 should make it fail."""
     fails = []
     old = os.environ.get("LIGHTLOOKUP_OLD") == "1"
     brk = os.environ.get("LIGHTLOOKUP_BREAK") == "1"
@@ -78,10 +73,7 @@ def run_lightlookup(case, golden, odh, Probe, ProbeError, server_log):
 
 
 def run_lookorder(case, golden, odh, Probe, ProbeError, server_log):
-    """The one change of the picture the kept lookups bring (scenes/lightcut, lamps with ties: same tile, level and
-    power, another colour; light_anim off): lookup lists by entity id against the lookup's own order, and the box in
-    steps of 8 against the box as before. Printed per channel; the case fails over LOOKORDER_MAX (default 2 of 255).
-    Also: the order by id is the same each frame (two frames apart: no difference)."""
+    """Sorting the lookups by uid may only change the picture by LOOKORDER_MAX (2 of 255 by default)"""
     fails = []
     limit = int(os.environ.get("LOOKORDER_MAX", "2"))
     try:
@@ -89,7 +81,7 @@ def run_lookorder(case, golden, odh, Probe, ProbeError, server_log):
         p.set_cvar("opendream.light_anim", "false")
         frames = {}
         for name, order, snap in (("today", "off", "off"), ("order", "on", "off"), ("new", "on", "on")):
-            # Fresh lookups and builds in the mode: a step there and back
+            # Step back and forth to force fresh lookups and builds
             p.send("lightlookup", "keep", "off", "order", order, "snap", snap)
             _run(p, server_log, "step_to east", "LIGHTCUT step east")
             _run(p, server_log, "step_to west", "LIGHTCUT step west")

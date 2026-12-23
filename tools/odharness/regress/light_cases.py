@@ -911,15 +911,15 @@ def run_lightlook(case, golden, odh, Probe, ProbeError):
 
 
 SMALL_OUT = Path(__file__).resolve().parent.parent / "out" / "lightsmall"
-SMALL_GOLDEN = Path(__file__).resolve().parent / "golden" / "light_small.txt"  # BYOND, case light_small
+SMALL_GOLDEN = Path(__file__).resolve().parent / "golden" / "light_small.txt"  # recorded in BYOND with the light_small case
 SMALL_LAMPS = {"switch": (1.4, 1, 0), "airalarm": (1.5, 1, 0), "display": (1.5, 0.7, 0), "firealarm": (1.6, 1, 0),
                "firealarm_hung": (1.6, 1, 0.5), "firealarm_on": (2.5, 1.5, 0), "r3": (3, 1, 0), "r5": (5, 1, 0),
                "r7": (7, 0.8, 0)}
-SMALL_TILE_MAX = {0: 3.0, 1: 6.0}  # of 255, a tile's mean off BYOND's, by look
+SMALL_TILE_MAX = {0: 3.0, 1: 6.0}  # max difference from BYOND's tile average for each look, out of 255
 
 
 def tile_means(img, n=15):
-    """Mean level of each tile of a square n-tile view, rows from the north"""
+    """Average brightness of each tile in a square n-tile view, starting from the north row"""
     h, w = img.shape[:2]
     t = min(h, w) / n
     x0, y0 = (w - t * n) / 2, (h - t * n) / 2
@@ -929,10 +929,7 @@ def tile_means(img, n=15):
 
 
 def run_lightsmall(case, golden, odh, Probe, ProbeError):
-    """tg's small lights (light switch, air alarm, fire alarm) and larger ones, one at a time on a white open floor
-    (scenes/enginelight -D ENGINE -D SMALL): each tile's mean against the BYOND golden of the server case light_small,
-    in both looks. The Cast shadows look took tg's falloff at the lamp itself, which no tile corner is near: small
-    lights were up to 1.8 times too bright on their own tile and stopped short of the next."""
+    """Compares small and large tg lights to BYOND, one at a time on an open floor, in both looks"""
     SMALL_OUT.mkdir(parents=True, exist_ok=True)
     want = {}
     for line in SMALL_GOLDEN.read_text("utf-8").splitlines():
@@ -977,17 +974,12 @@ def run_lightsmall(case, golden, odh, Probe, ProbeError):
 
 
 ROOMS_OUT = Path(__file__).resolve().parent.parent / "out" / "lightrooms"
-SOFT_STEP_MAX = 0.16  # largest step from one pixel to the next over a soft shadow edge, of the full light
-CORNER_SHARE = 0.5    # a room's corner wall tile against the wall tile beside it, at least
+SOFT_STEP_MAX = 0.16  # max difference between neighboring pixels of a soft edge, relative to the full light
+CORNER_SHARE = 0.5    # min brightness of a corner wall relative to the wall next to it
 
 
 def run_lightrooms(case, golden, odh, Probe, ProbeError):
-    """The Cast shadows look in two rooms with a doorway (scenes/enginelight -D ENGINE -D SMALL, verb room).
-    corner: the wall tile in a room's inner corner is lit as the walls beside it (it was black between lit walls).
-    wall: at the edge as bright as the floor beside it; with Walls fade its tile as bright as in the tg look.
-    hidden: a lamp's light on a tile the eye does not see is not drawn on a seen sprite that reaches over it.
-    edge: feathering on, a lamp far behind the doorway: down each pixel column of the next room's floor the light's edge
-    fades in small steps (the light's 3 rows of points gave 3 hard wedges)."""
+    """Checks walls, corners, hidden tiles and feathered edges in two rooms joined by a doorway (Cast shadows look)"""
     ROOMS_OUT.mkdir(parents=True, exist_ok=True)
     p = Probe("odprobe", timeout=10)
     odh("scene", "enginelight", 520, 540, "--od-only", "--wait", 0, "-D", "ENGINE", "-D", "SMALL", "--cvar", p.cvar)
@@ -1020,10 +1012,10 @@ def run_lightrooms(case, golden, odh, Probe, ProbeError):
             if beside < 20 or corner < CORNER_SHARE * beside:
                 fails.append(f"{case}: a room's corner is dark between lit walls: {line}")
 
-        # Walls fade: a wall as bright as in the tg look; off (default): as the floor beside it
+        # Walls should match the tg look with Walls fade on, and the floor next to them with it off
         t = min(img.shape[:2]) / 15
         x0, y0 = (img.shape[1] - 15 * t) / 2, (img.shape[0] - 15 * t) / 2
-        row, col = round(y0 + 4 * t), slice(int(x0 + 3 * t + 4), int(x0 + 4 * t - 4))  # between wall 4,12 and floor 4,11
+        row, col = round(y0 + 4 * t), slice(int(x0 + 3 * t + 4), int(x0 + 4 * t - 4))  # where wall 4,12 meets floor 4,11
         wall, floor = img[row - 4:row - 1, col].mean(), img[row + 1:row + 4, col].mean()
         p.set_cvar("opendream.light_wall_fade", "true")
         faded = got
@@ -1049,7 +1041,7 @@ def run_lightrooms(case, golden, odh, Probe, ProbeError):
         img = shot("edge", (2, 8, 14, 1.5, 0, 0))
         g = img.astype(np.float64).mean(axis=2)
         t = min(g.shape) / 15
-        # Rooms' floor x 11-12, all rows; full light: the row through the doorway's middle
+        # Look at floor columns 11-12, using the row through the middle of the doorway as full light
         worst = 0.0
         for x in range(int(10.1 * t), int(11.9 * t)):
             col = g[int(3.1 * t):int(10.9 * t), x]
@@ -1061,7 +1053,7 @@ def run_lightrooms(case, golden, odh, Probe, ProbeError):
             fails.append(f"{case}: the soft shadow edge is made of hard wedges: {line}")
         p.set_cvar("opendream.light_feather", "0")
 
-        # A sprite on a seen tile that reaches over a hidden one, a lamp on the hidden tile: no light on that part
+        # Put the lamp on a hidden tile, with a sprite from a seen tile hanging over it
         p.command('walls "' + " ".join(f"{x},{y}" for x, y in [(6, y) for y in range(1, 16) if y != 8]) + '"')
         p.command("nolamps")
         p.command("sees 0")
@@ -1101,13 +1093,13 @@ def run_lightrooms(case, golden, odh, Probe, ProbeError):
 
 
 EDGE_OUT = Path(__file__).resolve().parent.parent / "out" / "lightedges"
-EDGE_JUMP_MAX = 0.18  # of the full light, from one pixel to the next across a soft shadow edge
-EDGE_STEP_SEEN = 0.03  # a jump more than this over both jumps beside it is a step one can see
-EDGE_WIDTH_MIN = 6    # pixels from 5 % to 95 % of the light
+EDGE_JUMP_MAX = 0.18  # max difference between neighboring pixels of a soft edge, relative to the full light
+EDGE_STEP_SEEN = 0.03  # how much a jump has to stick out from the ones next to it to be visible
+EDGE_WIDTH_MIN = 6    # pixels between 5% and 95% light
 
 
 def edge_shapes(x):
-    """Blockers at column x of the 15 x 15 map, the lamp west of them on row 8"""
+    """Walls starting at column x of the 15x15 map, for a lamp west of them on row 8"""
     rows = range(1, 16)
     return {
         "corner": [(i, y) for i in (x, x + 1, x + 2) for y in range(1, 8)],
@@ -1120,9 +1112,7 @@ def edge_shapes(x):
 
 
 def shadow_ramps(img, open_img, walls):
-    """Every run across a shadow edge along the frame's rows and columns: (width px, distinct levels, largest jump, largest
-    step: a jump over the jumps beside it, less what 8-bit levels give; frame row or column, first pixel, column run).
-    The light is the frame against the same frame with no walls; floor half a tile or more from any wall."""
+    """Finds the shadow edges in a frame: (width, levels, largest jump, largest visible step, line, first pixel, is column)"""
     n = 15
     t = min(img.shape[:2]) // n
     left, top = (img.shape[1] - n * t) // 2, (img.shape[0] - n * t) // 2
@@ -1154,9 +1144,7 @@ def shadow_ramps(img, open_img, walls):
 
 
 def run_lightedges(case, golden, odh, Probe, ProbeError):
-    """Feathered edges of cast shadows (Cast shadows look, feathering at its default): past a wall corner, a wall's end, a
-    pillar, a doorway, two gaps with a post between them and a diagonal wall, the lamp near with a small and a large
-    range and far. Across every edge the light changes with no visible step, over some pixels at least."""
+    """Checks that feathered shadow edges fade without visible steps, for different wall shapes and lamp distances"""
     EDGE_OUT.mkdir(parents=True, exist_ok=True)
     p = Probe("odprobe", timeout=10)
     odh("scene", "enginelight", 480, 480, "--od-only", "--wait", 0, "-D", "ENGINE", "-D", "SMALL", "--cvar", p.cvar)

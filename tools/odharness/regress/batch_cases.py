@@ -497,9 +497,7 @@ def run_mapgarbage(case, golden, odh, Probe, ProbeError):
         for c in ("bonfire 0", "burn 0", "chat 0"):
             p.command(c)
         p.command("eyewalk 1")
-        # The crowd's looks settle for 1-3 s after the commands above (about 300 KB in the entities part, once):
-        # the window starts after two half seconds in a row of the walk with nothing allocated there (it comes in
-        # bursts), else after 8 s anyway
+        # Appearances keep allocating for a bit after the commands above, so wait for a full second without any
         time.sleep(1.5)
         t_settle, quiet = time.time(), 0
         while time.time() - t_settle < 8 and quiet < 2:

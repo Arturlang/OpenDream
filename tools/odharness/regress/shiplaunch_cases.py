@@ -1,5 +1,4 @@
-"""scenes/shiplaunch: a lit ship the client saw docked, launched as /tg/ launches by hand (ss14, dock_merge 0, its own
-sized level): the light and the Line of sight on board, into it and out of it, docked, flying and turned."""
+"""Cases for light and line of sight on a ship that's launched by hand like in /tg/, using scenes/shiplaunch."""
 import os
 import time
 from pathlib import Path
@@ -12,12 +11,11 @@ from lightcut_cases import _run, light_defaults
 
 OUT = Path(__file__).resolve().parent.parent / "out" / "shiplaunch"
 VIEW_TILES = 11
-SEEN_MIN, HIDDEN_MAX = 25, 4  # of 255, the centre of a tile
-SAME_MAX = 10  # a tile's change from docked to flying
+SEEN_MIN, HIDDEN_MAX = 25, 4  # brightness at the center of a tile, out of 255
+SAME_MAX = 10  # how much a tile may change between docked and flying
 CVARS = (("opendream.light_look", "1", "0"), ("opendream.sight_picture", "true", "false"),
          ("opendream.sight_hidden_on", "false", "true"), ("opendream.light_anim", "false", "true"))
-# Eye: tiles seen and hidden, from the eye (x east, y north). The ship is 7x7 with its hole at (0, 3), a lamp at (2, 3)
-# and an inner wall at (4, 2) to (4, 4). 0: on board at (3, 3); 1: on the host 2 west of the hole; 2: on board at (1, 3).
+# Eye position: tiles that should be seen and hidden, relative to the eye (x east, y north). See eye() in the scene.
 EYES = {0: (((-1, 0), (-2, 0), (0, 2), (0, -2)), ((2, 0),)),
         1: (((2, 0), (3, 0), (4, 0)), ((3, 2), (3, -2), (4, 2), (4, -2))),
         2: (((-1, 0), (-2, 0), (1, 0), (2, 0)), ((4, 0), (-3, 3), (-3, -3)))}
@@ -25,7 +23,7 @@ SETUPS = (("small world", "0 20 20 1 1 0 0"), ("wide world, stacked levels", "1 
 
 
 def _tiles(img):
-    """Mean of the centre of each tile in view, by its place from the eye"""
+    """Average brightness at the center of each tile in view, by its offset from the eye"""
     h, w = img.shape[:2]
     t = min(w, h) / VIEW_TILES
     out = {}
@@ -37,8 +35,7 @@ def _tiles(img):
 
 
 def run_shiplaunch(case, golden, odh, Probe, ProbeError, server_log):
-    """Eye on board (inner wall), outside at the hull's hole, on board inside it; docked, flying, and on board turned 33
-    degrees: the tiles of EYES are seen or black, and each lit tile on board is as bright as docked."""
+    """Checks what each eye position sees and how bright it is while docked, flying and turned"""
     OUT.mkdir(parents=True, exist_ok=True)
     fails = []
     for name, setup in SETUPS:
@@ -75,7 +72,7 @@ def run_shiplaunch(case, golden, odh, Probe, ProbeError, server_log):
                     dark = [f"{at} {t[at]:.0f}" for at in seen if t[at] < SEEN_MIN]
                     shown = [f"{at} {t[at]:.0f}" for at in hidden if t[at] > HIDDEN_MAX]
                     docked.setdefault(eye, t)
-                    # Out on the host the light through the hole turns with the ship
+                    # From the host, the light coming through the hole turns along with the ship
                     changed = [f"{at} {docked[eye][at]:.0f} -> {t[at]:.0f}" for at in seen
                                if (state != "turned" or eye == 0) and abs(t[at] - docked[eye][at]) > SAME_MAX]
                     print(f"  {case}: {name}: {state} eye {eye}: seen {[round(t[at]) for at in seen]}, hidden "
@@ -97,9 +94,7 @@ def run_shiplaunch(case, golden, odh, Probe, ProbeError, server_log):
 
 
 def run_shipfan(case, golden, odh, Probe, ProbeError, server_log):
-    """A ship's lamp shines out of its hull over space the game did not mark for the engine's light (od_light_tile): that
-    space stays as with the lamp off, in both looks; docked, flying and turned. Before, Cast shadows: the light made the
-    light plane solid there, and its multiply darkened the space in the light's shape (a dark fan)."""
+    """A ship's lamp must not affect space that isn't marked with od_light_tile"""
     OUT.mkdir(parents=True, exist_ok=True)
     fails = []
     p = Probe("odprobe", timeout=20)
@@ -131,7 +126,7 @@ def run_shipfan(case, golden, odh, Probe, ProbeError, server_log):
                     continue
                 name = f"fan_{state}_look{look}"
                 Image.fromarray(np.hstack([on, off]).astype(np.uint8)).save(OUT / f"{name}.png")
-                space = off.max(axis=2) > 30  # the ship is black with its lamp off
+                space = off.max(axis=2) > 30  # with the lamp off the ship is black
                 change = np.abs(on - off).max(axis=2)
                 share = float((change[space] > 3).mean())
                 ship = float(on[~space].mean())
@@ -154,14 +149,12 @@ def run_shipfan(case, golden, odh, Probe, ProbeError, server_log):
     return fails
 
 
-SPACE_PLANE = 20  # over the light plane (10): the light does not darken it, as /tg/'s space
-SHAPE_MAX = 0.01  # of the frame
+SPACE_PLANE = 20  # above the light plane (10), so it doesn't get darkened, like /tg/'s space
+SHAPE_MAX = 0.01  # share of the frame
 
 
 def run_spacesight(case, golden, odh, Probe, ProbeError, server_log):
-    """The Line of sight shading over space on a plane the light does not darken (od_sight_plane), seen out of a ship's hole
-    and past its hull, docked, flying and turned: the same seen shape as with that space under the light plane, with and
-    without feathering. Before (SPACESIGHT_OLD=1: the plane not named): cut in whole tiles."""
+    """Line of sight on an od_sight_plane must look the same as below the light plane. SPACESIGHT_OLD=1 should make it fail."""
     OUT.mkdir(parents=True, exist_ok=True)
     fails = []
     named = 0 if os.environ.get("SPACESIGHT_OLD") == "1" else 1
@@ -194,7 +187,7 @@ def run_spacesight(case, golden, odh, Probe, ProbeError, server_log):
                         continue
                     name = f"space_{state}_{eye}_{'soft' if feather == 'true' else 'hard'}"
                     Image.fromarray(np.hstack([want, got]).astype(np.uint8)).save(OUT / f"{name}.png")
-                    # Space is blue, the ship grey and brown
+                    # Space is blue while the ship is grey and brown
                     blue = [(i[..., 2] > 50) & (i[..., 2] > i[..., 0] + 15) for i in (want, got)]
                     off = float((blue[0] != blue[1]).mean())
                     print(f"  {case}: {name}: space seen {blue[0].mean():.1%} under the light, {blue[1].mean():.1%} on its "

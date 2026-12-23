@@ -1,15 +1,4 @@
-"""PERF-76 the kept sprite list of the map (opendream.kept_list, check mode opendream.kept_list_verify; probe keptlist),
-scenes/keptlist.
-
-keptlist, keptlistside (SIDE_MAP): each change of the scene (looks, overlays, turfs, movers over chunk borders, the
-  level below through a hole, client images on a turf and an obj, a plane master, planes, see_invisible, sight, walls,
-  an area, animate(), flick, eye steps, Line of sight with dim turfs, a level change) runs with the check mode on: each frame's kept list against a
-  list made in full. 0 frames may differ. Some states are also drawn with the list on and off: the same picture, and
-  the same atom under each point. KEPTLIST_BREAK=1 (probe "keptlist break on": changes missed) fails.
-keptlistcount: the still scene, a frame: at most 40 loose sprites, over 300 from the list, over 180 tiles not looked
-  at, none put in or taken out. While a crate walks: under 60 sprites put in or taken out a frame.
-  KEPTLIST_OLD=1 (cvar off) fails.
-"""
+"""Cases for the map's kept sprite list, using scenes/keptlist. KEPTLIST_BREAK=1 or KEPTLIST_OLD=1 should make them fail."""
 import os
 import re
 import time
@@ -22,7 +11,7 @@ from fov_cases import settled
 
 OUT = Path(__file__).resolve().parent.parent / "out" / "keptlist"
 
-# (act, seconds until it is over, compare the picture with the list off)
+# (act, how long it takes in seconds, whether to compare the picture with the list off)
 ACTS = [
     ("look", 0, False), ("colour", 0, False), ("layer", 0, False), ("overlayadd", 0, False), ("overlaycut", 0, False),
     ("turflook", 0, False), ("turfoverlay", 0, False), ("turfnew", 0, False), ("wallbreak", 0, False),
@@ -46,7 +35,7 @@ def _use(p, on, verify=False):
 
 
 def _picture(p, case, name, fails):
-    """The same picture, bit for bit, and the same atoms under the mouse, with the list on and off"""
+    """Checks that the picture and the atoms under the mouse are identical with the list on and off"""
     shots, names = {}, {}
     for on in (True, False):
         _use(p, on)
@@ -128,7 +117,7 @@ def run_keptlist(case, golden, odh, Probe, ProbeError, server_log, side=False):
         try:
             p.send("keptlist", "break", "off")
             _use(p, False)
-        except Exception:  # noqa: BLE001 - the client can be gone
+        except Exception:  # noqa: BLE001 - the client may be gone
             pass
     return fails
 
@@ -171,6 +160,6 @@ def run_keptlistcount(case, golden, odh, Probe, ProbeError):
     finally:
         try:
             _use(p, False)
-        except Exception:  # noqa: BLE001 - the client can be gone
+        except Exception:  # noqa: BLE001 - the client may be gone
             pass
     return fails

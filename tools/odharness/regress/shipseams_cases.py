@@ -1,5 +1,4 @@
-"""scenes/shipseams: a white ship of 9x9 floor tiles over a blue host, seen from on board: a pixel of another colour inside
-the hull, or off it, is a seam between two tiles."""
+"""Looks for gaps between the tiles of a turned ship, using scenes/shipseams (a white 9x9 ship over a blue host)."""
 import math
 import os
 from pathlib import Path
@@ -12,19 +11,18 @@ from lightcut_cases import light_defaults
 
 OUT = Path(__file__).resolve().parent.parent / "out" / "shipseams"
 VIEW_TILES = 15
-HALF = 4.5  # tiles, half the ship
-INSET = 0.15  # tiles left out on both sides of the hull's edge (its fade)
+HALF = 4.5  # half the ship's size in tiles
+INSET = 0.15  # tiles to ignore on both sides of the hull's edge, where it fades
 
 
 def _half_pixel(a, b, low):
-    """The first angle over low degrees that puts the tile corner a, b half tiles from the ship's middle on half a pixel"""
+    """The first angle above low that puts the tile corner (a, b), in half tiles from the ship's middle, on half a pixel"""
     size, turn = 16 * math.hypot(a, b), math.degrees(math.atan2(b, a))
     places = (math.degrees(math.acos((n + 0.5) / size)) - turn for n in range(-int(size), int(size)))
     return min(angle for angle in places if angle > low)
 
 
-# Near the quarter turns, near 45, one between, and where a corner of four tiles is on half a pixel: each tile rounded it
-# by itself, and a black wedge opened along the tile's edge
+# Tiles used to round shared corners in different directions when they landed on half a pixel
 HALF_PIXEL = tuple(_half_pixel(a, b, low) for a, b, low in ((3, 1, 8), (5, 3, 21), (7, 5, 38), (5, 1, 52), (7, 3, 66), (7, 1, 80)))
 ANGLES = (0.3, 33, 44.7, 45, 88.6, 254.2) + HALF_PIXEL
 SWEEP = (0.02, 0.05, 0.1, 0.3, 1, 7.3, 15, 28, 31, 33, 37.4, 41, 44.7, 45, 46, 60, 88.6, 90.05, 90.4, 123.7, 179.5, 211, 254.2, 315)
@@ -32,7 +30,7 @@ MODES = (("ship up", 0), ("world up", 1))
 
 
 def _seams(img, angle):
-    """Pixels inside the hull not white, off it not blue, and dark on the hull's edge; angle: the ship's on screen"""
+    """Counts the pixels with the wrong color inside the hull, outside it and on its edge, for a ship at that angle"""
     h, w = img.shape[:2]
     t = min(w, h) / VIEW_TILES
     ys, xs = np.mgrid[0:h, 0:w]
@@ -49,10 +47,7 @@ def _seams(img, angle):
 
 
 def run_shipseams(case, golden, odh, Probe, ProbeError):
-    """The ship swept through ANGLES (SHIPSEAMS_SWEEP=1: SWEEP) at places between tiles, player on board; Ship up and World up; Smooth rotations off
-    and on; plain, and with the engine light and the Line of sight shading: no seam in the ship or the host. Before: 1 px
-    holes and lines with Smooth rotations off, most near 45 degrees;
-    black wedges between tiles and dark hull pixels with both. SHIPSEAMS_WINDOW: the window's height (519)."""
+    """Turns the ship and checks for seams. SHIPSEAMS_SWEEP=1 uses more angles, SHIPSEAMS_WINDOW sets the window height."""
     OUT.mkdir(parents=True, exist_ok=True)
     fails, lines = [], []
     angles = SWEEP if os.environ.get("SHIPSEAMS_SWEEP") == "1" else ANGLES

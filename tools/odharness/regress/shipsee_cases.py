@@ -241,7 +241,7 @@ def run_shuttleseam(case, golden, odh, Probe, ProbeError):
         time.sleep(0.3)
         seam_film(case, "speaker on the host south of the hull, its text over the hull, viewer on the host", p, fails, ref)
         p.command("vel 0 0 0")
-        # The same speaker shifted 16 px north (pixel_y), half over the hull's south wall, the ship at rest
+        # Same speaker moved up 16 pixels, so that it's halfway over the hull's south wall
         p.command("pose 33 22 0")
         p.command("bystander 32 19 1 0 16")
         log_line(p, "where", "where")

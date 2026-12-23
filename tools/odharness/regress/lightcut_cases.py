@@ -1,4 +1,4 @@
-"""PERF-47 (e): the engine light's per-frame source gathering and other levels' windows (scenes/lightcut)."""
+"""Cases for caching the engine light's sources and the tiles of other levels, using scenes/lightcut."""
 import os
 import time
 
@@ -20,7 +20,7 @@ def _count(log, text):
 
 
 def _run(p, server_log, verb, text, secs=10):
-    """A scene verb, then wait for its log line (one more than before)"""
+    """Runs a verb and waits for its line in the server log"""
     log = server_log()
     had = _count(log, text)
     p.command(verb)
@@ -33,7 +33,7 @@ def _run(p, server_log, verb, text, secs=10):
 
 
 def light_defaults(p):
-    """Every light switch these cases set back to its default (light_anim is an archived cvar: it outlives the client)"""
+    """Resets every light switch these cases use. light_anim is archived, so it would stick around otherwise."""
     p.send("lightlookup", "keep", "on", "verify", "off", "order", "on", "snap", "on", "break", "off")
     p.send("lightgather", "keep", "on", "verify", "off")
     p.send("levelmemo", "on")
@@ -58,19 +58,16 @@ def _diff(a, b):
 
 
 def run_levelmemo(case, golden, odh, Probe, ProbeError, server_log):
-    """scenes/lightcut: an opaque obj comes and goes 10 times in the reach of lamps of both levels; each scan checks
-    the windows of every source of the other level again. With the level memo (probe levelmemo) each tile of the other
-    level is read once a build: level tiles read a level build under a third of the reads without it (LEVELMEMO_OLD=1,
-    probe "levelmemo off", fails). The picture is the same, bit for bit, with it off."""
+    """Caching the other level's tiles must cut the reads to under a third. LEVELMEMO_OLD=1 should make it fail."""
     fails = []
     old = os.environ.get("LEVELMEMO_OLD") == "1"
     try:
         p = _start("lightcut", odh, Probe)
-        # The pulsing lamp still: frames taken apart must match
+        # Stop the pulsing lamp so that separate frames can be compared
         p.set_cvar("opendream.light_anim", "false")
         per = {}
         frames = {}
-        # The mode under test last: its numbers are the ones judged
+        # Run the mode being tested last, since that's the one the checks below look at
         for mode in (("on", "off") if old else ("off", "on")):
             p.send("levelmemo", mode)
             a = p.send("levelmemo", "get")
@@ -86,7 +83,7 @@ def run_levelmemo(case, golden, odh, Probe, ProbeError, server_log):
             print(f"  {case}: memo {mode}: {builds} level builds, {reads:.0f} level tiles read a build, "
                   f"{sums:.3f} ms of sums a field build")
             frames[mode] = _frame(p)
-            # A step makes the field and tile box move: builds with the mode too
+            # Taking a step moves the light field, which forces a rebuild with this mode
             _run(p, server_log, "step_to east", "LIGHTCUT step east")
             _run(p, server_log, "blink 1", "LIGHTCUT blink done")
             p.framewatch(30)
@@ -116,7 +113,7 @@ def run_levelmemo(case, golden, odh, Probe, ProbeError, server_log):
 
 
 def _gather_rate(p, secs):
-    """Light source gathers made a layer update over secs standing"""
+    """How many light gathers were made per layer update over secs of standing still"""
     a = p.send("lightgather")
     la = p.send("lightparts")
     time.sleep(secs)
@@ -127,11 +124,7 @@ def _gather_rate(p, secs):
 
 
 def run_lightgather(case, golden, odh, Probe, ProbeError, server_log):
-    """scenes/lightcut (about 120 lamps on two linked levels, one pulsing): a light layer's sources are kept while no
-    light changed, came, went or moved and the lookups, levels and field box are the same: standing, gathers made a
-    layer update under 0.1 (before: one each; LIGHTGATHER_OLD=1, probe "lightgather keep off", fails). With verify on,
-    each kept list is compared with a fresh gather in every frame while lamps move, change, come, go, are carried and
-    the player steps: no difference. The picture is the same, bit for bit, with it off."""
+    """Light sources must be reused while nothing changes. LIGHTGATHER_OLD=1 should make it fail."""
     fails = []
     old = os.environ.get("LIGHTGATHER_OLD") == "1"
     keep = "off" if old else "on"

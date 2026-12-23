@@ -55,14 +55,13 @@ if os.environ.get("PLANE_VERIFY"):
 if os.environ.get("PARALLEL_COLLECT"):
     SCENE_CVARS += ["--cvar", "opendream.parallel_collect=true", "--cvar", "opendream.parallel_collect_verify=true"]
 
-# KEPT_LIST=1: the map draws from the kept sprite list (opendream.kept_list), and each frame's list is compared with one
-# made in full (opendream.kept_list_verify)
+# KEPT_LIST=1 runs the cases with the kept sprite list on, verifying it every frame
 if os.environ.get("KEPT_LIST"):
     SCENE_CVARS += ["--cvar", "opendream.kept_list=true", "--cvar", "opendream.kept_list_verify=true"]
 
 
 def kept_list_result(case):
-    """KEPT_LIST=1: the frames of this case whose kept list differed; counts start again"""
+    """With KEPT_LIST=1, fails the case if any frame had a wrong kept list. Resets the counters."""
     try:
         p = Probe("odprobe", timeout=5)
         v = p.send("keptlist")
@@ -5088,9 +5087,7 @@ def run_preloadslow(case, golden):
 
 
 def run_preloadresume(case, golden):
-    """A client that leaves during its preload and joins again (scenes/mobswap cold, preload 1024 KB/s). The server
-    must stop that preload ("stopped" in its log), and the client must ask again only for the files it did not get.
-    The scene start can take as long as the whole preload (6 s), so the client joins once more with a cold cache."""
+    """A client that leaves during its preload and rejoins only requests the files it's missing"""
     scene = HERE.parent / "scenes" / "mobswap"
     paths = mobswap_cold()
     got = {}
@@ -5443,7 +5440,7 @@ def run_netstorm(case, golden):
             pass
         return 0
 
-    # The server writes @queued once a second: each new write is a sample
+    # @queued is updated once a second, so only sample it when the file changes
     samples, stamp = [], [None]
 
     def sample():
@@ -5455,9 +5452,7 @@ def run_netstorm(case, golden):
             stamp[0] = now
             samples.append(queued())
 
-    # boom.wav loaded first. Scenes on the same port replace that port's cache list, so the client often drops its
-    # disk copy; then its 110 KB download went out on a resource channel in the storm's first second, and @queued
-    # counted the fragments (114) in one sample: not storm messages
+    # Load boom.wav up front, or its download gets counted as queued storm messages
     boom = SCENES / case / "boom.wav"
     cached = (Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / "RscCache" /
               hashlib.blake2b(boom.read_bytes(), digest_size=32).hexdigest().upper())
@@ -5465,7 +5460,7 @@ def run_netstorm(case, golden):
     end = time.time() + 10
     while time.time() < end and not cached.exists():
         time.sleep(0.05)
-    # Only writes from the storm on: the one before can still hold boom.wav's download
+    # The write before the storm can still include that download
     try:
         stamp[0] = stats.stat().st_mtime_ns
     except OSError:
@@ -5480,7 +5475,7 @@ def run_netstorm(case, golden):
     t1 = time.time()
     p.command("mark")
     drawn = None
-    # The new look, and the queue 1.5 s after the storm
+    # Wait for the new appearance, and for the queue to drain
     while time.time() - t1 < 10 and (drawn is None or time.time() - t1 < 1.5):
         sample()
         if drawn is None and any(s.get("name") == "mark1" for s in p.screen()["sprites"]):
@@ -9644,7 +9639,7 @@ def run_odmenu(case, golden):
         p.send("menupress", "opendream_lightfx_feather")
         wait_for(lambda: fill_entries() == ["Shadow fill ☑", "Feathering ☑"] and is_true("opendream.light_shadow_fill_on")
                  and is_true("opendream.light_feather_on"), f"fill entries back: {fill_entries()}")
-        # Walls fade: off by default
+        # Off by default
         def wall_entry():
             return [e.strip() for e in bar()[1].get("OpenDream", []) if "Walls fade" in e]
 

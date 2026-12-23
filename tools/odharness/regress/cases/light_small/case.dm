@@ -1,9 +1,7 @@
-// /tg/'s static light of one lamp on open floor, by tile (lighting_source.dm and lighting_corner.dm maths): the mean of
-// each turf's 4 corners at (dx, dy) from the lamp's turf. The BYOND golden is what the client case lightsmall holds
-// the engine's light against. Ranges and powers of tg's small lights and some large ones.
+// /tg/'s light per turf for a single lamp, using the math from lighting_source.dm. Also the reference for lightsmall.
 #define CLAMP01(x) max(0, min(1, x))
 
-// name, range, power, light's place up from its turf's centre (a wall light)
+// name, range, power, how far a wall light is shifted up from the center of its turf
 var/list/small_lamps = list(
 	list("switch", 1.4, 1, 0),
 	list("airalarm", 1.5, 1, 0),
