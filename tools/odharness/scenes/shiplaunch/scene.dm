@@ -7,7 +7,7 @@
 //  launch(): use_level(od_new_ship_level()), undock(), the turfs marked again (tg's relight).
 //  eye(mode): 0 on board at the ship's centre, 1 on the host 2 tiles west of the hole, 2 on board 1 tile in from the hole.
 //  turn(angle): the flying ship at that angle.
-//  dark(): the lamp off.
+//  dark(): the lamp off. lit(): on again.
 //  away(n): the flying ship n tiles east; the viewer stays where the eye's place was (eye 1).
 //  space(plane, sight): the host's space round the ship on that plane; sight 1: od_sight_plane names it.
 
@@ -158,6 +158,9 @@ var/host_z = 1
 
 /mob/verb/dark()
 	od_set_light(lamp, 0, 0)
+
+/mob/verb/lit()
+	relight()
 
 /mob/verb/space(plane as num, sight as num)
 	for(var/turf/space/T in block(locate(hole_turf.x - 12, hole_turf.y - 15, host_z), locate(hole_turf.x + 18, hole_turf.y + 12, host_z)))

@@ -1,6 +1,7 @@
 """scenes/shiplaunch: a lit ship the client saw docked, launched as /tg/ launches by hand (ss14, dock_merge 0, its own
 sized level): the light and the Line of sight on board, into it and out of it, docked, flying and turned."""
 import os
+import time
 from pathlib import Path
 
 import numpy as np
@@ -92,6 +93,64 @@ def run_shiplaunch(case, golden, odh, Probe, ProbeError, server_log):
                 p.set_cvar("opendream.engine_lighting", "false")
             except Exception:
                 pass
+    return fails
+
+
+def run_shipfan(case, golden, odh, Probe, ProbeError, server_log):
+    """A ship's lamp shines out of its hull over space the game did not mark for the engine's light (od_light_tile): that
+    space stays as with the lamp off, in both looks; docked, flying and turned. Before, Cast shadows: the light made the
+    light plane solid there, and its multiply darkened the space in the light's shape (a dark fan)."""
+    OUT.mkdir(parents=True, exist_ok=True)
+    fails = []
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "shiplaunch", 352, 352, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        light_defaults(p)
+        p.set_cvar("opendream.perf_display", 0)
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.set_cvar("opendream.light_feather", "0.5")
+        p.set_cvar("opendream.light_shadow_fill", "0.7")
+        _run(p, server_log, "setup 0 20 20 1 1 0 0", "setup world")
+        _run(p, server_log, "eye 1", "eye 1")
+        for state in ("docked", "flying", "turned"):
+            if state == "flying":
+                _run(p, server_log, "launch", "launch 1")
+            if state == "turned":
+                _run(p, server_log, "turn 33", "turn 33")
+            for look in ("1", "0"):
+                p.set_cvar("opendream.light_look", look)
+                p.command("lit")
+                time.sleep(0.6)
+                on = settled(p)
+                p.command("dark")
+                time.sleep(0.6)
+                off = settled(p)
+                if on is None or off is None:
+                    fails.append(f"{case}: {state}: no frame")
+                    continue
+                name = f"fan_{state}_look{look}"
+                Image.fromarray(np.hstack([on, off]).astype(np.uint8)).save(OUT / f"{name}.png")
+                space = off.max(axis=2) > 30  # the ship is black with its lamp off
+                change = np.abs(on - off).max(axis=2)
+                share = float((change[space] > 3).mean())
+                ship = float(on[~space].mean())
+                print(f"  {case}: {name}: space {space.mean():.0%} of the frame, changed by the lamp {share:.2%} of it, most "
+                      f"{change[space].max()}; ship {ship:.0f}")
+                if space.mean() < 0.2 or ship < 10:
+                    fails.append(f"{case}: {name}: no space or no lit ship in view (scene)")
+                if share > 0.002:
+                    fails.append(f"{case}: {name}: the ship's lamp changes unmarked space: {share:.2%} of it")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            light_defaults(p)
+            for cvar, _, default in CVARS + (("opendream.light_feather", "", "0"), ("opendream.light_shadow_fill", "", "0")):
+                p.set_cvar(cvar, default)
+            p.set_cvar("opendream.engine_lighting", "false")
+        except Exception:
+            pass
     return fails
 
 

@@ -10204,6 +10204,7 @@ CASES["lightlookup"] = lambda case, golden: lightlookup_cases.run_lightlookup(ca
 CASES["lookorder"] = lambda case, golden: lightlookup_cases.run_lookorder(case, golden, odh, Probe, ProbeError, server_log)
 import shiplaunch_cases  # noqa: E402
 CASES["shiplaunch"] = lambda case, golden: shiplaunch_cases.run_shiplaunch(case, golden, odh, Probe, ProbeError, server_log)
+CASES["shipfan"] = lambda case, golden: shiplaunch_cases.run_shipfan(case, golden, odh, Probe, ProbeError, server_log)
 CASES["spacesight"] = lambda case, golden: shiplaunch_cases.run_spacesight(case, golden, odh, Probe, ProbeError, server_log)
 import shipseams_cases  # noqa: E402
 CASES["shipseams"] = lambda case, golden: shipseams_cases.run_shipseams(case, golden, odh, Probe, ProbeError)

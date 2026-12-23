@@ -49,5 +49,5 @@ void fragment() {
     highp float seen = seenLight(origin, p, lightSoft);
     if (seen <= 0.0)
         discard;
-    COLOR = vec4(lightColor.rgb * f * seen, 1.0);
+    COLOR = vec4(lightColor.rgb * f * seen, 0.0);
 }

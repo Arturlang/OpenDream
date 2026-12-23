@@ -108,7 +108,8 @@ CASE_CATS = {
     "hslleak": "render",
     # light_cases.py, flash_cases.py, drift_cases.py, lightfx_cases.py
     "enginelight": "light", "lightship": "light shuttle", "shiplaunch": "light shuttle sight",
-    "spacesight": "sight shuttle", "shipseams": "shuttle render", "dynlight": "light", "lightseam": "light shuttle",
+    "shipfan": "light shuttle", "spacesight": "sight shuttle", "shipseams": "shuttle render",
+    "dynlight": "light", "lightseam": "light shuttle",
     "lightdock": "light shuttle", "lightheld": "light shuttle", "lightlaunch": "light shuttle", "lightlook": "light",
     "lightwalls": "light sight", "lightsmall": "light",
     "lightrooms": "light", "lightedges": "light", "shuttleflash": "shuttle light render", "driftfilm": "movement",
