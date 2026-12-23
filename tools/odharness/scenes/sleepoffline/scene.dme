@@ -1,0 +1,16 @@
+// An empty world with sleep_offline: each topic lets it run on for a moment (BYOND: about 0.1 s)
+var/ticks = 0
+
+/world
+	tick_lag = 0.5
+
+/world/New()
+	..()
+	sleep_offline = TRUE
+	spawn(0)
+		while(TRUE)
+			sleep(world.tick_lag)
+			ticks++
+
+/world/Topic(T)
+	return "ticks=[ticks]"

@@ -162,6 +162,54 @@ def run_watchdogstop(case, golden, odh, Probe, ProbeError, server_log, state):
     return fails
 
 
+def run_sleepoffline(case, golden, server_log):
+    """An empty server with world.sleep_offline stands still, but each world topic lets it run on for about 0.1 s, as
+    DreamDaemon does (recorded: world.time 5, 6, 7, 8 at topics 2 s apart, no change between them for 25 s). /tg/
+    sleeps one tick with sleep_offline on after its init, and wakes at the watchdog's first health check topic.
+    Before: the topics ran but the world never moved. Server only, no client."""
+    import socket
+    import struct
+    import subprocess
+    import odh as odh_module
+    dme = odh_module.SCENES / case / "scene.dme"
+    subprocess.run([str(odh_module.OD / "bin/DMCompiler/DMCompiler.exe"), *odh_module.od_compile_args([], dme.name)],
+                   cwd=dme.parent, capture_output=True, check=True)
+    port, topic, log = odh_module.SCENE_PORTS[0]
+    odh_module.cmd_stop(["scene-servers"])
+    pid = odh_module.spawn([str(odh_module.OD / "bin/Content.Server/OpenDreamServer.exe"), *odh_module.LOCAL_ONLY,
+                            *odh_module.scene_net(port, topic), "--cvar",
+                            f"opendream.json_path={dme.with_suffix('.json')}"], log, dme.parent)
+    s = odh_module.load()
+    s["scene_od_server"] = pid
+    odh_module.save(s)
+
+    def ticks():
+        q = b"?x\0"
+        with socket.create_connection(("127.0.0.1", topic), 5) as c:
+            c.settimeout(5)
+            c.sendall(b"\x00\x83" + struct.pack(">H", len(q) + 5) + b"\0" * 5 + q)
+            return int(c.recv(1000)[5:].rstrip(b"\0").decode().split("=")[1])
+
+    fails = []
+    try:
+        odh_module.wait_log(log, r"-> Ready", 60, pid)
+        ticks()  # the first wake starts the counting loop
+        time.sleep(0.6)
+        seen = []
+        for wait in (0.6, 0.6, 2, 0):
+            seen.append(ticks())
+            time.sleep(wait)
+        steps = [b - a for a, b in zip(seen, seen[1:])]
+        print(f"  {case}: ticks at topics {seen}, steps {steps} (want 1-6 each, also after the 2 s wait)")
+        if min(steps) < 1:
+            fails.append(f"{case}: a topic does not let the sleeping world run on: steps {steps}")
+        if max(steps) > 6:
+            fails.append(f"{case}: the empty world does not go back to sleep: steps {steps}")
+    finally:
+        odh_module.cmd_stop(["scene-servers"])
+    return fails
+
+
 def odh_alive(_odh, pid):
     import odh as odh_module  # the harness module (its process checks), not the case's odh() runner
     return bool(pid) and odh_module.alive(pid)

@@ -10283,6 +10283,7 @@ CASES["rebootstop"] = lambda case, golden: reboot_cases.run_rebootstop(case, gol
                                                                        server_log, scene_state)
 CASES["watchdogstop"] = lambda case, golden: reboot_cases.run_watchdogstop(case, golden, odh, Probe, ProbeError,
                                                                            server_log, scene_state)
+CASES["sleepoffline"] = lambda case, golden: reboot_cases.run_sleepoffline(case, golden, server_log)
 CASES["dragclick"] = lambda case, golden: drag_cases.run_dragclick(case, golden, odh, Probe, ProbeError, server_log)
 import hudgap_cases  # noqa: E402
 CASES["rwhudgap"] = lambda case, golden: hudgap_cases.run_rwhudgap(case, golden, odh, Probe, ProbeError)
