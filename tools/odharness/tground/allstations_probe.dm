@@ -59,3 +59,22 @@
 		sleep(5)
 		world.log << "ODALL cell [cell] at [middle.x],[middle.y],[middle.z]: area [get_area(middle)], [length(cell_areas)] own areas, player there [player.loc == middle]"
 	world.log << "ODALL [passed ? "PASS" : "FAIL"] travel through space from cell 1 to cell 2 on level [level]"
+
+	// Time for shuttles that move by themselves to try their docks
+	sleep(60 SECONDS)
+	for(var/obj/docking_port/mobile/ship as anything in SSshuttle.mobile_docking_ports)
+		var/obj/docking_port/stationary/at = ship.get_docked()
+		world.log << "ODALL ship [ship.shuttle_id] ([ship.type]) at [ship.x],[ship.y],[ship.z] docked [at ? at.shuttle_id : "nowhere"]"
+	world.log << "ODALL dock failures [GLOB.odall_dock_failures]"
+
+GLOBAL_VAR_INIT(odall_dock_failures, 0)
+
+/obj/docking_port/mobile/check_dock(obj/docking_port/stationary/S, silent = FALSE)
+	. = ..()
+	if(. || silent)
+		return
+	var/status = canDock(S)
+	if(status == SHUTTLE_ALREADY_DOCKED)
+		return
+	GLOB.odall_dock_failures++
+	world.log << "ODALL dockfail [shuttle_id] ([type]) at [x],[y],[z] to [S?.shuttle_id] at [S?.x],[S?.y],[S?.z]: [status]"
