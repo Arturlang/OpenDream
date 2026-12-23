@@ -30,11 +30,11 @@ internal sealed partial class DreamViewOverlay {
     /// shadows. Feather 0.5 gives 0.3, the size before feathering had a strength.</summary>
     private float ShadowSoftness => 0.6f * Feather;
 
-    public bool IsFovSprite(RendererMetaData sprite) => sprite == _fovSprite;
+    public bool IsFovSprite(RendererMetaData sprite) => sprite == _fovSprite || sprite == _fovFadeSprite;
 
     /// <summary>The plane that drew this engine light sprite gets the fill pass after its light</summary>
     public bool FillsAfter(RendererMetaData sprite) {
-        if (sprite == _fovSprite || sprite == _glowSprite || !EngineLightChosen)
+        if (IsFovSprite(sprite) || sprite == _glowSprite || !EngineLightChosen)
             return false;
         return ShadowFill > 0;
     }

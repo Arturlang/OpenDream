@@ -287,6 +287,10 @@ proc/od_sight_rays(On = 1)
 // whose pick differs sees a picture that does not match the game's sight checks. 0: every picture follows the server's
 // rule (the default). Returns the setting before. Also server config opendream.sight_picture_choice.
 proc/od_sight_picture_choice(On = 1)
+// od_sight_plane(Plane, Z): the SS14 vision shading of an eye on level Z also fades out this plane, for a plane the light
+// plane does not darken (/tg/'s space). The light plane of the level (od_light_plane) has the shading in any case. A
+// null Plane ends it.
+proc/od_sight_plane(Plane, Z)
 // od_zerog_walk_choice(On = 1): each player may pick "Zero-g pixel movement" (menu OpenDream, saved per player, off by
 // default). 0: the entry is disabled (the default). Returns the setting before. Also server config
 // opendream.zerog_walk_choice. od_zerog_walk(Player): 1 if that client (or mob's client) picked it, else 0 (also 0

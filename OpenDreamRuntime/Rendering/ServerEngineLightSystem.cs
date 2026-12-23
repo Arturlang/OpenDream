@@ -155,6 +155,19 @@ public sealed partial class ServerEngineLightSystem : EntitySystem {
         Dirty(level, mask);
     }
 
+    /// <summary>od_sight_plane(): a plane of level z that the sight shading fades out too</summary>
+    public void SetLevelSightPlane(int z, int? plane) {
+        if (z < 1 || z > _mapManager.Levels)
+            return;
+        var level = _mapManager.GetZLevelEntity(z);
+        var mask = EnsureComp<DreamLightMaskComponent>(level);
+        if (mask.HasSightPlane == plane.HasValue && mask.SightPlane == (plane ?? 0))
+            return;
+        mask.HasSightPlane = plane.HasValue;
+        mask.SightPlane = plane ?? 0;
+        Dirty(level, mask);
+    }
+
     /// <summary>od_light_tile(): the light is drawn on the turf or not. The first call on a level makes its mask (all off).</summary>
     public void SetTileLit(DreamObjectTurf turf, bool lit) => SetTileLit(turf.X, turf.Y, turf.Z, lit);
 

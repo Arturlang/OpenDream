@@ -163,6 +163,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             EngineLightFade = "engine_light_fade",
             EngineFov = "engine_fov",
             EngineFovFeather = "engine_fov_feather",
+            EngineFovFade = "engine_fov_fade",
             EngineFillDown = "engine_fill_down",
             EngineFillBlur = "engine_fill_blur",
             EngineFillCombine = "engine_fill_combine";

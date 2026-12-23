@@ -1,0 +1,16 @@
+// Line of sight on a plane the light plane does not darken (od_sight_plane): the plane's image (TEXTURE), alpha too, times
+// what is seen (maskTex, white seen, and its small blur featherTex).
+light_mode unshaded;
+blend_mode none;
+
+uniform sampler2D maskTex;
+uniform sampler2D featherTex;
+uniform highp vec4 maskPlace; // the mask's place in this image: UV times xy plus zw
+uniform highp float feather;
+uniform highp float hiddenShow; // the share of the picture left where nothing is seen
+
+void fragment() {
+    highp vec2 at = UV * maskPlace.xy + maskPlace.zw;
+    highp float seen = mix(texture(maskTex, at).r, texture(featherTex, at).r, feather);
+    COLOR = texture(TEXTURE, UV) * mix(hiddenShow, 1.0, seen);
+}

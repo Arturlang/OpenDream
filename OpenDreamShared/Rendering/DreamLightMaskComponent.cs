@@ -32,6 +32,11 @@ public sealed partial class DreamLightMaskComponent : Component {
 
     [ViewVariables, AutoNetworkedField] public int DynamicPlane;
 
+    /// <summary>The sight shading fades out this plane too (od_sight_plane; /tg/'s space, not darkened by its light)</summary>
+    [ViewVariables, AutoNetworkedField] public bool HasSightPlane;
+
+    [ViewVariables, AutoNetworkedField] public int SightPlane;
+
     /// <summary>The mask was set by od_light_tile (else every tile is lit)</summary>
     [ViewVariables, AutoNetworkedField] public bool HasMask;
 

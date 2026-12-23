@@ -13,6 +13,13 @@ namespace OpenDreamClient.Rendering;
 // with no light plane, none.
 internal sealed partial class DreamViewOverlay {
     private readonly RendererMetaData _fovSprite = new();
+    /// <summary>The shading on the level's od_sight_plane: that plane's image fades out</summary>
+    private readonly RendererMetaData _fovFadeSprite = new();
+    private bool _fovFades;
+
+    /// <summary>Test probe "sightplane on|off": the shading on od_sight_plane planes; wall walks and fades since start</summary>
+    public static bool FadeSightPlane = true;
+    public static int FovMasks, FovFades;
     private ShaderInstance? _fovShader;
     private Vector2 _fovEye;
     private Box2 _fovArea;
@@ -164,6 +171,8 @@ internal sealed partial class DreamViewOverlay {
 
     private void AddFovSprite(Dictionary<int, DreamPlane> planes, Vector2i viewportSize) {
         FovDrawn = false;
+        _fovFades = false;
+        _fovMaskDrawn = null;
         var planeIndex = FovPlane(_currentLightEyeGrid);
         if (!_fovReady || planeIndex == 0)
             return;
@@ -185,6 +194,18 @@ internal sealed partial class DreamViewOverlay {
 
         plane.Sprites.Insert(at, sprite);
         FovDrawn = true;
+
+        _entityManager.TryGetComponent<DreamLightMaskComponent>(_currentLightEyeGrid, out var levelMask);
+        if (!FadeSightPlane || levelMask is not { HasSightPlane: true } || levelMask.SightPlane == planeIndex ||
+            !planes.TryGetValue(levelMask.SightPlane, out var faded) || faded.Sprites.Count == 0)
+            return;
+        _fovFades = true;
+        _fovFadeSprite.Reset();
+        _fovFadeSprite.EngineLight = true;
+        _fovFadeSprite.Plane = levelMask.SightPlane;
+        _fovFadeSprite.GridRank = int.MaxValue;
+        _fovFadeSprite.Layer = float.MaxValue;
+        faded.Sprites.Add(_fovFadeSprite);
     }
 
     // Feathering (opendream.sight_feather, _width): the shading mixed with a small blur of itself at a quarter size, as
@@ -198,40 +219,69 @@ internal sealed partial class DreamViewOverlay {
         ? Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightFeather), 0f, 1f)
         : 0f;
 
-    /// <summary>The plane draws the shading after its own pass (feathered, or after the light's fill)</summary>
-    public bool FovFeathered => FovFeather > 0;
+    /// <summary>The plane draws the shading after its own pass: feathered, or its mask is used on two planes</summary>
+    public bool FovFeathered => FovFeather > 0 || _fovFades;
 
     /// <summary>Feathered shading passes since start (test probe)</summary>
     public static int FovFeatherPasses;
 
-    private ShaderInstance? _fovMaskShader, _fovDown, _fovBlurX, _fovBlurY, _fovCombine;
+    private ShaderInstance? _fovDown, _fovBlurX, _fovBlurY, _fovCombine, _fovFade, _fovCopy;
     private bool _fovMask;
     private DrawingHandleWorld? _fovMaskHandle;
     private Vector2i _fovMaskSize;
     private Vector2 _fovMaskOffset;
     private Action? _fovMaskAction;
 
+    // This frame's mask and its blur, made for the first plane that draws the shading and used by the second
+    private IRenderTexture? _fovMaskDrawn, _fovMaskSoft;
+    private Vector2 _fovMaskDrawnOffset;
+
     /// <summary>The sight shading drawn on a plane's target after the plane's own pass</summary>
     public void DrawFovOn(DrawingHandleWorld handle, IRenderTexture target, Vector2i targetSize, Vector2 positionOffset,
         RendererMetaData sprite) {
-        var feather = FovFeather;
-        if (feather <= 0) {
+        if (!FovFeathered) {
             DrawEngineLightOn(handle, target, targetSize, positionOffset, sprite);
             return;
         }
 
-        var size = target.Size;
-        var tilePx = IconSize * size.X / (float)Math.Max(1, NativeSize(size).X);
-        var quarter = new Vector2i(Math.Max(1, (size.X + 3) / 4), Math.Max(1, (size.Y + 3) / 4));
-        var mask = _renderTargetPool.Rent(size);
-        var q = _renderTargetPool.RentFiltered(quarter);
-        var q2 = _renderTargetPool.RentFiltered(quarter);
-        _fovDown ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillDown).InstanceUnique();
-        _fovBlurX ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillBlur).InstanceUnique();
-        _fovBlurY ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillBlur).InstanceUnique();
-        _fovCombine ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFovFeather).InstanceUnique();
+        if (_fovMaskDrawn == null)
+            DrawFovMask(handle, target.Size, targetSize, positionOffset);
 
-        // What is seen as white (1) to black (0); white where the shading's quad does not reach
+        // The mask can be another plane's, with another margin
+        var size = target.Size;
+        var maskSize = NativeSize(_fovMaskDrawn!.Size);
+        var shift = (_fovMaskDrawnOffset - positionOffset) * IconSize;
+        var place = new Vector4(targetSize.X / (float)maskSize.X, targetSize.Y / (float)maskSize.Y,
+            shift.X / maskSize.X, shift.Y / maskSize.Y);
+        var fade = sprite == _fovFadeSprite;
+        var shader = fade
+            ? _fovFade ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFovFade).InstanceUnique()
+            : _fovCombine ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFovFeather).InstanceUnique();
+        shader.SetParameter("maskPlace", place);
+        shader.SetParameter("featherTex", _fovMaskSoft!.Texture);
+        shader.SetParameter("feather", FovFeather);
+        shader.SetParameter("hiddenShow", HiddenShow);
+        var flip = CreateRenderTargetFlipMatrix(size, Vector2.Zero);
+        var box = new Box2(Vector2.Zero, size);
+        if (!fade) {
+            BlitInto(handle, target, shader, flip, _fovMaskDrawn.Texture, box, null);
+            return;
+        }
+
+        // No blend takes alpha away: a copy of the plane's image, drawn back times the mask
+        _fovCopy ??= _protoManager.Index<ShaderPrototype>(OdShaderId.ClearBlack).InstanceUnique();
+        var image = _renderTargetPool.Rent(size);
+        BlitInto(handle, image, _fovCopy, flip, target.Texture, box, null);
+        shader.SetParameter("maskTex", _fovMaskDrawn.Texture);
+        BlitInto(handle, target, shader, flip, image.Texture, box, null);
+        _renderTargetPool.ReturnAtEndOfFrame(image);
+        FovFades++;
+    }
+
+    /// <summary>What is seen as white (1) to black (0), white where the shading's quad does not reach, and its small blur</summary>
+    private void DrawFovMask(DrawingHandleWorld handle, Vector2i size, Vector2i targetSize, Vector2 positionOffset) {
+        var mask = _renderTargetPool.Rent(size);
+        _renderTargetPool.ReturnAtEndOfFrame(mask);
         _fovMaskHandle = handle;
         _fovMaskSize = targetSize;
         _fovMaskOffset = positionOffset;
@@ -239,7 +289,21 @@ internal sealed partial class DreamViewOverlay {
         handle.RenderInRenderTarget(mask, _fovMaskAction ??= () => DrawFov(_fovMaskHandle!, _fovMaskSize, _fovMaskOffset), Color.White);
         _fovMask = false;
         _fovMaskHandle = null;
+        _fovMaskDrawn = _fovMaskSoft = mask;
+        _fovMaskDrawnOffset = positionOffset;
+        FovMasks++;
+        if (FovFeather <= 0)
+            return;
 
+        var tilePx = IconSize * size.X / (float)Math.Max(1, targetSize.X);
+        var quarter = new Vector2i(Math.Max(1, (size.X + 3) / 4), Math.Max(1, (size.Y + 3) / 4));
+        var q = _renderTargetPool.RentFiltered(quarter);
+        var q2 = _renderTargetPool.RentFiltered(quarter);
+        _renderTargetPool.ReturnAtEndOfFrame(q);
+        _renderTargetPool.ReturnAtEndOfFrame(q2);
+        _fovDown ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillDown).InstanceUnique();
+        _fovBlurX ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillBlur).InstanceUnique();
+        _fovBlurY ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillBlur).InstanceUnique();
         var sigma = MathF.Max(0.5f, FovFeatherSigmaTiles * tilePx / 4);
         _fovDown.SetParameter("taps", 4f);
         _fovDown.SetParameter("square", 0f);
@@ -254,16 +318,7 @@ internal sealed partial class DreamViewOverlay {
         BlitInto(handle, q, _fovDown, qFlip, mask.Texture, qBox, clear);
         BlitInto(handle, q2, _fovBlurX, qFlip, q.Texture, qBox, clear);
         BlitInto(handle, q, _fovBlurY, qFlip, q2.Texture, qBox, clear);
-
-        _fovCombine.SetParameter("featherTex", q.Texture);
-        _fovCombine.SetParameter("feather", feather);
-        _fovCombine.SetParameter("hiddenShow", HiddenShow);
-        BlitInto(handle, target, _fovCombine, CreateRenderTargetFlipMatrix(size, Vector2.Zero), mask.Texture,
-            new Box2(Vector2.Zero, size), null);
-
-        _renderTargetPool.ReturnAtEndOfFrame(mask);
-        _renderTargetPool.ReturnAtEndOfFrame(q);
-        _renderTargetPool.ReturnAtEndOfFrame(q2);
+        _fovMaskSoft = q;
         FovFeatherPasses++;
     }
 

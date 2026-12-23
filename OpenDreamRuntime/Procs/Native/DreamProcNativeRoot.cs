@@ -3419,6 +3419,17 @@ internal static class DreamProcNativeRoot {
         return DreamValue.Null;
     }
 
+    /// <summary>A plane of level Z that the sight shading fades out too; null: none</summary>
+    [DreamProc("od_sight_plane")]
+    [DreamProcParameter("Plane", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Z", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc_od_sight_plane(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        int? plane = bundle.GetArgument(0, "Plane").TryGetValueAsInteger(out var p) ? p : null;
+        if (bundle.GetArgument(1, "Z").TryGetValueAsInteger(out var z))
+            IoCManager.Resolve<IEntityManager>().System<ServerEngineLightSystem>().SetLevelSightPlane(z, plane);
+        return DreamValue.Null;
+    }
+
     /// <summary>PERF-11: the plane and layer clients draw the engine's light on; a null Plane turns it off</summary>
     [DreamProc("od_light_plane")]
     [DreamProcParameter("Plane", Type = DreamValueTypeFlag.Float)]

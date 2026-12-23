@@ -1155,6 +1155,16 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "sightplane": {
+                        // sightplane on|off|get: the sight shading on od_sight_plane planes; masks and fades since start
+                        if (parts.Length > 2 && parts[2] != "get")
+                            SetSwitch("DreamViewOverlay.FadeSightPlane", DreamViewOverlay.FadeSightPlane, v => DreamViewOverlay.FadeSightPlane = v, parts[2] == "on");
+                        Write(resources, root, id, new() {
+                            ["on"] = DreamViewOverlay.FadeSightPlane, ["masks"] = DreamViewOverlay.FovMasks,
+                            ["fades"] = DreamViewOverlay.FovFades, ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
                     case "levelreaders": {
                         // levelreaders on|off|get: the light readers of a pair of levels kept; sets made and light
                         // field builds since start (PERF-47)

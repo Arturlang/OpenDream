@@ -3,12 +3,14 @@
 light_mode unshaded;
 
 uniform sampler2D featherTex;
+uniform highp vec4 maskPlace; // the mask's place in this image: UV times xy plus zw
 uniform highp float feather;
 uniform highp float hiddenShow; // the share of the lit picture left where nothing is seen (SIGHT-25)
 
 void fragment() {
-    highp float sharp = texture(TEXTURE, UV).r;
-    highp float soft = texture(featherTex, UV).r;
+    highp vec2 at = UV * maskPlace.xy + maskPlace.zw;
+    highp float sharp = texture(TEXTURE, at).r;
+    highp float soft = texture(featherTex, at).r;
     highp float seen = mix(sharp, soft, feather);
     if (seen >= 0.999)
         discard;
