@@ -216,6 +216,19 @@ def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
         c.connect(port)
         check(c.is_in("Alice"), "the first client joins again with its own token")
 
+        # A database outage must not cost anyone their saved login
+        p.command("outage")
+        c.wait(lambda: "LOGIN outage" in c.text(), 5)
+        kept = next(l for l in (p.dir / "logins.txt").read_text("utf-8").splitlines() if l.startswith(f"127.0.0.1:{port}\t"))
+        c.leave()
+        c.connect(port)
+        told = c.wait(lambda: "unavailable" in (c.login().get("message") or ""))
+        check(told and not c.login().get("asking") and "LOGIN client new" not in c.text() and
+              kept in (p.dir / "logins.txt").read_text("utf-8"), "a retry refusal shows its text, keeps the token and doesn't ask for the password")
+        c.wait(lambda: "LOGIN outage over" in c.text(), 10)
+        c.connect(port)
+        check(c.is_in("Alice"), "and the same token works afterwards")
+
         # A cancelled token: one question, no loop, nothing of the world
         p.command("cancel-tokens")
         c.wait(lambda: "LOGIN tokens cancelled" in c.text(), 5)

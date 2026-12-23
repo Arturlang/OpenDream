@@ -82,6 +82,13 @@
 	od_accounts.CancelTokens(ckey)
 	world.log << "LOGIN tokens cancelled"
 
+/mob/viewer/verb/outage()
+	od_accounts.ready = FALSE
+	world.log << "LOGIN outage"
+	spawn(60)
+		od_accounts.ready = TRUE
+		world.log << "LOGIN outage over"
+
 /mob/viewer/verb/allow_first(name as text)
 	od_accounts.AllowFirstPassword(name)
 	world.log << "LOGIN first allowed [name]"

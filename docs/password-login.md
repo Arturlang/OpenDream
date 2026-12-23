@@ -49,6 +49,9 @@ The game never gets the password. The server compares it with the hash from `od_
 
 - null or 0: refused with "Wrong user name or password." (or "Your saved login is no longer valid.")
 - `list("message" = "...")`: refused with this text
+- `list("message" = "...", "retry" = 1)`: refused because the game can't check logins right now, e.g. the database is down.
+  The client shows the text and keeps its saved token, so the player can just try again later. It doesn't count towards the
+  attempt limit. If the lookup in `od_login_hash()` fails, return null there and this from `od_login()`.
 - a text: in, with this text as the key. So a login name can stand for another key.
 - `list("key" = ..., "token" = ...)`: the same, and the client logs in with the token next time
 - 1: in, with the typed name as the key

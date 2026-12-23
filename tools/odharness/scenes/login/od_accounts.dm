@@ -11,6 +11,8 @@ var/global/datum/od_accounts/od_accounts = new
 	var/path = "data/od_accounts.sav"
 	var/first_file = "data/od_first_logins.txt"
 	var/token_days = 30
+	// Set this to FALSE while your database is down
+	var/ready = TRUE
 	// ckey -> world.time until which a login may set the first password
 	var/list/first_password = list()
 
@@ -62,9 +64,12 @@ var/global/datum/od_accounts/od_accounts = new
 	S["accounts/[ckey]/tokens"] << list()
 
 /world/od_login_hash(key, address, computer_id)
-	return od_accounts.Hash(ckey(key))
+	return od_accounts.ready ? od_accounts.Hash(ckey(key)) : null
 
 /world/od_login(datum/od_login/login)
+	if(!od_accounts.ready)
+		return list("message" = "Login is unavailable right now. Please try again later.", "retry" = 1)
+
 	var/ckey = ckey(login.key)
 	if(login.token)
 		if(!od_accounts.TokenFits(ckey, login.token))

@@ -175,6 +175,12 @@ public sealed partial class LoginManager {
                 Save();
                 Ask(server, false, args.Reason);
                 return true;
+            // The token may still be good, so don't make the player type their password again
+            case NetLogin.RefusedOther when trying?.Token != null:
+                StopAsking();
+                _interface.StopRebootReconnect();
+                MainMenuState.ShowMessage(args.Reason);
+                return true;
             default:
                 Ask(trying ?? server, false, args.Reason);
                 return true;

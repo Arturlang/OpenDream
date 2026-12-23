@@ -28,7 +28,7 @@ public sealed partial class DreamManager {
 
     private sealed class PendingLogin(NetLoginRequest request) {
         public readonly NetLoginRequest Request = request;
-        public bool PasswordFits, NoAccount, NewHashMade;
+        public bool PasswordFits, NoAccount, NewHashMade, Retry;
     }
 
     private readonly LoginLimiter _loginLimiter = new();
@@ -92,7 +92,8 @@ public sealed partial class DreamManager {
         var done = new TaskCompletionSource<NetLoginResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var awake = KeepAwake();
         var id = ++_lastLoginId;
-        _pendingLogins.Add(id, new PendingLogin(request));
+        var pending = new PendingLogin(request);
+        _pendingLogins.Add(id, pending);
         _taskManager.RunOnMainThread(() => RunLogin(id, done));
         try {
             var timeout = Task.Delay(TimeSpan.FromSeconds(_config.GetCVar(OpenDreamCVars.LoginTimeout)));
@@ -102,7 +103,7 @@ public sealed partial class DreamManager {
             }
 
             var result = await done.Task;
-            if (result.UserName != null)
+            if (result.UserName != null || pending.Retry)
                 _loginLimiter.Forgive(source, now);
             _sawmill.Info(result.UserName != null
                 ? $"Login of {request.User} ({source}): in as {result.UserName}"
@@ -184,6 +185,8 @@ public sealed partial class DreamManager {
             key = TextOf(list, "key");
             token = TextOf(list, "token");
             message = TextOf(list, "message") ?? TextOf(list, "desc");
+            using var retry = list.GetValue(new DreamValue("retry"));
+            pending.Retry = key == null && retry.IsTruthy();
         } else if (answer.TryGetValueAsFloat(out var number) && number != 0) {
             key = request.User;
             if (!UsernameHelpers.IsNameValid(key, out _)) {
@@ -191,6 +194,9 @@ public sealed partial class DreamManager {
                 key = null;
             }
         }
+
+        if (pending.Retry)
+            return NetLoginResult.DenyOther(message ?? LoginFaultText);
 
         if (string.IsNullOrWhiteSpace(key))
             return NetLoginResult.DenyLogin(message ?? (request.Token != null ? LoginTokenDeniedText : LoginDeniedText));

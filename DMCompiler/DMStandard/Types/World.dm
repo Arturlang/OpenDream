@@ -78,7 +78,8 @@
 
 	// OpenDream only, with auth.mode 3: may this player in? Null or 0: no. 1: yes, with the typed name as key. Text: yes,
 	// with this key. A list: "key" and maybe "token" (the client logs in with it next time) let the player in,
-	// "message" alone refuses with that text. Before IsBanned() and client/New(). May sleep.
+	// "message" alone refuses with that text. Add "retry" = 1 to that if you couldn't check the login right now, so the
+	// player keeps their saved token. Before IsBanned() and client/New(). May sleep.
 	proc/od_login(datum/od_login/login)
 		return login.password_ok
 
