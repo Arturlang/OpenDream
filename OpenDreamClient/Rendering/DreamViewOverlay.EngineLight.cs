@@ -2211,5 +2211,7 @@ internal sealed partial class DreamViewOverlay {
         handle.SetTransform(ToTarget(GridPixelMatrix(CameraToDrawn(layer.ToView, sprite.GridUid), positionOffset, IconSize) * CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
         handle.DrawTextureRect(layer.Pos, Box2.FromDimensions((new Vector2(field.MinX - 0.5f, field.MinY - 0.5f) + positionOffset) * IconSize, tiles * IconSize));
         handle.UseShader(null);
+        if (!Look14 && sprite.GridUid == _currentLightEyeGrid)
+            DarkenHiddenTiles(handle, targetSize, positionOffset);
     }
 }

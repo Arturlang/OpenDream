@@ -62,6 +62,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>After the light layers (their walls): the eye and the view's tiles for the shading</summary>
     private void UpdateFov(TileRef eyeTile) {
         _fovReady = false;
+        _hiddenTilesLow = eyeTile.GridIndices - _tileInfoEyeIndex;
         if (!SightRaysOn || _tileInfo == null || _wallLayers.Count == 0)
             return;
         // SEE_TURFS (ghosts, x-ray, mesons) shows every turf; movables stay hidden by the tile rule unless their flag

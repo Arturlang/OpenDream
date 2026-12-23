@@ -153,5 +153,32 @@ internal sealed partial class DreamViewOverlay {
         }
 
         handle.UseShader(null);
+        DarkenHiddenTiles(handle, targetSize, positionOffset);
+    }
+
+    private Vector2i _hiddenTilesLow;
+
+    /// <summary>
+    /// No light on the turfs the eye does not see (BYOND draws no lighting object there): else a lamp behind a wall
+    /// lights the edge of a seen sprite that reaches over them. Not with Line of sight, which has its own shading.
+    /// </summary>
+    private void DarkenHiddenTiles(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
+        if (_tileInfo == null || _tileInfoRays || _otherGridFrames.Count > 0 || (_viewSight & SightFlags.SeeTurfs) != 0)
+            return;
+
+        handle.SetTransform(ToTarget(CameraPixels(positionOffset) * CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
+        for (var y = 0; y < _tileInfo.GetLength(1); y++) {
+            var from = -1;
+            for (var x = 0; x <= _tileInfo.GetLength(0); x++) {
+                var hidden = x < _tileInfo.GetLength(0) && _tileInfo[x, y] is { IsVisible: false };
+                if (hidden && from < 0)
+                    from = x;
+                if (hidden || from < 0)
+                    continue;
+                var corner = (_hiddenTilesLow + new Vector2(from - 0.5f, y - 0.5f) + positionOffset) * IconSize;
+                handle.DrawRect(Box2.FromDimensions(corner, new Vector2((x - from) * IconSize, IconSize)), Color.Black);
+                from = -1;
+            }
+        }
     }
 }

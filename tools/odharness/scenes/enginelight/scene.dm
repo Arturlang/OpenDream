@@ -523,6 +523,17 @@ var/list/holes = list()
 			var/turf/W = new /turf/wall(locate(text2num(at[1]), text2num(at[2]), 1))
 			od_light_tile(W)
 
+// A white square on tile x, y that reaches 8 px over the tile east of it
+/mob/viewer/verb/overhang(x as num, y as num)
+	var/obj/O = new(locate(x, y, 1))
+	O.icon = 'light.dmi'
+	O.icon_state = "white"
+	O.plane = FLOOR_PLANE
+	O.pixel_x = 8
+
+/mob/viewer/verb/sees(turfs as num)
+	sight = turfs ? SEE_TURFS : 0
+
 /mob/viewer/verb/lamp(x as num, y as num, range as num, power as num, offx as num, offy as num)
 	var/obj/lamp/L = new(locate(x, y, 1))
 	L.icon = null

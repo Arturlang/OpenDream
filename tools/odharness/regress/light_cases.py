@@ -984,6 +984,7 @@ def run_lightrooms(case, golden, odh, Probe, ProbeError):
     """The Cast shadows look in two rooms with a doorway (scenes/enginelight -D ENGINE -D SMALL, verb room).
     corner: the wall tile in a room's inner corner is lit as the walls beside it (it was black between lit walls).
     wall: at the edge as bright as the floor beside it; with Walls fade its tile as bright as in the tg look.
+    hidden: a lamp's light on a tile the eye does not see is not drawn on a seen sprite that reaches over it.
     edge: feathering on, a lamp far behind the doorway: down each pixel column of the next room's floor the light's edge
     fades in small steps (the light's 3 rows of points gave 3 hard wedges)."""
     ROOMS_OUT.mkdir(parents=True, exist_ok=True)
@@ -1058,6 +1059,40 @@ def run_lightrooms(case, golden, odh, Probe, ProbeError):
         if worst > SOFT_STEP_MAX:
             fails.append(f"{case}: the soft shadow edge is made of hard wedges: {line}")
         p.set_cvar("opendream.light_feather", "0")
+
+        # A sprite on a seen tile that reaches over a hidden one, a lamp on the hidden tile: no light on that part
+        p.command('walls "' + " ".join(f"{x},{y}" for x, y in [(6, y) for y in range(1, 16) if y != 8]) + '"')
+        p.command("nolamps")
+        p.command("sees 0")
+        time.sleep(0.5)
+        rows = p.send("tiles")["rows"]
+        eye_row = next(i for i, r in enumerate(rows) if "@" in r)
+        eye_col = rows[eye_row].index("@")
+        spots = [(8 + i - eye_col, 8 + eye_row - j) for j, r in enumerate(rows) for i in range(1, len(r) - 1)
+                 if r[i] == "." and r[i + 1] == " "]
+        spots = [(x, y) for x, y in spots if 2 <= x <= 5 and 2 <= y <= 14]
+        if not spots:
+            fails.append(f"{case}: no seen floor beside a hidden one (scene): {rows}")
+            return fails
+        x, y = spots[0]
+        p.command(f"overhang {x} {y}")
+        p.command(f"lamp {x + 1} {y} 2 1 0 0")
+        for look in ("0", "1"):
+            p.set_cvar("opendream.light_look", look)
+            time.sleep(0.5)
+            look_drawn(p, look == "1")
+            img = settled(p)
+            Image.fromarray(img.astype(np.uint8)).save(ROOMS_OUT / f"hidden_look{look}.png")
+            t = min(img.shape[:2]) / 15
+            x0, y0 = (img.shape[1] - 15 * t) / 2, (img.shape[0] - 15 * t) / 2
+            r = slice(int(y0 + (15 - y) * t) + 6, int(y0 + (16 - y) * t) - 6)
+            over = img[r, int(x0 + x * t) + 2:int(x0 + x * t) + 7].mean()
+            seen = img[r, int(x0 + x * t) - 7:int(x0 + x * t) - 2].mean()
+            line = f"hidden lamp beside {x},{y}, look {look}: seen tile {seen:.0f}, the sprite's part over the hidden tile {over:.0f}"
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if over > 2 or seen < 20:
+                fails.append(f"{case}: light on a hidden tile shows: {line}")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     (ROOMS_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
