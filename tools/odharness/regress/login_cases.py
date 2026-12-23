@@ -120,14 +120,16 @@ class Client:
         return self.wait(lambda: re.search(rf"LOGIN in mob={re.escape(key)} ", self.text()), 15)
 
 
-def start_scene(p, *client, server):
+def start_scene(p, *client, server, defines=(), scene="login"):
     """The scene with a client of its own (the suite's reused one takes no cvars of a case)"""
-    args = ["login", "320", "320", "--od-only", "--wait", "0", "--no-shot", "--cvar", p.cvar,
+    args = [scene, "320", "320", "--od-only", "--wait", "0", "--no-shot", "--cvar", p.cvar,
             "--cvar", f"opendream.login_store={p.dir.name}/logins.txt"]
     for cvar in client:
         args += ["--cvar", cvar]
     for cvar in server:
         args += ["--server-cvar", cvar]
+    for define in defines:
+        args += ["-D", define]
     odh_module.cmd_scene(args)
 
 
@@ -204,9 +206,7 @@ def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
         (p2.dir / "login.txt").write_text(f"Alice\n{PASSWORD}\n", "utf-8")
         (p2.dir / "logins.txt").unlink(missing_ok=True)
         c.start()
-        subprocess.run([sys.executable, "-I", str(HERE.parent / "odh.py"), "od-client", ".", "--scene", "--second", "--no-wait",
-                        "--cvar", p2.cvar, "--cvar", f"opendream.login_store={p2.dir.name}/logins.txt",
-                        "--cvar", f"opendream.login_file={p2.dir.name}/login.txt"], capture_output=True, timeout=60)
+        second_client(p2, f"opendream.login_store={p2.dir.name}/logins.txt", f"opendream.login_file={p2.dir.name}/login.txt")
         left = c.wait(lambda: "Another connection" in (c.send("status").get("menu_message") or ""), 40)
         check(left and c.is_in("Alice") and c.text().count("LOGIN client new key=Alice ") == 1 and "names=Alice\n" in c.text().replace("\r", ""),
               "a second client with the same account takes its place: one client, key Alice")
@@ -320,6 +320,111 @@ def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
         (p.dir / "login.txt").unlink(missing_ok=True)
         odh_module.cmd_stop(["scene"])  # Its cvars are for no other case
         shutil.rmtree(SCENE / "data", ignore_errors=True)
+    return fails
+
+
+def second_client(probe, *cvars):
+    subprocess.run([sys.executable, "-I", str(HERE.parent / "odh.py"), "od-client", ".", "--scene", "--second", "--no-wait",
+                    "--cvar", probe.cvar, *sum((["--cvar", c] for c in cvars), [])], capture_output=True, timeout=60)
+
+
+def paused(log, tick):
+    """The scene logs a tick every 0.5 s unless the server is paused"""
+    before = log.read_text("utf-8", "replace").count(tick)
+    time.sleep(1.5)
+    return log.read_text("utf-8", "replace").count(tick) == before
+
+
+def run_loginpaused(case, golden, Probe, ProbeError, server_log, scene_state):
+    """Logging in to an empty server that is paused by world.sleep_offline. A hook that sleeps (e.g. on a database query)
+    used to hang there until the login timed out."""
+    p, p2 = Probe("odprobe", timeout=15), Probe("odprobeB", timeout=15)
+    work = odh_module.OUT / f"login_{slot_name('s')}"
+    for folder in (work, SCENE / "data"):
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+    key_file = work / "key.txt"
+    (SCENE / "data" / "od_first_logins.txt").write_text(
+        "".join(f"{n} {make_hash(key_file, n, PASSWORD)}\n" for n in ("Alice", "Sleeper")), "utf-8")
+    for probe, user in ((p, "Alice"), (p2, "Sleeper")):
+        for f in probe.dir.glob("logins*.txt"):
+            f.unlink()
+        (probe.dir / "login.txt").write_text(f"{user}\n{PASSWORD}\n", "utf-8")
+    fails = []
+    started = False
+
+    def check(ok, what):
+        print(f"  {case}: {'ok  ' if ok else 'FAIL'} {what}")
+        if not ok:
+            fails.append(f"{case}: {what}")
+
+    try:
+        start_scene(p, f"opendream.login_file={p.dir.name}/login.txt", defines=["OFFLINE"], server=(
+            "auth.mode=3", f"opendream.login_key_file={key_file}", "opendream.login_timeout=8"))
+        log = server_log()
+        c = Client(p, ProbeError, log)
+        p.wait_ready()
+        port = scene_state().get("scene_od_port")
+        c.leave()
+        check(paused(log, "LOGIN tick"), "the empty server runs no ticks")
+        c.connect(port)
+        check(c.is_in("Alice"), "a login whose hook does not sleep gets in")
+        got = c.join(port, "Sleeper", PASSWORD)
+        check(got == "in" and "LOGIN slept" in c.text(), f"a login whose hook sleeps gets in: {got!r}")
+        got = c.join(port, "Sleeper", "wrong")
+        check(got == WRONG_TEXT, f"and is refused with a wrong password: {got!r}")
+        check(paused(log, "LOGIN tick"), "the server pauses again after the refusal")
+
+        c.type("Alice", PASSWORD)
+        c.start()
+        started = True
+        second_client(p2, f"opendream.login_store={p2.dir.name}/logins.txt", f"opendream.login_file={p2.dir.name}/login.txt")
+        asked = c.wait(lambda: 'LOGIN dump hash args ["Sleeper"' in c.text(), 40)
+        p.send("disconnect")
+        gone = c.wait(lambda: "LOGIN client del key=Alice" in c.text(), 2)
+        check(asked and gone and "LOGIN slept" not in c.text() and c.is_in("Sleeper"), "gets in when the last player leaves while its hook sleeps")
+    except (ProbeError, RuntimeError) as e:
+        fails.append(f"{case}: {type(e).__name__}: {e}")
+    finally:
+        for probe in (p, p2):
+            (probe.dir / "login.txt").unlink(missing_ok=True)
+        if started:
+            odh_module.kill(scene_state().get("od_client2"))
+        odh_module.cmd_stop(["scene"])
+        shutil.rmtree(SCENE / "data", ignore_errors=True)
+    return fails
+
+
+def run_bannedpaused(case, golden, Probe, ProbeError, server_log, scene_state):
+    """Same as loginpaused, but for a world.IsBanned() that sleeps, with auth.mode 2"""
+    p = Probe("odprobe", timeout=15)
+    for f in p.dir.glob("logins*.txt"):
+        f.unlink()
+    fails = []
+
+    def check(ok, what):
+        print(f"  {case}: {'ok  ' if ok else 'FAIL'} {what}")
+        if not ok:
+            fails.append(f"{case}: {what}")
+
+    try:
+        start_scene(p, defines=["OFFLINE"], server=("auth.mode=2",), scene="isbanned")
+        log = server_log()
+        c = Client(p, ProbeError, log)
+        p.wait_ready()
+        port = scene_state().get("scene_od_port")
+        for name, secs in (("After1", 10), ("Sleeper1", 15)):
+            c.leave()
+            check(paused(log, "BAN tick"), "the empty server runs no ticks")
+            p.set_cvar("player.name", name)
+            c.connect(port)
+            check(c.wait(lambda: f"BAN login key={name}" in c.text(), secs), f"{name} gets in")
+        c.leave()
+        check(paused(log, "BAN tick"), "the server pauses again")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        odh_module.cmd_stop(["scene"])
     return fails
 
 

@@ -97,7 +97,8 @@ CASE_CATS = {
     "levelmemo": "light perf", "lightgather": "light perf", "lightlookup": "light perf", "lookorder": "light",
     # throw, lightpace, pod, boomcost, isbanned, boomspike, reboot, drag, hudgap, net, pvs, zup
     "throwspin": "movement anim", "lightpace": "light perf", "podfall": "anim render", "podhigh": "anim render",
-    "bigicons": "perf resources", "lookchurn": "perf resources", "isbanned": "net", "login": "net", "loginoff": "net", "soundburst": "sound perf",
+    "bigicons": "perf resources", "lookchurn": "perf resources", "isbanned": "net", "login": "net", "loginoff": "net", "loginpaused": "net",
+    "bannedpaused": "net", "soundburst": "sound perf",
     "glideburst": "movement perf", "noconsole": "net window", "reboot": "net window", "rebootstop": "net window",
     "dragclick": "input", "rwhudgap": "window input", "cursorhot": "window input", "viewvalue": "window sight",
     "sendbuf": "net", "pvschurn": "net perf", "lossyenter": "net", "zup": "net render",

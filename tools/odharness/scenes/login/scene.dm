@@ -21,6 +21,9 @@
 
 /world/New()
 	..()
+#ifdef OFFLINE // /tg/ sets this once it has initialized
+	sleep_offline = TRUE
+#endif
 	spawn(0)
 		var/n = 0
 		while(TRUE)
