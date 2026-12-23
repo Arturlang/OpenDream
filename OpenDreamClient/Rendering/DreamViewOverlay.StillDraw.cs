@@ -4,12 +4,12 @@ using Matrix3x2 = System.Numerics.Matrix3x2;
 
 namespace OpenDreamClient.Rendering;
 
-// The short draw of a plain sprite of the kept list: one frame of its file, upright, with a colour. DrawIcon gives the
-// same quad, but works out each frame what does not change while the sprite is in the list.
+// Fast path of DrawIcon for kept list sprites that are just an icon frame with a color. They don't change while they're
+// in the list, so most of what DrawIcon computes can be cached. Must draw exactly what DrawIcon would.
 internal sealed partial class DreamViewOverlay {
     public enum StillKind : byte { Unknown, Plain, Other }
 
-    /// <summary>Test probe "drawcuts still on|off"; sprites drawn the short way since start</summary>
+    /// <summary>For the test probe's "drawcuts": toggles the fast path, and how many sprites have used it</summary>
     public static bool StillDrawOn = true;
     public static long StillDrawn;
 

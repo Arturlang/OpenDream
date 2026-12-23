@@ -67,7 +67,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// Frame: the main icon in the box (icon-x/icon-y count from it).</summary>
     public readonly record struct MouseMapBox(EntityUid ClickUid, bool IsScreen, Matrix3x2 ToMouseMap, Box2 Area,
         RendererMetaData? Sprite = null, Box2 Frame = default) {
-        // Worked out when asked for: each frame makes a box for each sprite, a click or a menu reads a few
+        // Inverted on demand, since only clicks and the context menu need it
         public Matrix3x2 FromMouseMap => Matrix3x2.Invert(ToMouseMap, out var inverse) ? inverse : default;
     }
 
@@ -2242,7 +2242,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         HashSet<string>? clearedRenderTargets = null;
         _renderTargetPlanes.Clear();
 
-        // Sprites of one plane follow each other
+        // Sprites are sorted by plane, so skip the lookup while it stays the same
         DreamPlane? lastPlane = null;
         var lastIndex = 0;
 

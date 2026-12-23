@@ -319,7 +319,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private bool _textureDirty = true;
     private ColorMatrix _cachedColorMatrix = ColorMatrix.Identity;
     private float _cachedAlpha = 1f;
-    /// <summary>_cachedColorMatrix and _cachedAlpha change nothing</summary>
+    /// <summary>True if the cached color matrix and alpha are both no-ops</summary>
     private bool _cachedColorPlain = true;
     private bool _animationComplete;
     private IRenderTexture? _cachedTexture;
@@ -473,8 +473,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     /// <summary>
-    /// What <see cref="GetTexture"/> gives a sprite with no override, flick, filter, colour matrix or alpha: the frame
-    /// of its file. False: ask GetTexture.
+    /// Cheaper <see cref="GetTexture"/> for sprites without an override, flick, filters, color matrix or alpha.
+    /// Returns false if GetTexture has to be used instead.
     /// </summary>
     internal bool TryPlainFrame([NotNullWhen(true)] out Texture? frame) {
         frame = null;

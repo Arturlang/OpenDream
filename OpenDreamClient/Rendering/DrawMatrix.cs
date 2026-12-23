@@ -3,7 +3,7 @@ using Matrix3x2 = System.Numerics.Matrix3x2;
 
 namespace OpenDreamClient.Rendering;
 
-/// <summary>The matrices that place a frame in a render target</summary>
+/// <summary>Matrices for drawing icon frames into render targets</summary>
 public static class DrawMatrix {
     private static readonly Matrix3x2 FlipMatrix = Matrix3x2.Identity with {
         M22 = -1
@@ -19,7 +19,7 @@ public static class DrawMatrix {
     /// <param name="renderPosition">The translation to draw the icon at</param>
     /// <remarks>Due to RT applying transformations out of order, render the icon at Vector2.Zero</remarks>
     public static Matrix3x2 Flip(Vector2i renderTargetSize, Vector2 renderPosition) {
-        // RT flips the texture when doing a RenderInRenderTarget(), so we use _flipMatrix to reverse it
+        // RT flips the texture when doing a RenderInRenderTarget(), so we use FlipMatrix to reverse it
         // We must also handle translations here, since RT applies its own transform in an unexpected order
         return FlipMatrix with { M31 = renderPosition.X, M32 = renderTargetSize.Y - renderPosition.Y };
     }
@@ -32,7 +32,7 @@ public static class DrawMatrix {
         Vector2 translation = new(transform.M31, transform.M32);
         transform.M31 = 0;
         transform.M32 = 0;
-        // Upright and not scaled: the pivot's two moves cancel exactly
+        // Without rotation or scaling the pivot translations cancel out
         if (grid == null && transform == Matrix3x2.Identity)
             return Flip(renderTargetSize, pixelPosition + translation);
 

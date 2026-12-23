@@ -18,7 +18,7 @@ public static class MouseMapColor {
         return table;
     }
 
-    /// <summary>Color.ToSrgb of a colour whose parts are bytes</summary>
+    /// <summary>Color.ToSrgb with a lookup table, only for colors made from bytes</summary>
     public static Color Encode(Color color) =>
         new(Encoded[(int)(color.R * 255 + 0.5f)], Encoded[(int)(color.G * 255 + 0.5f)], Encoded[(int)(color.B * 255 + 0.5f)], color.A);
 }

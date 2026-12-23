@@ -63,9 +63,8 @@ def _picture(p, case, name, fails):
 
 
 def run_drawcuts(case, golden, odh, Probe, ProbeError, server_log):
-    """PERF-79 (probe drawcuts): plain sprites of the kept list are drawn the short way, over 300 a drawn frame, and all
-    empty planes show one clear image, under 0.2 clears a drawn frame. After each of some changes the picture and
-    the atoms under the mouse are the same with both off. DRAWCUTS_OLD=1 (both off) fails."""
+    """Checks that kept sprites use the fast path and empty planes share one cleared target, and that neither changes
+    the picture or what the mouse picks. DRAWCUTS_OLD=1 turns both off and should fail."""
     OUT.mkdir(parents=True, exist_ok=True)
     p = Probe("odprobe", timeout=15)
     odh("scene", "keptlist", 480, 480, "--od-only", "--wait", 0, "-D", "EMPTYMASTER", "--cvar", p.cvar)
@@ -79,7 +78,7 @@ def run_drawcuts(case, golden, odh, Probe, ProbeError, server_log):
         shots, names = {}, {}
         for state in ("on", "off"):
             switch(state)
-            # A frame drawn with this state, not one held
+            # Toggling the list forces a redraw, a held frame would hide a difference
             p.set_cvar("opendream.kept_list", "false")
             p.framewatch(2)
             p.set_cvar("opendream.kept_list", "true")
@@ -102,7 +101,6 @@ def run_drawcuts(case, golden, odh, Probe, ProbeError, server_log):
         _use(p, True)
         switch(use)
         settled(p)
-        # Each framewatch frame is drawn
         p.framewatch(5)
         a = p.send("drawcuts")
         p.framewatch(60)

@@ -14,7 +14,7 @@ public sealed class DrawMatrixTests {
         Matrix3x2.CreateTranslation(-centre) * linear * Matrix3x2.CreateTranslation(centre) *
         (Flip * Matrix3x2.CreateTranslation(place.X, target.Y - place.Y));
 
-    // The short form of an upright sprite is the product in full, bit for bit
+    // The shortcut for untransformed sprites has to give the exact same floats
     [Test]
     public void UprightIsTheProductInFull() {
         var random = new Random(1);

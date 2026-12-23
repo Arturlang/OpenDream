@@ -1290,8 +1290,8 @@ internal static partial class TestProbeHook {
                         break;
                     }
                     case "drawcuts": {
-                        // drawcuts [still|clear on|off]...: the short draw of kept plain sprites, one clear
-                        // image for all empty planes (PERF-79); counts since start
+                        // drawcuts [still|clear on|off]...: toggles the kept sprite fast path and the shared clear
+                        // target of empty planes. Counters are since startup.
                         for (var i = 2; i + 1 < parts.Length; i += 2) {
                             if (parts[i] == "still")
                                 SetSwitch("DreamViewOverlay.StillDrawOn", DreamViewOverlay.StillDrawOn, v => DreamViewOverlay.StillDrawOn = v, parts[i + 1] == "on");

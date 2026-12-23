@@ -23,12 +23,12 @@ internal sealed partial class DreamViewOverlay {
     public static long PlaneHoldVerified, PlaneHoldDiffer, PlaneHoldDifferPixels;
     public static string? PlaneHoldLastDiffer;
 
-    /// <summary>Test probe "drawcuts clear on|off"</summary>
+    /// <summary>For the test probe's "drawcuts"</summary>
     public static bool ShareClearOn = true;
     private IRenderTexture? _clearImage;
 
     /// <summary>
-    /// The clear image all empty planes of this size show; null: the plane clears its own. Nothing draws into it.
+    /// A transparent target shared by all empty planes, so don't draw to it. Null if the plane should clear its own.
     /// </summary>
     internal IRenderTexture? ClearImage(DrawingHandleWorld handle, Vector2i size) {
         if (!ShareClearOn || !_planeHoldMain || MapScale != 1)
