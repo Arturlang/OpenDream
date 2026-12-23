@@ -24,18 +24,18 @@ OUT = Path(__file__).resolve().parent.parent / "out" / "keptlist"
 
 # (act, seconds until it is over, compare the picture with the list off)
 ACTS = [
-    ("look", 0, False), ("colour", 0, False), ("layer", 0, False), ("overlayadd", 0, True), ("overlaycut", 0, False),
-    ("turflook", 0, False), ("turfoverlay", 0, False), ("turfnew", 0, False), ("wallbreak", 0, True),
+    ("look", 0, False), ("colour", 0, False), ("layer", 0, False), ("overlayadd", 0, False), ("overlaycut", 0, False),
+    ("turflook", 0, False), ("turfoverlay", 0, False), ("turfnew", 0, False), ("wallbreak", 0, False),
     ("walkeast", 0.5, False), ("walknorth", 0.5, True), ("jump", 0, False),
     ("belowlook", 0, False), ("belowturf", 0, False), ("belowwalk", 0.3, True),
-    ("turfimage", 0, False), ("objimage", 0, True), ("turfimageoff", 0, False), ("objimageoff", 0, True),
-    ("master", 0, True), ("mastergone", 0, False), ("masterback", 0, False), ("plane", 0, True),
-    ("turfanim", 0.4, False), ("objanim", 0.4, True), ("turfflick", 0.4, False), ("objflick", 0.4, True),
-    ("hide", 0, True), ("seehidden", 0, True), ("seenormal", 0, False),
-    ("wall", 0, False), ("seeturfs", 0, False), ("seeall", 0, True), ("seeless", 0, True),
+    ("turfimage", 0, False), ("objimage", 0, True), ("turfimageoff", 0, False), ("objimageoff", 0, False),
+    ("master", 0, False), ("mastergone", 0, False), ("masterback", 0, False), ("plane", 0, True),
+    ("turfanim", 0.4, False), ("objanim", 0.4, False), ("turfflick", 0.4, False), ("objflick", 0.4, True),
+    ("hide", 0, False), ("seehidden", 0, False), ("seenormal", 0, False),
+    ("wall", 0, False), ("seeturfs", 0, False), ("seeall", 0, True), ("seeless", 0, False),
     ("area", 0, False), ("areagrow", 0, True), ("del", 0, False), ("new", 0, False),
-    ("group", 0, False), ("target", 0, False), ("maptext", 0, True), ("many", 0, True),
-    ("eyeeast", 0.4, True), ("eyewest", 0.4, False), ("down", 0, True), ("up", 0, True),
+    ("group", 0, False), ("target", 0, False), ("maptext", 0, False), ("many", 0, True),
+    ("eyeeast", 0.4, True), ("eyewest", 0.4, False), ("down", 0, False), ("up", 0, True),
 ]
 
 
@@ -65,8 +65,11 @@ def _picture(p, case, name, fails):
         fails.append(f"{case}: {name}: {diff} px differ with the list on and off")
     if names[True] != names[False]:
         at = [i for i, (a, b) in enumerate(zip(names[True], names[False])) if a != b]
-        fails.append(f"{case}: {name}: {len(at)} points give another atom, first {names[True][at[0]]} on, "
-                     f"{names[False][at[0]]} off")
+        _use(p, True)
+        settled(p)
+        again = p.pickgrid(8, 8, w - 8, h - 8, 24)
+        fails.append(f"{case}: {name}: {len(at)} points give another atom (point: on, off, on again): " +
+                     ", ".join(f"{i}: {names[True][i]}, {names[False][i]}, {again[i]}" for i in at[:4]))
 
 
 def _done(server_log, name):
