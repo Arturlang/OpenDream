@@ -19,6 +19,7 @@ public sealed partial class DreamManager {
         var key = args.UserName;
         var address = args.IP.Address.ToString();
         _taskManager.RunOnMainThread(() => CheckBan(key, address, done));
+        using var awake = KeepAwake();
         var deny = await done.Task;
         if (deny != null)
             args.Deny(deny);
