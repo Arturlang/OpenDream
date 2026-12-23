@@ -116,7 +116,7 @@ public abstract class OpenDreamCVars {
     /// Keep the sprites of unchanged turfs and movables sorted between frames instead of rebuilding the whole list
     /// </summary>
     public static readonly CVarDef<bool> KeptList =
-        CVarDef.Create("opendream.kept_list", false, CVar.CLIENTONLY);
+        CVarDef.Create("opendream.kept_list", true, CVar.CLIENTONLY);
 
     /// <summary>For testing: rebuild all the map's sprites every frame and compare them to the kept list. Slow.</summary>
     public static readonly CVarDef<bool> KeptListVerify =

@@ -116,7 +116,7 @@ def run_keptlist(case, golden, odh, Probe, ProbeError, server_log, side=False):
     finally:
         try:
             p.send("keptlist", "break", "off")
-            _use(p, False)
+            _use(p, True)
         except Exception:  # noqa: BLE001 - the client may be gone
             pass
     return fails
@@ -159,7 +159,7 @@ def run_keptlistcount(case, golden, odh, Probe, ProbeError):
         fails.append(f"{case}: probe: {e}")
     finally:
         try:
-            _use(p, False)
+            _use(p, True)
         except Exception:  # noqa: BLE001 - the client may be gone
             pass
     return fails
