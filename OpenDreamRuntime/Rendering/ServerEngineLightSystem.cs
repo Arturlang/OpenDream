@@ -155,7 +155,7 @@ public sealed partial class ServerEngineLightSystem : EntitySystem {
         Dirty(level, mask);
     }
 
-    /// <summary>od_sight_plane(): a plane of level z that the sight shading fades out too</summary>
+    /// <summary>Sets the extra plane that sight shading fades out on this level, see od_sight_plane()</summary>
     public void SetLevelSightPlane(int z, int? plane) {
         if (z < 1 || z > _mapManager.Levels)
             return;

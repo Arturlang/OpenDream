@@ -3439,7 +3439,6 @@ internal static class DreamProcNativeRoot {
         return DreamValue.Null;
     }
 
-    /// <summary>A plane of level Z that the sight shading fades out too; null: none</summary>
     [DreamProc("od_sight_plane")]
     [DreamProcParameter("Plane", Type = DreamValueTypeFlag.Float)]
     [DreamProcParameter("Z", Type = DreamValueTypeFlag.Float)]

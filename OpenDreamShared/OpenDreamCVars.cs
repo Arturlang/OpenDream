@@ -113,14 +113,12 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.kept_looks", true, CVar.CLIENTONLY);
 
     /// <summary>
-    /// Client: the finished sprites of still turfs and movables of the map stay in one sorted list from frame to frame
-    /// (PERF-76), in chunks of 8x8 tiles; only what changed or moves is made and merged in. Off: the whole list is
-    /// made each frame.
+    /// Keep the sprites of unchanged turfs and movables sorted between frames instead of rebuilding the whole list
     /// </summary>
     public static readonly CVarDef<bool> KeptList =
         CVarDef.Create("opendream.kept_list", false, CVar.CLIENTONLY);
 
-    /// <summary>Client, tests: each frame the map's sprites are also made in full and compared with the kept list (slow)</summary>
+    /// <summary>For testing: rebuild all the map's sprites every frame and compare them to the kept list. Slow.</summary>
     public static readonly CVarDef<bool> KeptListVerify =
         CVarDef.Create("opendream.kept_list_verify", false, CVar.CLIENTONLY);
 
@@ -394,8 +392,7 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.light_feather_on", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
-    /// Menu OpenDream > Light effects > Walls fade (saved), Cast shadows look: a lit wall fades from its lit side to its
-    /// far side, as in the tg look; off: it is lit over its whole tile
+    /// Whether walls fade out towards their far side in the "Cast shadows" light look, instead of being lit evenly
     /// </summary>
     public static readonly CVarDef<bool> LightWallFade =
         CVarDef.Create("opendream.light_wall_fade", false, CVar.CLIENTONLY | CVar.ARCHIVE);
@@ -769,30 +766,30 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.last_connect_address", "127.0.0.1:26400", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
-    /// auth.mode 3: the file with the server's login key pair (full path). Empty: od_login_key.txt in the data folder.
-    /// Made at the first start; without it no stored password works any more.
+    /// Path to the server's login key, od_login_key.txt in the data folder if empty. Stored passwords stop working without it.
     /// </summary>
     public static readonly CVarDef<string> LoginKeyFile =
         CVarDef.Create("opendream.login_key_file", string.Empty, CVar.SERVERONLY);
 
-    /// <summary>auth.mode 3: login attempts of one address in opendream.login_window seconds; 0: no limit</summary>
+    /// <summary>
+    /// How many logins an address can attempt within opendream.login_window seconds (auth.mode 3). 0 for no limit.
+    /// </summary>
     public static readonly CVarDef<int> LoginAttempts =
         CVarDef.Create("opendream.login_attempts", 6, CVar.SERVERONLY);
 
     public static readonly CVarDef<int> LoginWindow =
         CVarDef.Create("opendream.login_window", 300, CVar.SERVERONLY);
 
-    /// <summary>auth.mode 3: the game must answer a login within these seconds</summary>
+    /// <summary>How many seconds the game has to answer a login (auth.mode 3)</summary>
     public static readonly CVarDef<int> LoginTimeout =
         CVarDef.Create("opendream.login_timeout", 30, CVar.SERVERONLY);
 
-    /// <summary>The client's file for server login keys and tokens, in its data folder</summary>
+    /// <summary>File in the client's data folder that login tokens and server keys are saved to</summary>
     public static readonly CVarDef<string> LoginStore =
         CVarDef.Create("opendream.login_store", "od_logins.txt", CVar.CLIENTONLY);
 
     /// <summary>
-    /// For starts by a script: a file in the client's data folder, line 1 the user name, line 2 the password. A client
-    /// cannot read files outside that folder, and a password on the command line shows in the process list.
+    /// File in the client's data folder to log in with, containing the user name and password on separate lines
     /// </summary>
     public static readonly CVarDef<string> LoginFile =
         CVarDef.Create("opendream.login_file", string.Empty, CVar.CLIENTONLY);

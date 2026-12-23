@@ -288,9 +288,7 @@ proc/od_sight_rays(On = 1)
 // whose pick differs sees a picture that does not match the game's sight checks. 0: every picture follows the server's
 // rule (the default). Returns the setting before. Also server config opendream.sight_picture_choice.
 proc/od_sight_picture_choice(On = 1)
-// od_sight_plane(Plane, Z): the SS14 vision shading of an eye on level Z also fades out this plane, for a plane the light
-// plane does not darken (/tg/'s space). The light plane of the level (od_light_plane) has the shading in any case. A
-// null Plane ends it.
+// od_sight_plane(Plane, Z): SS14 vision shading also fades out this plane on level Z, a null Plane turns it off
 proc/od_sight_plane(Plane, Z)
 // od_zerog_walk_choice(On = 1): each player may pick "Zero-g pixel movement" (menu OpenDream, saved per player, off by
 // default). 0: the entry is disabled (the default). Returns the setting before. Also server config
@@ -301,7 +299,7 @@ proc/od_zerog_walk(Player)
 // od_shuttle_camera(Player): that client's (or mob's client's) Shuttle camera pick, 0 Ship up, 1 World up (0 with no
 // client). With World up the screen keeps north up on a turned ship: a game turns the move keys to the view.
 proc/od_shuttle_camera(Player)
-// od_token_hash(Token): SHA-256 of a login token as hex text, to store and find tokens by (/datum/od_login)
+// od_token_hash(Token): SHA-256 of a login token as hex, for storing and looking up tokens (/datum/od_login)
 proc/od_token_hash(Token) as text|null
 proc/__od_login_new_hash(Id)
 proc/__od_login_new_token()
