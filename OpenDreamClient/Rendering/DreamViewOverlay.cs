@@ -117,8 +117,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly List<RendererMetaData> _spriteContainer = new();
 
     private readonly Dictionary<BlendMode, ShaderInstance> _blendModeInstances;
-    private readonly ShaderInstance _gridEraseInstance;
-    private readonly ShaderInstance _gridEraseShapeInstance;
+    // Free: for a turned grid (freevertex.swsl), as its tiles are drawn
+    private readonly ShaderInstance _gridEraseInstance, _gridEraseFreeInstance;
+    private readonly ShaderInstance _gridEraseShapeInstance, _gridEraseShapeFreeInstance;
 
     /// <summary>Keep-together groups being drawn into their texture now (they can nest)</summary>
     private int _keepTogetherDepth;
@@ -208,6 +209,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _clearBlackInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.ClearBlack).InstanceUnique();
         _gridEraseInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.GridErase).InstanceUnique();
         _gridEraseShapeInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.GridEraseShape).InstanceUnique();
+        _gridEraseFreeInstance = _gridEraseInstance.Duplicate();
+        _gridEraseShapeFreeInstance = _gridEraseShapeInstance.Duplicate();
+        _gridEraseInstance.SetParameter("freeVertex", false);
+        _gridEraseShapeInstance.SetParameter("freeVertex", false);
+        _gridEraseFreeInstance.SetParameter("freeVertex", true);
+        _gridEraseShapeFreeInstance.SetParameter("freeVertex", true);
         _blendModeInstances = new(6) {
             {BlendMode.Default, _protoManager.Index<ShaderPrototype>(OdShaderId.BlendOverlay).InstanceUnique()}, //BLEND_DEFAULT (Same as BLEND_OVERLAY when there's no parent)
             {BlendMode.Overlay, _protoManager.Index<ShaderPrototype>(OdShaderId.BlendOverlay).InstanceUnique()}, //BLEND_OVERLAY
@@ -1997,16 +2004,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
             pivot = frameSize / 2;
         }
 
-        var turnedGrid = !pixelArt.On && gridPixels is { } gridTurn && !IsUpright(gridTurn);
+        var turnedGrid = pixelArt is { On: false, Free: true };
+        // Not where a pixel drawn twice shows
+        var opaque = iconMetaData.BlendMode is BlendMode.Default or BlendMode.Overlay && colorToApply.A >= 1;
+        var overlap = pixelArt.Free && opaque ? TurnedOverlap : 0;
         for (int tileX = 0; tileX < iconMetaData.RepeatX; tileX++) {
             for (int tileY = 0; tileY < iconMetaData.RepeatY; tileY++) {
                 var tilePosition = pixelPosition + new Vector2(tileStep.X * tileX, tileStep.Y * tileY);
 
                 handle.SetTransform(ToTarget(CalculateDrawingMatrix(iconMetaData.TransformToApply, tilePosition, frame.Size, renderTargetSize, pivot, gridPixels)));
                 if (turnedGrid)
-                    DrawFrameInside(handle, frame, frameSize, srgbColor);
+                    DrawFrameInside(handle, frame, frameSize, srgbColor, overlap);
                 else
-                    DrawFrame(handle, frame, frameSize, srgbColor, pixelArt);
+                    DrawFrame(handle, frame, frameSize, srgbColor, pixelArt, overlap);
             }
         }
 
@@ -4079,9 +4089,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// inside the hull. A turned tile drawn with nearest sampling can take a clear texel at its outer edge pixels; the
     /// host there then showed as a black line along the hull.</param>
     public void EraseUnderGrids(DrawingHandleWorld handle, Vector2i renderTargetSize, Vector2 positionOffset, bool shipFollows = false) {
-        handle.UseShader(_gridEraseInstance);
         for (var i = 0; i < _footprintCount; i++) {
             var footprint = _footprints[i];
+            handle.UseShader(IsUpright(footprint.ToView) ? _gridEraseInstance : _gridEraseFreeInstance);
             handle.SetTransform(ToTarget(GridPixelMatrix(footprint.ToView, positionOffset, IconSize) * CreateRenderTargetFlipMatrix(renderTargetSize, Vector2.Zero)));
             // Smooth rotations: the hull fades over a screen pixel; the host stays under that pixel, or it was black
             if ((shipFollows || SmoothRotate) && !IsUpright(footprint.ToView)) {
@@ -4108,12 +4118,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         // Same quad and sampling as the turf's own draw: the erase covers the pixels the ship then draws, no more
-        handle.UseShader(_gridEraseShapeInstance);
         for (var i = 0; i < _footprintCount; i++) {
             var footprint = _footprints[i];
             if (footprint.Shaped.Count == 0)
                 continue;
 
+            handle.UseShader(IsUpright(footprint.ToView) ? _gridEraseShapeInstance : _gridEraseShapeFreeInstance);
             handle.SetTransform(ToTarget(GridPixelMatrix(footprint.ToView, positionOffset, IconSize) * CreateRenderTargetFlipMatrix(renderTargetSize, Vector2.Zero)));
             // Smooth rotations: the faded hull side keeps the host under its last screen pixel, as the rects above
             var inset = SmoothRotate && !IsUpright(footprint.ToView) ? 1f / _drawScale : 0f;

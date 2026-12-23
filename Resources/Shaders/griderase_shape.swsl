@@ -1,6 +1,7 @@
 // As griderase, but only where the texture is drawn: a hull tile with a clear part keeps the host under that part
 light_mode unshaded;
 blend_mode none;
+#include "/Shaders/freevertex.swsl"
 
 void fragment() {
     if (zTexture(UV).a < 0.5) {

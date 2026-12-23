@@ -22,14 +22,15 @@ internal sealed partial class DreamViewOverlay {
     /// How a sprite is read: On, the pixel-art filter. Sides (bits Left, Right, Bottom, Top of the frame): those
     /// texture borders fade out over one pixel, and the quad is one texel larger there. A ship's floor and wall tiles
     /// fade only where no ship tile is next to them: the hull is smooth, and there are no seams between tiles.
+    /// Free: a sprite of a turned grid, its corners not put on whole pixels (freevertex.swsl); also with the option off.
     /// </summary>
-    internal readonly record struct PixelArt(bool On, byte Sides) {
+    internal readonly record struct PixelArt(bool On, byte Sides, bool Free) {
         public const byte Left = 1, Right = 2, Bottom = 4, Top = 8, All = 15;
         public static readonly PixelArt None = default;
     }
 
-    private readonly Dictionary<(BlendMode, byte), ShaderInstance> _pixelArtBlend = new();
-    private readonly Dictionary<byte, ShaderInstance> _pixelArtPremult = new();
+    private readonly Dictionary<(BlendMode, PixelArt), ShaderInstance> _pixelArtBlend = new();
+    private readonly Dictionary<PixelArt, ShaderInstance> _pixelArtPremult = new();
 
     /// <summary>At the start of each frame: a change draws the map again (held frames, kept group textures)</summary>
     private void ReadSmoothRotate() {
@@ -52,7 +53,7 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>
     /// The blend shaders share one program for each prototype, and a uniform keeps the last value set: each instance
-    /// sets all three.
+    /// sets them all.
     /// </summary>
     private void InitPixelArtShaders() {
         foreach (var shader in _blendModeInstances.Values)
@@ -66,37 +67,38 @@ internal sealed partial class DreamViewOverlay {
         shader.SetParameter("pixelArtSides", new Vector4((s & PixelArt.Left) != 0 ? 1 : 0, (s & PixelArt.Right) != 0 ? 1 : 0,
             (s & PixelArt.Bottom) != 0 ? 1 : 0, (s & PixelArt.Top) != 0 ? 1 : 0));
         shader.SetParameter("pixelArtPremult", premultiplied);
+        shader.SetParameter("freeVertex", pixelArt.Free);
     }
 
     private ShaderInstance BlendInstance(BlendMode mode, PixelArt pixelArt) {
-        if (!pixelArt.On)
+        if (pixelArt == PixelArt.None)
             return _blendModeInstances[mode];
-        if (!_pixelArtBlend.TryGetValue((mode, pixelArt.Sides), out var shader)) {
+        if (!_pixelArtBlend.TryGetValue((mode, pixelArt), out var shader)) {
             shader = _blendModeInstances[mode].Duplicate();
             SetPixelArt(shader, pixelArt, false);
-            _pixelArtBlend.Add((mode, pixelArt.Sides), shader);
+            _pixelArtBlend.Add((mode, pixelArt), shader);
         }
 
         return shader;
     }
 
     private ShaderInstance PremultInstance(PixelArt pixelArt) {
-        if (!pixelArt.On)
+        if (pixelArt == PixelArt.None)
             return _blendOverlayPremultInstance;
-        if (!_pixelArtPremult.TryGetValue(pixelArt.Sides, out var shader)) {
+        if (!_pixelArtPremult.TryGetValue(pixelArt, out var shader)) {
             shader = _blendOverlayPremultInstance.Duplicate();
             SetPixelArt(shader, pixelArt, true);
-            _pixelArtPremult.Add(pixelArt.Sides, shader);
+            _pixelArtPremult.Add(pixelArt, shader);
         }
 
         return shader;
     }
 
-    /// <summary>How a sprite is read with the option on</summary>
     private PixelArt PixelArtFor(RendererMetaData sprite, Matrix3x2? gridPixels) {
+        var free = gridPixels is { } grid && !IsUpright(grid);
         if (!SmoothRotate || !NeedsPixelArt(sprite, gridPixels))
-            return PixelArt.None;
-        return new PixelArt(true, gridPixels == null ? PixelArt.All : GridSpriteSides(sprite));
+            return new PixelArt(false, 0, free);
+        return new PixelArt(true, gridPixels == null ? PixelArt.All : GridSpriteSides(sprite), free);
     }
 
     /// <summary>The sprite's transform, with its grid's turn (any matrix with that linear part), moves texels off the
@@ -206,28 +208,32 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>
     /// Draws the frame through the current transform, as a quad of size (map pixels; the texture can hold more texels).
-    /// The quad is one texel larger on each side that fades.
+    /// The quad is one texel larger on each side that fades, and overlap map pixels on the others.
     /// </summary>
-    private static void DrawFrame(DrawingHandleWorld handle, Texture frame, Vector2 size, Color color, PixelArt pixelArt) {
+    private static void DrawFrame(DrawingHandleWorld handle, Texture frame, Vector2 size, Color color, PixelArt pixelArt, float overlap) {
         var s = pixelArt.Sides;
-        if (!pixelArt.On || s == 0) {
+        if (!pixelArt.On || (s == 0 && overlap == 0)) {
             handle.DrawTextureRect(frame, Box2.FromDimensions(Vector2.Zero, size), color);
             return;
         }
 
         var texel = size / frame.Size;
-        float left = (s & PixelArt.Left) != 0 ? 1 : 0, right = (s & PixelArt.Right) != 0 ? 1 : 0;
-        float bottom = (s & PixelArt.Bottom) != 0 ? 1 : 0, top = (s & PixelArt.Top) != 0 ? 1 : 0;
+        float left = (s & PixelArt.Left) != 0 ? 1 : overlap, right = (s & PixelArt.Right) != 0 ? 1 : overlap;
+        float bottom = (s & PixelArt.Bottom) != 0 ? 1 : overlap, top = (s & PixelArt.Top) != 0 ? 1 : overlap;
         var quad = new Box2(-left * texel.X, -bottom * texel.Y, size.X + right * texel.X, size.Y + top * texel.Y);
         // The region counts rows from the top
         handle.DrawTextureRectRegion(frame, quad, color, new UIBox2(-left, -top, frame.Size.X + right, frame.Size.Y + bottom));
     }
 
+    /// <summary>Map pixels two tiles of a turned grid overlap: more than the rounding of their corners, or a pixel here
+    /// and there was left between them</summary>
+    private const float TurnedOverlap = 1 / 64f;
+
     /// <summary>A tile of a turned grid, read a little inside its frame: a pixel on the tile's edge took the texel past
     /// it (clear, on the icon's sheet), a hole between two tiles</summary>
-    private static void DrawFrameInside(DrawingHandleWorld handle, Texture frame, Vector2 size, Color color) {
+    private static void DrawFrameInside(DrawingHandleWorld handle, Texture frame, Vector2 size, Color color, float overlap) {
         const float inside = 1 / 64f;
-        handle.DrawTextureRectRegion(frame, Box2.FromDimensions(Vector2.Zero, size), color,
+        handle.DrawTextureRectRegion(frame, new Box2(Vector2.Zero, size).Enlarged(overlap), color,
             new UIBox2(inside, inside, frame.Size.X - inside, frame.Size.Y - inside));
     }
 

@@ -8,6 +8,7 @@
 uniform bool pixelArt;
 uniform highp vec4 pixelArtSides;
 uniform bool pixelArtPremult;
+#include "/Shaders/freevertex.swsl"
 
 highp vec4 blendSample(highp vec2 uv) {
     if (!pixelArt)
