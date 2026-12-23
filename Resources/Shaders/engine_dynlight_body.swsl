@@ -3,8 +3,7 @@
 // beam: the light narrowed across dir; fan > 0: a cone of that half angle about dir, fading over 30 degrees past it.
 // walls: an opaque tile that the line from origin (the holder) to the pixel crosses stops the light, each grid's tiles
 // in its own frame; the holder's tile and the pixel's own tile do not count. A wall's pixel takes the bilinear mix of
-// what reaches its tile's 4 corners. lightSoft over 0 (feathering): the light is a short line, so shadows
-// get a soft edge that widens away from the wall (seenLight).
+// what reaches its tile's 4 corners. Feathering makes the light a short line instead of a point (seenLight).
 light_mode unshaded;
 
 uniform highp vec2 center;
@@ -16,7 +15,7 @@ uniform highp vec4 lightColor;
 uniform highp float fan;
 uniform highp float useImage; // 1: the drawn texture's alpha is the light (od_light_cone)
 uniform highp float walls; // 1: walls stop the light
-uniform highp float lightSoft; // half length of the light's line in tiles; 0: a point
+uniform highp float lightSoft; // half the length of the light's line in tiles, 0 for a point
 #include "/Shaders/engine_walls.swsl"
 
 void fragment() {

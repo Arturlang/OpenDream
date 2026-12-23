@@ -1,23 +1,19 @@
-// The Cast shadows look: one static light per pixel, added to (or taken from) the light the layers left black. tg's
-// falloff (1 - sqrt(d^2 + height) / range, times power; a cone fades 30 degrees past its edge) as the mean of 8 points
-// round the pixel: tg takes it at tile corners and mixes them, so a lamp's own tile never has the peak at the lamp,
-// times the share of points of the light (a short line) whose lines reach the pixel past the walls of every grid,
-// each in its own frame (engine_walls.swsl seenLight; the line's half length lightSoft, 0: hard shadows): soft
-// shadows that follow turned and moving ships. A wall fades from its lit side. Same sources as the tg look.
+// The Cast shadows look: one static light per pixel, added to (or taken from) the light the layers left black.
+// Averages tg's falloff over 8 points around the pixel, since tg only calculates it at tile corners.
 light_mode unshaded;
 
 uniform highp vec2 center; // the light, view tiles
 uniform highp vec2 origin; // where its shadows are cast from: the centre, kept inside its own tile
 uniform highp float range;
-uniform highp float extent; // half side of the quad: the range and falloffRing
+uniform highp float extent; // half the size of the quad: range + falloffRing
 uniform highp float height;
 uniform highp float cone; // the fan's whole angle in degrees; 360 or more: none
 uniform highp float dirAngle; // the fan's middle, degrees clockwise from north in the view
 uniform highp vec4 lightColor; // colour times |power|
-uniform highp float lightSoft; // half length of the light's line (feathering); 0: a point, hard shadows
+uniform highp float lightSoft; // half the length of the light's line when feathering, 0 for hard shadows
 #include "/Shaders/engine_walls.swsl"
 
-// Tiles; with it each tile's mean is tg's within 5 of 255 at every range
+// In tiles. Picked so that the average of each tile stays within 5/255 of tg's at any range.
 const highp float falloffRing = 0.6;
 
 highp float falloffAt(highp vec2 d) {

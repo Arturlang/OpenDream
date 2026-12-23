@@ -1,5 +1,4 @@
-// The engine's vertex stage puts each corner on a whole pixel. The tiles of a turned grid then part along an edge: a
-// corner they share can go to two pixels. With freeVertex the corners stay where they are.
+// The engine snaps vertices to whole pixels, which leaves gaps between the tiles of a rotated grid
 
 uniform bool freeVertex;
 
@@ -10,7 +9,7 @@ void vertex() {
         UV = mix(modifyUV.xy, modifyUV.zw, tCoord);
         UV2 = tCoord2;
         SCREEN_UV = mix(SCREEN_UV_RECT.xy, SCREEN_UV_RECT.zw, tCoord2);
-        // As the engine: a negative modulate is one with no lighting
+        // Same as the engine, a negative modulate means unshaded
         VtxModulate = modulate.x < 0.0 ? -1.0 - zFromSrgb(-1.0 - modulate) : zFromSrgb(modulate);
         return;
     }

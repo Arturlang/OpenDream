@@ -142,11 +142,11 @@ highp vec2 cornerEnd(highp vec2 a, highp vec2 c) {
     return len > 0.0001 ? c + back / len * 0.002 : c;
 }
 
-// 1: a wall is lit (static light) or seen (line of sight) from its open sides only
+// If 1, walls are only lit or seen through their open sides
 uniform highp float wallSides;
 // 1: a clear tile between two walls (a 1-tile window or door) takes the light of its open sides too, as the walls
 uniform highp float gapSides;
-// Static lights, 1: a wall fades from its lit side to the far one, as in the tg look; 0: it is lit over its whole tile
+// If 1, static lights fade out towards the far side of a wall like in the tg look, instead of lighting it evenly
 uniform highp float wallFade;
 
 bool gapTile(highp float k, highp vec2 t) {
@@ -154,10 +154,7 @@ bool gapTile(highp float k, highp vec2 t) {
         (opaqueTile(k, t - vec2(0.0, 1.0)) && opaqueTile(k, t + vec2(0.0, 1.0)));
 }
 
-// 1 if the light reaches b in grid k, else 0. A pixel of a wall (wallSides) or a gap (gapSides): if it reaches the point
-// of one of the tile's sides nearest b (just out of the tile), on a side that faces the light with a clear tile past it.
-// A wall in a room's inner corner has no such side: it takes what reaches the clear tile past that corner. plain: b is a
-// point, whatever its tile.
+// Whether the light reaches b in grid k. Walls and gaps are lit through their open sides, unless plain is set.
 // Each function calls the walk once, in a loop: compilers inline each call, and Mesa linked 1600 copies of it
 highp float seenIn(highp float k, highp vec2 a, highp vec2 b, bool plain) {
     highp vec2 last = floor(b);
@@ -221,7 +218,7 @@ highp float seenFrom(highp vec2 a, highp vec2 b, highp vec4 walk, bool plain) {
     return seen;
 }
 
-// Half width of the soft edge of the line of sight shading and of other grids' shadows in the tg look, tiles
+// Half the width of the soft edges in the line of sight shading and the tg look, in tiles
 const highp float softEdge = 0.3;
 
 highp float nearArea(highp float k, highp float n, highp vec4 lin, highp vec2 tr, highp vec2 a, highp vec2 b, highp float grow) {
@@ -233,8 +230,7 @@ highp vec4 nearGrids(highp vec2 a, highp vec2 b, highp float grow) {
         nearArea(2.0, 2.5, lin2, tr2, a, b, grow), nearArea(3.0, 3.5, lin3, tr3, a, b, grow));
 }
 
-// How far p can move along the unit vector dir, up to size, before it is 0.02 from a wall (seenIn's side points are 0.01
-// from it). Any way when p is in one.
+// How far p can move along dir while staying 0.02 away from walls, which seenIn's side points (0.01) need
 highp float freeWay(highp vec2 p, highp vec2 dir, highp float size, highp vec4 walk) {
     for (int i = 0; i < 4; i++) {
         if (walkOf(walk, i) < 0.5)
@@ -259,17 +255,13 @@ highp float freeWay(highp vec2 p, highp vec2 dir, highp float size, highp vec4 w
     return size;
 }
 
-// The light as a line across the way to b, half length size: the share of it whose lines reach b. b moves with the
-// point of the light by spread, so the edge is 2 * spread wide where it starts at a wall and widens from there. No end
-// goes into a wall. The ends and the middle are looked at (a tile's shadow is wider than half the line); between two that
-// differ the place of the change is found by halving, so the share has no steps (a count of points gave a visible step
-// each).
+// How much of the light, as a line across the direction to b, can see b. Bisects for the edge as averaging shows steps.
 highp float seenLine(highp vec2 a, highp vec2 b, highp float size, highp float spread, highp vec4 walk, bool plain) {
     highp vec2 d = b - a;
     highp float len = length(d);
     bool hard = softSamples < 0.5 || size + spread <= 0.0 || len < 0.0001;
     highp vec2 n = hard ? vec2(0.0) : vec2(-d.y, d.x) / len;
-    highp vec4 way = vec4(0.0); // of a and b, back and on along n
+    highp vec4 way = vec4(0.0); // for a and b, in both directions along n
     if (!hard)
         way = vec4(freeWay(a, -n, size, walk), freeWay(a, n, size, walk), freeWay(b, -n, spread, walk), freeWay(b, n, spread, walk));
     highp float total = 0.0;
@@ -315,7 +307,7 @@ highp float seenLine(highp vec2 a, highp vec2 b, highp float size, highp float s
     return (total + (1.0 - lo) * seenLo) * 0.5;
 }
 
-// The line of sight shading: a wall is seen through its open sides
+// For the line of sight shading, where walls are seen through their open sides
 highp float seenAreaSized(highp vec2 a, highp vec2 b, highp float size) {
     highp vec4 walk = nearGrids(a, b, 0.5 + size * 1.5);
     if (dot(walk, vec4(1.0)) < 0.5)
@@ -323,9 +315,7 @@ highp float seenAreaSized(highp vec2 a, highp vec2 b, highp float size) {
     return seenLine(a, b, size, 0.0, walk, false);
 }
 
-// What reaches b of a light, past the walls of the grids in walk (seenLine). wallSides without wallFade: a wall is lit from its open sides (seenIn). Else its pixel
-// takes the bilinear mix of what reaches its tile's 4 corners: with wallFade the light has to reach a clear tile round the
-// corner, so a wall fades to its far side, and a gap between walls is lit the same way; moving lights take the corner's own point, past the wall's own tile.
+// How much of the light reaches b past the walls of the given grids. Walls use their open sides or blend their corners.
 highp float seenWalls(highp vec2 a, highp vec2 b, highp float size, highp float spread, highp vec4 walk) {
     if (dot(walk, vec4(1.0)) < 0.5)
         return 1.0;
@@ -356,7 +346,7 @@ highp float seenWalls(highp vec2 a, highp vec2 b, highp float size, highp float 
             highp vec2 c = tile + side;
             highp vec2 to = cornerEnd(ga, c);
             if (wallSides > 0.5) {
-                // The clear tile round the corner nearest the light
+                // Use the clear tile around this corner that's closest to the light
                 highp float best = 1000000.0;
                 for (int j = 0; j < 4; j++) {
                     highp vec2 o = vec2(j == 1 || j == 3 ? 0.5 : -0.5, j >= 2 ? 0.5 : -0.5);
@@ -371,7 +361,7 @@ highp float seenWalls(highp vec2 a, highp vec2 b, highp float size, highp float 
             }
             highp vec2 f = g - tile;
             share = (side.x > 0.5 ? f.x : 1.0 - f.x) * (side.y > 0.5 ? f.y : 1.0 - f.y);
-            // From the grid's tiles back to the view's
+            // Back from the grid's space to the view's
             highp vec2 q = to - 0.5 - trOf(wallGrid);
             end = vec2(lin.w * q.x - lin.z * q.y, lin.x * q.y - lin.y * q.x) / det;
         }
@@ -382,17 +372,17 @@ highp float seenWalls(highp vec2 a, highp vec2 b, highp float size, highp float 
     return seen;
 }
 
-// Past this distance the light's line grows with it, so shadows far from a lamp keep their soft edge
+// The line gets longer past this distance, otherwise shadows far from the light lose their soft edge
 const highp float softReach = 3.0;
 const highp float softGrow = 1.7; // at most this much
 
-// A light of the Cast shadows look or a moving one, size its half length
+// For moving lights and the Cast shadows look, size is half the length of the light's line
 highp float seenLight(highp vec2 a, highp vec2 b, highp float size) {
     highp float line = size * clamp(length(b - a) / softReach, 1.0, softGrow);
     return seenWalls(a, b, line, size / 3.0, nearGrids(a, b, 1.5 + line));
 }
 
-// The tg look: other grids' walls (not skip's), a soft edge of the same width everywhere
+// For the tg look, where only the walls of other grids cast shadows. skip is a grid to leave out.
 highp float seenSoft(highp vec2 a, highp vec2 b, highp float skip) {
     highp vec4 others = vec4(skip == 0.0 ? 0.0 : 1.0, skip == 1.0 ? 0.0 : 1.0, skip == 2.0 ? 0.0 : 1.0, skip == 3.0 ? 0.0 : 1.0);
     return seenWalls(a, b, 0.0, softEdge, nearGrids(a, b, 1.5) * others);
