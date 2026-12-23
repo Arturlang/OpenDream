@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using OpenDreamShared;
 using OpenDreamShared.Network.Messages;
+using Robust.Shared;
 using Robust.Shared.Configuration;
 using Robust.Shared.Console;
 using Robust.Shared.Enums;
@@ -157,6 +158,7 @@ public sealed partial class DreamManager {
 
                     var remoteAddress = (remote.RemoteEndPoint as IPEndPoint)!.Address.ToString();
                     _sawmill.Debug($"World Topic #{topicId}: '{remoteAddress}' -> '{topic}'");
+                    _ = WakeForTopic(cancellationToken);
                     var tcs = new TaskCompletionSource<DreamValue>();
                     DreamThread.Run("Topic Handler", async state => {
                         var topicProc = WorldInstance.GetProc("Topic");
@@ -217,6 +219,27 @@ public sealed partial class DreamManager {
         } finally {
             _sawmill.Debug("Finished world topic #{0}", topicId);
         }
+    }
+
+    private static readonly TimeSpan TopicWakeTime = TimeSpan.FromSeconds(0.1);
+    private TimeSpan _topicWakeUntil;
+
+    /// <summary>An empty world with sleep_offline runs on for a moment at each topic, as in BYOND</summary>
+    private async Task WakeForTopic(CancellationToken cancellationToken) {
+        var awake = _topicWakeUntil > _gameTiming.RealTime;
+        if (!awake && !(_gameTiming.Paused && _config.GetCVar(CVars.GameAutoPauseEmpty)))
+            return;
+
+        _topicWakeUntil = _gameTiming.RealTime + TopicWakeTime;
+        if (awake)
+            return;
+
+        _gameTiming.Paused = false;
+        while (_topicWakeUntil - _gameTiming.RealTime is var left && left > TimeSpan.Zero)
+            await Task.Delay(left, cancellationToken);
+
+        if (_config.GetCVar(CVars.GameAutoPauseEmpty) && _playerManager.Sessions.All(s => s.Status == SessionStatus.Disconnected))
+            _gameTiming.Paused = true;
     }
 
     private async Task WorldTopicListener(CancellationToken cancellationToken) {
