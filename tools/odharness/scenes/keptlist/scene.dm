@@ -1,5 +1,6 @@
 // For the map's kept sprite list, which uses 8x8 chunks. The keptlist case runs every act below. -D SIDE uses SIDE_MAP.
 // The eye at 16,16,2 sees tiles 9 to 23, including a 3x3 hole to level 1, an area with an icon and a plane master.
+// -D EMPTYMASTER: also adds an empty plane 6 whose "*" target is shown by a relay (the drawcuts case)
 
 /world
 	view = 7
@@ -60,6 +61,15 @@
 	screen_loc = "CENTER"
 	appearance_flags = PLANE_MASTER
 
+/obj/master/empty
+	plane = 6
+	render_target = "*empty"
+
+/obj/relay
+	plane = 7
+	screen_loc = "CENTER"
+	render_source = "*empty"
+
 /mob/eye
 	icon = null
 
@@ -81,6 +91,10 @@ var/image/onobj
 		made = 1
 		make()
 	client.screen += master
+#ifdef EMPTYMASTER
+	client.screen += new /obj/master/empty
+	client.screen += new /obj/relay
+#endif
 
 /proc/layered(state, layer)
 	return image('tiles.dmi', icon_state = state, layer = layer)
@@ -179,6 +193,10 @@ var/image/onobj
 			client.screen += master
 		if("plane")
 			at(14, 18).plane = 0
+		if("fill")
+			at(13, 17).plane = 6
+		if("unfill")
+			at(13, 17).plane = 0
 		if("turfanim")
 			animate(locate(18, 16, 2), color = "#00FFFF", time = 3)
 		if("objanim")

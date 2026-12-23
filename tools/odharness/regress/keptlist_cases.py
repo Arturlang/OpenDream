@@ -62,6 +62,76 @@ def _picture(p, case, name, fails):
                      ", ".join(f"{i}: {names[True][i]}, {names[False][i]}, {again[i]}" for i in at[:4]))
 
 
+def run_drawcuts(case, golden, odh, Probe, ProbeError, server_log):
+    """PERF-79 (probe drawcuts): plain sprites of the kept list are drawn the short way, over 300 a drawn frame, and all
+    empty planes show one clear image, under 0.2 clears a drawn frame. After each of some changes the picture and
+    the atoms under the mouse are the same with both off. DRAWCUTS_OLD=1 (both off) fails."""
+    OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=15)
+    odh("scene", "keptlist", 480, 480, "--od-only", "--wait", 0, "-D", "EMPTYMASTER", "--cvar", p.cvar)
+    fails = []
+    use = "off" if os.environ.get("DRAWCUTS_OLD") == "1" else "on"
+
+    def switch(state):
+        p.send("drawcuts", "still", state, "clear", state)
+
+    def same(name):
+        shots, names = {}, {}
+        for state in ("on", "off"):
+            switch(state)
+            # A frame drawn with this state, not one held
+            p.set_cvar("opendream.kept_list", "false")
+            p.framewatch(2)
+            p.set_cvar("opendream.kept_list", "true")
+            p.framewatch(4)
+            shots[state] = settled(p)
+            if shots[state] is None:
+                fails.append(f"{case}: {name}: no frame")
+                return
+            h, w = shots[state].shape[:2]
+            names[state] = p.pickgrid(8, 8, w - 8, h - 8, 24)
+        diff = int((np.abs(shots["on"] - shots["off"]).max(axis=2) > 0).sum())
+        if diff:
+            fails.append(f"{case}: {name}: {diff} px differ on / off")
+        if names["on"] != names["off"]:
+            fails.append(f"{case}: {name}: other atoms under the mouse on / off")
+        switch("on")
+
+    try:
+        p.wait_ready()
+        _use(p, True)
+        switch(use)
+        settled(p)
+        # Each framewatch frame is drawn
+        p.framewatch(5)
+        a = p.send("drawcuts")
+        p.framewatch(60)
+        b = p.send("drawcuts")
+        n = max(1, b["frames_rendered"] - a["frames_rendered"])
+        still = (b["still_drawn"] - a["still_drawn"]) / n
+        clears = (b["empty_clears"] - a["empty_clears"]) / n
+        print(f"  {case}: a drawn frame: {still:.0f} sprites drawn the short way, {clears:.2f} clears of empty planes ({n} drawn)")
+        if still < 300:
+            fails.append(f"{case}: {still:.0f} sprites a frame drawn the short way (want 300)")
+        if clears > 0.2:
+            fails.append(f"{case}: {clears:.2f} clears of empty planes a frame (want under 0.2)")
+        same("made")
+        for name in ("look", "colour", "layer", "overlayadd", "turflook", "walknorth", "turfimage", "objimage", "plane",
+                     "fill", "unfill", "turfanim", "turfflick", "area", "group", "target", "maptext", "many", "eyeeast", "dimarea"):
+            p.command(f"act {name}")
+            _wait_done(server_log, name)
+            time.sleep(0.4)
+            same(name)
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            switch("on")
+        except Exception:  # noqa: BLE001 - the client can be gone
+            pass
+    return fails
+
+
 def _done(server_log, name):
     return re.search(rf"KEPTLIST did {name}\b", server_log().read_text("utf-8", "replace")) is not None
 

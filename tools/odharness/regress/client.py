@@ -10219,6 +10219,7 @@ CASES["keptlist"] = lambda case, golden: keptlist_cases.run_keptlist(case, golde
 CASES["keptlistside"] = lambda case, golden: keptlist_cases.run_keptlist(case, golden, odh, Probe, ProbeError, server_log,
                                                                          side=True)
 CASES["keptlistcount"] = lambda case, golden: keptlist_cases.run_keptlistcount(case, golden, odh, Probe, ProbeError)
+CASES["drawcuts"] = lambda case, golden: keptlist_cases.run_drawcuts(case, golden, odh, Probe, ProbeError, server_log)
 CASES["shaderboxes"] = lambda case, golden: cache_cases.run_shaderboxes(case, golden, odh, Probe, ProbeError)
 CASES["alloccuts"] = lambda case, golden: cache_cases.run_alloccuts(case, golden, odh, Probe, ProbeError)
 CASES["lookmarks"] = lambda case, golden: cache_cases.run_lookmarks(case, golden, odh, Probe, ProbeError)
