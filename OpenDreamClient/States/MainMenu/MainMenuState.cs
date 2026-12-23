@@ -86,7 +86,7 @@ public sealed partial class MainMenuState : State {
             _mainMenuControl.PasswordBox.GrabKeyboardFocus();
     }
 
-    // The password box is for the server that asked
+    // The login was for the old address
     private void AddressBoxChanged(LineEdit.LineEditEventArgs args) {
         if (_login.Asking && args.Text.Trim() != _login.AskedAddress)
             _login.StopAsking();
@@ -94,7 +94,7 @@ public sealed partial class MainMenuState : State {
     }
 
     private void UsernameBoxChanged(LineEdit.LineEditEventArgs args) {
-        if (_login.Asking) // A login name, maybe no valid player name
+        if (_login.Asking) // Login names don't have to be valid player names
             return;
 
         _configurationManager.SetCVar(CVars.PlayerName, _mainMenuControl.UserNameBox.Text);
@@ -116,7 +116,7 @@ public sealed partial class MainMenuState : State {
         TryConnect(address);
     }
 
-    /// <summary>Test probe: type a user and a password into the boxes and press the button</summary>
+    /// <summary>Test probe: log in through the menu</summary>
     public void TestLogin(string user, string password) {
         _mainMenuControl.UserNameBox.Text = user;
         _mainMenuControl.PasswordBox.Text = password;

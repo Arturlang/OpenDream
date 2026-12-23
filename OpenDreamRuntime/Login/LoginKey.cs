@@ -4,11 +4,9 @@ using SpaceWizards.Sodium;
 namespace OpenDreamRuntime.Login;
 
 /// <summary>
-/// The server's key pair for logins. Clients remember the public key, and every stored password hash depends on it:
-/// back the file up with the accounts.
+/// The server's key pair for logins. Password hashes depend on it, so losing it makes all of them useless.
 /// </summary>
 public sealed class LoginKey {
-    /// <summary>In the server's data folder</summary>
     public const string FileName = "od_login_key.txt";
 
     public byte[] Public { get; }
@@ -30,7 +28,7 @@ public sealed class LoginKey {
         return new LoginKey(publicKey, secretKey);
     }
 
-    /// <summary>A file that exists but cannot be read throws: with a new key no stored password would work</summary>
+    /// <summary>Throws if the file is unreadable, since replacing the key would break every stored password</summary>
     public static LoginKey LoadOrCreate(string path) {
         if (File.Exists(path)) {
             var lines = File.ReadAllLines(path);

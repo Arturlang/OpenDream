@@ -22,14 +22,12 @@ public sealed partial class MainMenuControl : Control {
 
     public void ShowStay(bool stay) => StayButton.Text = stay ? "Stay logged in: yes" : "Stay logged in: no";
 
-    /// <summary>The button that forgets the saved login of the typed address</summary>
     public void ShowLogOut(OpenDreamClient.Login.LoginManager login) {
         var user = login.Asking ? null : login.SavedUser(AddressBox.Text);
         LogOutButton.Visible = user != null;
         LogOutButton.Text = $"Log out {user}";
     }
 
-    /// <summary>The password box, for a server that asks for a login</summary>
     public void ShowLogin(OpenDreamClient.Login.LoginManager login) {
         LoginBox.Visible = login.Asking;
         TrustButton.Visible = login.KeyChanged;

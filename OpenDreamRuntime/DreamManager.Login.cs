@@ -16,8 +16,7 @@ using Robust.Shared.Network;
 
 namespace OpenDreamRuntime;
 
-// auth.mode 3 (Password): the engine asks CheckLogin() before a client gets a channel, and the game answers with
-// world.od_login_hash() and world.od_login(). See docs/password-login.md.
+// Password logins (auth.mode 3), see docs/password-login.md
 public sealed partial class DreamManager {
     private const string LoginDeniedText = "Wrong user name or password.";
     private const string LoginTokenDeniedText = "Your saved login is no longer valid. Enter your password.";
@@ -35,7 +34,7 @@ public sealed partial class DreamManager {
     private readonly Dictionary<int, PendingLogin> _pendingLogins = new();
     private int _lastLoginId;
 
-    /// <summary>False with a reason when logins are on (auth.mode 3) and cannot work: the server must not start</summary>
+    /// <returns>False if auth.mode 3 is on but can't work, in which case the server shouldn't start</returns>
     private bool SetUpLogins([NotNullWhen(false)] out string? error) {
         error = null;
         if (_netManager.Auth != AuthMode.Password) {
@@ -127,7 +126,7 @@ public sealed partial class DreamManager {
             } catch (Exception e) {
                 _sawmill.Error($"The login check failed: {e}");
             } finally {
-                // Also after a runtime error in the game's proc: no one gets in by it
+                // Does nothing if we already have a result, otherwise the game's proc runtimed
                 done.TrySetResult(NetLoginResult.DenyOther(LoginFaultText));
             }
 
@@ -145,7 +144,7 @@ public sealed partial class DreamManager {
         if (request.Proof != null) {
             string? hash;
             using (var stored = await state.Call(WorldInstance.GetProc("od_login_hash"), WorldInstance, null, key, address, computerId)) {
-                // Null after a runtime error is not "no account": a first password could replace the real one
+                // A runtime returns null too; treating that as no account would let anyone set a password
                 if (state.Thread.RuntimeErrors > 0)
                     return NetLoginResult.DenyOther(LoginFaultText);
                 if (!stored.TryGetValueAsString(out hash) && !stored.IsNull || hash != null && !LoginHash.IsHash(hash)) {
@@ -201,8 +200,7 @@ public sealed partial class DreamManager {
         if (string.IsNullOrWhiteSpace(key))
             return NetLoginResult.DenyLogin(message ?? (request.Token != null ? LoginTokenDeniedText : LoginDeniedText));
 
-        // The check is the engine's: a game cannot let a wrong password in by mistake. A user with no account yet
-        // gets in when the game made the first hash of the password.
+        // Don't let a buggy od_login() accept wrong passwords. New accounts are fine if the game hashed the password.
         if (request.Proof != null && !pending.PasswordFits && !(pending.NoAccount && pending.NewHashMade)) {
             _sawmill.Warning($"world.od_login() accepted {request.User} with a wrong password: refused. Return null when login.password_ok is 0.");
             return NetLoginResult.DenyLogin(LoginDeniedText);
@@ -228,15 +226,15 @@ public sealed partial class DreamManager {
         return value.TryGetValueAsString(out var text) && !string.IsNullOrWhiteSpace(text) ? text : null;
     }
 
-    /// <summary>The same for a ckey each time, also after a restart: a second login with it takes the place of the first</summary>
+    /// <summary>Always gives the same ID for a ckey, so that logging in again replaces the existing connection</summary>
     public static NetUserId UserIdOfKey(string ckey) {
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes("OpenDream login " + ckey)).AsSpan(0, 16);
-        bytes[6] = (byte)(bytes[6] & 0x0F | 0x80); // UUID version 8, big endian
+        bytes[6] = (byte)(bytes[6] & 0x0F | 0x80); // UUID version 8
         bytes[8] = (byte)(bytes[8] & 0x3F | 0x80);
         return new NetUserId(new Guid(bytes, bigEndian: true));
     }
 
-    /// <summary>login.new_hash(): null when no login with that id waits, for a token, and for a wrong password</summary>
+    /// <returns>Null if the login is already over, used a token or had a wrong password</returns>
     public async Task<string?> MakeNewLoginHash(int id) {
         if (!_pendingLogins.TryGetValue(id, out var pending) || pending.Request.Proof is not { } proof ||
             !(pending.PasswordFits || pending.NoAccount))

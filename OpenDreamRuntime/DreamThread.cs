@@ -239,7 +239,7 @@ namespace OpenDreamRuntime {
         /// <summary>The proc that runs now. In a synchronous native proc, this is its caller.</summary>
         public ProcState? Current => _current;
 
-        /// <summary>Procs of this thread that ended by a runtime error: their caller got null and went on</summary>
+        /// <summary>How many procs on this thread ended in a runtime error. Callers only see those return null.</summary>
         public int RuntimeErrors { get; private set; }
 
         /// <summary>Procs on this thread, the running one included</summary>

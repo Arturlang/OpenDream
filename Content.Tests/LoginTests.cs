@@ -8,7 +8,7 @@ using Robust.Shared.Network;
 
 namespace Content.Tests;
 
-/// <summary>Login with a user name and a password (auth.mode 3), docs/password-login.md</summary>
+/// <summary>Tests for password logins (auth.mode 3), see docs/password-login.md</summary>
 [TestFixture]
 public sealed class LoginTests {
     [Test]
@@ -36,7 +36,7 @@ public sealed class LoginTests {
             Assert.That(LoginHash.Verify(bad, proof), Is.False, bad);
     }
 
-    /// <summary>The proof's bytes can hold a zero: they are no C string</summary>
+    /// <summary>Proofs can contain null bytes, make sure they don't get cut off like a C string</summary>
     [Test]
     public void HashTakesAllBytes() {
         var a = new byte[32];
@@ -68,7 +68,7 @@ public sealed class LoginTests {
         TimeSpan At(int s) => TimeSpan.FromSeconds(s);
         Assert.That(limiter.TryAdd("a", At(0), 2, window));
         Assert.That(limiter.TryAdd("a", At(1), 2, window));
-        limiter.Forgive("a", At(1)); // A good login does not clear the failure before it
+        limiter.Forgive("a", At(1)); // Only forgives its own attempt, not the earlier failure
         Assert.That(limiter.TryAdd("a", At(2), 2, window));
         Assert.That(limiter.TryAdd("a", At(3), 2, window), Is.False);
         Assert.That(limiter.TryAdd("b", At(3), 2, window));

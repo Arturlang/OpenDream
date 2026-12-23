@@ -4,7 +4,7 @@ using System.Net.Sockets;
 
 namespace OpenDreamRuntime.Login;
 
-/// <summary>Counts login attempts of each address (IPv6: each /64) in a time window</summary>
+/// <summary>Limits the login attempts per address, or per /64 for IPv6</summary>
 public sealed class LoginLimiter {
     private readonly Dictionary<string, List<TimeSpan>> _attempts = new();
 
@@ -19,10 +19,7 @@ public sealed class LoginLimiter {
         return new IPAddress(bytes) + "/64";
     }
 
-    /// <summary>
-    /// Counts the attempt, or returns false when the address has used its attempts. Counted before the check, so
-    /// attempts at the same time cannot pass the limit.
-    /// </summary>
+    /// <summary>Call this before checking the login, so that simultaneous attempts can't get past the limit</summary>
     public bool TryAdd(string source, TimeSpan now, int limit, TimeSpan window) {
         foreach (var (other, old) in _attempts.ToList()) {
             old.RemoveAll(time => now - time >= window);
@@ -39,7 +36,7 @@ public sealed class LoginLimiter {
         return true;
     }
 
-    /// <summary>A good login: only its own attempt is forgotten, so an own account does not clear failures on others</summary>
+    /// <summary>Forgets a successful attempt. Failed ones still count towards the limit.</summary>
     public void Forgive(string source, TimeSpan attempt) {
         if (_attempts.TryGetValue(source, out var times) && times.Remove(attempt) && times.Count == 0)
             _attempts.Remove(source);

@@ -4,10 +4,7 @@ using Robust.Shared.Network;
 
 namespace OpenDreamRuntime.Login;
 
-/// <summary>
-/// OpenDreamServer --login-hash USER [--data-dir DIR | --login-key FILE]: asks for a password and prints the hash that
-/// world.od_login_hash() returns for that user. For the first accounts: the password reaches no DM code and no file.
-/// </summary>
+/// <summary>Implements --login-hash, which prints a password hash for creating a game's first accounts</summary>
 public static class LoginHashTool {
     public const string Option = "--login-hash";
 

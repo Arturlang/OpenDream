@@ -14,11 +14,7 @@ using SpaceWizards.Sodium;
 
 namespace OpenDreamClient.Login;
 
-/// <summary>
-/// Joins servers that ask for a user name and a password (auth.mode 3). The first connection of each join brings no
-/// login: such a server refuses it and names its key, and this then joins again with the saved token, or the main menu
-/// asks the player. The key and the token of each server are kept; the password never is.
-/// </summary>
+/// <summary>Handles servers with auth.mode 3, which refuse us at first and then we rejoin with a login</summary>
 public sealed partial class LoginManager {
     [Dependency] private IBaseClient _client = default!;
     [Dependency] private IClientNetManager _net = default!;
@@ -32,7 +28,7 @@ public sealed partial class LoginManager {
         public required byte[] Key;
         public string User = string.Empty;
         public string? Token;
-        /// <summary>The token goes into the file, not only into this run's memory</summary>
+        /// <summary>Save the token to disk instead of only keeping it for this session</summary>
         public bool Stay;
     }
 
@@ -40,16 +36,16 @@ public sealed partial class LoginManager {
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.login");
     private ResPath? _loaded;
 
-    /// <summary>What the player typed in the menu, for the connection that starts now</summary>
+    /// <summary>What the player typed in the menu, used by the next connection attempt</summary>
     private (string User, string Password)? _typed;
-    /// <summary>The login that the running connection attempt brings</summary>
+    /// <summary>The login used by the current connection attempt</summary>
     private Server? _trying;
     private bool _joining;
     private bool _loginFileUsed;
 
-    /// <summary>The server whose login the menu shows; null: no password box</summary>
+    /// <summary>The server the menu is asking a login for, if any</summary>
     private Server? _asking;
-    /// <summary>Its key is not the one kept for it</summary>
+    /// <summary>The server's key doesn't match the one we saved</summary>
     public bool KeyChanged { get; private set; }
     public bool Asking => _asking != null;
     public string AskedAddress => _asking?.Address ?? string.Empty;
@@ -58,7 +54,7 @@ public sealed partial class LoginManager {
     public string Fingerprint => _asking == null ? string.Empty : FingerprintOf(_asking.Key);
     public event Action? Changed;
 
-    /// <summary>For tests: joins started again with a login</summary>
+    /// <summary>How many times we reconnected with a login, for tests</summary>
     public int Retries { get; private set; }
 
     public void Initialize() {
@@ -72,7 +68,6 @@ public sealed partial class LoginManager {
 
     public static void MakePasswordBox(LineEdit box) => box.IsPassword = true;
 
-    /// <summary>The menu joins the asked server with what the player typed</summary>
     public bool JoinWithPassword(string user, string password, out string? problem) {
         problem = null;
         if (_asking == null || KeyChanged)
@@ -96,7 +91,7 @@ public sealed partial class LoginManager {
         return true;
     }
 
-    /// <summary>The user a join of this address logs in as with no question; null: none</summary>
+    /// <summary>The user we have a saved login for on this server, if any</summary>
     public string? SavedUser(string address) {
         Load();
         return _servers.TryGetValue(address.Trim(), out var server) && server.Token != null ? server.User : null;
@@ -111,14 +106,13 @@ public sealed partial class LoginManager {
         Changed?.Invoke();
     }
 
-    /// <summary>The player joins another address, or looks at the menu again</summary>
     public void StopAsking() {
         _asking = null;
         KeyChanged = false;
         Changed?.Invoke();
     }
 
-    /// <summary>The player accepts the server's new key. The old token was for the old key: forgotten</summary>
+    /// <summary>Accepts the server's new key and drops the token saved for the old one</summary>
     public void TrustNewKey() {
         if (_asking == null || !KeyChanged)
             return;
@@ -130,7 +124,7 @@ public sealed partial class LoginManager {
         Changed?.Invoke();
     }
 
-    /// <summary>A failed connection. True: it was about the login, and this deals with it</summary>
+    /// <returns>True if the connection failed because of the login and we dealt with it</returns>
     public bool HandleFailure(NetConnectFailArgs args) {
         var trying = _trying;
         _trying = null;
@@ -195,7 +189,7 @@ public sealed partial class LoginManager {
         Changed?.Invoke();
     }
 
-    // The failed attempt is still being cleaned up when this is called
+    // Deferred because the failed attempt is still being cleaned up at this point
     private void Join(Server server) {
         _taskManager.RunOnMainThread(() => {
             if (_client.RunLevel != ClientRunLevel.Initialize)
@@ -227,7 +221,7 @@ public sealed partial class LoginManager {
             return;
         }
 
-        // A false server could leave the login out, so that nobody looks at its key
+        // A fake server could skip the login so its key never gets checked
         if (_net.ServerChannel is { } channel && _servers.TryGetValue(AddressOf(channel.RemoteEndPoint), out var known)) {
             _sawmill.Warning($"{known.Address} asked for a login before and does not now: left");
             _taskManager.RunOnMainThread(() => {
@@ -272,7 +266,7 @@ public sealed partial class LoginManager {
 
     private ResPath StorePath => new ResPath(_cfg.GetCVar(OpenDreamCVars.LoginStore)).ToRootedPath();
 
-    // A line for each server: address, key, user, token (or nothing), with tabs between
+    // One server per line: address, key, user and token, separated by tabs
     private void Load() {
         if (_loaded == StorePath)
             return;

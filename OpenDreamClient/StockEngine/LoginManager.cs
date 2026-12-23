@@ -4,8 +4,7 @@ using Robust.Shared.Network;
 namespace OpenDreamClient.Login;
 
 /// <summary>
-/// The official engine has no auth.mode 3 (user name and password): such a server refuses the join with a reason,
-/// which the main menu shows as any other.
+/// Stub for the official engine, which doesn't support auth.mode 3. The main menu just shows the server's refusal.
 /// </summary>
 public sealed class LoginManager {
     public bool KeyChanged => false;
