@@ -511,11 +511,27 @@ var/list/holes = list()
 			var/turf/wall/W = new /turf/wall(T)
 			od_light_tile(W)
 
+// Walls at "x,y x,y ..." and nowhere else
+/mob/viewer/verb/walls(tiles as text)
+	sight |= SEE_TURFS
+	for(var/turf/wall/W in world)
+		var/turf/F = new /turf/floor(W)
+		od_light_tile(F)
+	for(var/tile in splittext(tiles, " "))
+		var/list/at = splittext(tile, ",")
+		if(length(at) == 2)
+			var/turf/W = new /turf/wall(locate(text2num(at[1]), text2num(at[2]), 1))
+			od_light_tile(W)
+
 /mob/viewer/verb/lamp(x as num, y as num, range as num, power as num, offx as num, offy as num)
 	var/obj/lamp/L = new(locate(x, y, 1))
 	L.icon = null
 	lamps += L
 	od_set_light(L, range, power, "#FFFFFF", 1, 360, NORTH, offx, offy)
+
+// The first lamp's light changes every frame, so each frame is drawn
+/mob/viewer/verb/pulse()
+	od_light_anim(lamps[1], "pulse")
 
 /mob/viewer/verb/nolamps()
 	for(var/obj/lamp/L in lamps)

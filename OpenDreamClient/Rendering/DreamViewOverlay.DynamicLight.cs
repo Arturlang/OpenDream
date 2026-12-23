@@ -256,6 +256,7 @@ internal sealed partial class DreamViewOverlay {
     private void SetDynamicWalls(ShaderInstance shader, List<LightLayer>? walls = null, bool sides = false, bool gaps = false) {
         shader.SetParameter("wallSides", sides ? 1f : 0f);
         shader.SetParameter("gapSides", gaps ? 1f : 0f);
+        shader.SetParameter("wallFade", gaps && WallFade ? 1f : 0f);
         var count = 0;
         foreach (var layer in walls ?? _wallLayers) {
             Matrix3x2.Invert(layer.ToView, out var fromView);

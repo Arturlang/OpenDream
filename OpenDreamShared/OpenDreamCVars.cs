@@ -382,6 +382,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.light_feather_on", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// Menu OpenDream > Light effects > Walls fade (saved), Cast shadows look: a lit wall fades from its lit side to its
+    /// far side, as in the tg look; off: it is lit over its whole tile
+    /// </summary>
+    public static readonly CVarDef<bool> LightWallFade =
+        CVarDef.Create("opendream.light_wall_fade", false, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// Line of sight look (0..1): the sight shading mixed with a small blur of itself (<see cref="SightFeatherWidth"/>):
     /// soft edge and steps. The blur reaches a fraction of a tile into the hidden side. 0: off.
     /// </summary>

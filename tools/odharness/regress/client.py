@@ -9616,6 +9616,17 @@ def run_odmenu(case, golden):
         p.send("menupress", "opendream_lightfx_feather")
         wait_for(lambda: fill_entries() == ["Shadow fill ☑", "Feathering ☑"] and is_true("opendream.light_shadow_fill_on")
                  and is_true("opendream.light_feather_on"), f"fill entries back: {fill_entries()}")
+        # Walls fade: off by default
+        def wall_entry():
+            return [e.strip() for e in bar()[1].get("OpenDream", []) if "Walls fade" in e]
+
+        wait_for(lambda: wall_entry() == ["Walls fade"], f"wall entry: {wall_entry()}, want unchecked")
+        p.send("menupress", "opendream_lightfx_wallfade")
+        wait_for(lambda: wall_entry() == ["Walls fade ☑"] and is_true("opendream.light_wall_fade"),
+                 f"wall entry pressed: {wall_entry()}")
+        p.send("menupress", "opendream_lightfx_wallfade")
+        wait_for(lambda: wall_entry() == ["Walls fade"] and not is_true("opendream.light_wall_fade"),
+                 f"wall entry back: {wall_entry()}")
         p.send("menupress", "opendream_lightfx_bloom")
         wait_for(lambda: fx_entries() == ["Bloom ☑", "Animated lights ☑"] and
                  p.get_cvar("opendream.light_bloom") in ("true", "True", True), f"Bloom pressed: {fx_entries()}")
@@ -10279,6 +10290,7 @@ CASES["lightheld"] = lambda case, golden: light_cases.run_lightheld(case, golden
 CASES["lightlaunch"] = lambda case, golden: light_cases.run_lightlaunch(case, golden, odh, Probe, ProbeError, server_log)
 CASES["lightlook"] = lambda case, golden: light_cases.run_lightlook(case, golden, odh, Probe, ProbeError)
 CASES["lightsmall"] = lambda case, golden: light_cases.run_lightsmall(case, golden, odh, Probe, ProbeError)
+CASES["lightedges"] = lambda case, golden: light_cases.run_lightedges(case, golden, odh, Probe, ProbeError)
 CASES["lightrooms"] = lambda case, golden: light_cases.run_lightrooms(case, golden, odh, Probe, ProbeError)
 CASES["lightwalls"] = lambda case, golden: light_cases.run_lightwalls(case, golden, odh, Probe, ProbeError)
 CASES["driftship"] = lambda case, golden: drift_cases.run_driftship(case, golden, odh, Probe, ProbeError)

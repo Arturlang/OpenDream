@@ -983,6 +983,7 @@ CORNER_SHARE = 0.5    # a room's corner wall tile against the wall tile beside i
 def run_lightrooms(case, golden, odh, Probe, ProbeError):
     """The Cast shadows look in two rooms with a doorway (scenes/enginelight -D ENGINE -D SMALL, verb room).
     corner: the wall tile in a room's inner corner is lit as the walls beside it (it was black between lit walls).
+    wall: at the edge as bright as the floor beside it; with Walls fade its tile as bright as in the tg look.
     edge: feathering on, a lamp far behind the doorway: down each pixel column of the next room's floor the light's edge
     fades in small steps (the light's 3 rows of points gave 3 hard wedges)."""
     ROOMS_OUT.mkdir(parents=True, exist_ok=True)
@@ -1017,6 +1018,31 @@ def run_lightrooms(case, golden, odh, Probe, ProbeError):
             if beside < 20 or corner < CORNER_SHARE * beside:
                 fails.append(f"{case}: a room's corner is dark between lit walls: {line}")
 
+        # Walls fade: a wall as bright as in the tg look; off (default): as the floor beside it
+        t = min(img.shape[:2]) / 15
+        x0, y0 = (img.shape[1] - 15 * t) / 2, (img.shape[0] - 15 * t) / 2
+        row, col = round(y0 + 4 * t), slice(int(x0 + 3 * t + 4), int(x0 + 4 * t - 4))  # between wall 4,12 and floor 4,11
+        wall, floor = img[row - 4:row - 1, col].mean(), img[row + 1:row + 4, col].mean()
+        p.set_cvar("opendream.light_wall_fade", "true")
+        faded = got
+        deadline = time.time() + 5
+        while time.time() < deadline and np.allclose(faded, got):
+            faded = tile_means(settled(p))
+        p.set_cvar("opendream.light_wall_fade", "false")
+        p.set_cvar("opendream.light_look", "0")
+        look_drawn(p, False)
+        tg = tile_means(settled(p))
+        p.set_cvar("opendream.light_look", "1")
+        look_drawn(p, True)
+        line = (f"wall 4,12: at the floor's edge {wall:.0f}, the floor {floor:.0f}; whole tile {got[3, 3]:.0f}, with Walls "
+                f"fade {faded[3, 3]:.0f}, tg look {tg[3, 3]:.0f}")
+        lines.append(line)
+        print(f"  {case}: {line}")
+        if abs(wall - floor) > 0.1 * floor:
+            fails.append(f"{case}: a wall is not as bright as the floor beside it: {line}")
+        if abs(faded[3, 3] - tg[3, 3]) > 0.15 * tg[3, 3]:
+            fails.append(f"{case}: Walls fade: not as bright as the tg look's wall: {line}")
+
         p.set_cvar("opendream.light_feather", "0.5")
         img = shot("edge", (2, 8, 14, 1.5, 0, 0))
         g = img.astype(np.float64).mean(axis=2)
@@ -1035,6 +1061,113 @@ def run_lightrooms(case, golden, odh, Probe, ProbeError):
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     (ROOMS_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails
+
+
+EDGE_OUT = Path(__file__).resolve().parent.parent / "out" / "lightedges"
+EDGE_JUMP_MAX = 0.18  # of the full light, from one pixel to the next across a soft shadow edge
+EDGE_STEP_SEEN = 0.03  # a jump more than this over both jumps beside it is a step one can see
+EDGE_WIDTH_MIN = 6    # pixels from 5 % to 95 % of the light
+
+
+def edge_shapes(x):
+    """Blockers at column x of the 15 x 15 map, the lamp west of them on row 8"""
+    rows = range(1, 16)
+    return {
+        "corner": [(i, y) for i in (x, x + 1, x + 2) for y in range(1, 8)],
+        "wallend": [(x, y) for y in range(9, 16)],
+        "pillar": [(x, 9)],
+        "doorway": [(x, y) for y in rows if y != 8],
+        "window": [(x, y) for y in rows if y not in (7, 10)],
+        "diagonal": [(x + i, 7 - i) for i in range(5)],
+    }
+
+
+def shadow_ramps(img, open_img, walls):
+    """Every run across a shadow edge along the frame's rows and columns: (width px, distinct levels, largest jump, largest
+    step: a jump over the jumps beside it, less what 8-bit levels give; frame row or column, first pixel, column run).
+    The light is the frame against the same frame with no walls; floor half a tile or more from any wall."""
+    n = 15
+    t = min(img.shape[:2]) // n
+    left, top = (img.shape[1] - n * t) // 2, (img.shape[0] - n * t) // 2
+    open_g = open_img.astype(np.float64).mean(axis=2)
+    seen = img.astype(np.float64).mean(axis=2) / np.maximum(open_g, 1)
+    good = open_g > 50
+    for x, y in walls:
+        y0, x0 = top + (n - y) * t, left + (x - 1) * t
+        good[max(0, y0 - t // 2):y0 + t + t // 2, max(0, x0 - t // 2):x0 + t + t // 2] = False
+    out = []
+    for s, g, o in ((seen, good, open_g), (seen.T, good.T, open_g.T)):
+        for row, (line, ok) in enumerate(zip(s, g)):
+            at, end = 1, len(line)
+            while at < end:
+                if not ok[at] or not ok[at - 1] or 0.05 <= line[at - 1] <= 0.95:
+                    at += 1
+                    continue
+                start, first = at - 1, line[at - 1] < 0.05
+                while at < end and ok[at] and 0.05 <= line[at] <= 0.95:
+                    at += 1
+                if at < end and ok[at] and (line[at] < 0.05) != first:
+                    ramp = line[start:at + 1]
+                    jumps = np.abs(np.diff(ramp))
+                    beside = np.pad(jumps, 1)
+                    step = float((jumps - np.maximum(beside[:-2], beside[2:]) - 2 / o[row, start + 1:at + 1]).max())
+                    out.append((len(jumps), len(np.unique(np.round(ramp, 3))), float(jumps.max()), step, row, start, s is not seen))
+                at += 1
+    return out
+
+
+def run_lightedges(case, golden, odh, Probe, ProbeError):
+    """Feathered edges of cast shadows (Cast shadows look, feathering at its default): past a wall corner, a wall's end, a
+    pillar, a doorway, two gaps with a post between them and a diagonal wall, the lamp near with a small and a large
+    range and far. Across every edge the light changes with no visible step, over some pixels at least."""
+    EDGE_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "enginelight", 480, 480, "--od-only", "--wait", 0, "-D", "ENGINE", "-D", "SMALL", "--cvar", p.cvar)
+    fails, lines = [], []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.set_cvar("opendream.light_look", "1")
+        p.set_cvar("opendream.light_feather", "0.5")
+        last = None
+        for place, lamp_x, at, rng in (("near", 4, 6, 8), ("near", 4, 6, 14), ("far", 2, 9, 16)):
+            p.command("nolamps")
+            p.command(f"lamp {lamp_x} 8 {rng} 1 0 0")
+            p.command("walls none")
+            open_img = None
+            for shape, walls in [("open", [])] + list(edge_shapes(at).items()):
+                walls = [w for w in walls if 1 <= w[0] <= 15 and 1 <= w[1] <= 15]
+                if walls:
+                    p.command('walls "' + " ".join(f"{x},{y}" for x, y in walls) + '"')
+                img = settled(p)
+                deadline = time.time() + 5
+                while time.time() < deadline and last is not None and np.array_equal(img, last):
+                    img = settled(p)
+                last = img
+                name = f"{shape}_{place}_{rng}"
+                Image.fromarray(img.astype(np.uint8)).save(EDGE_OUT / f"{name}.png")
+                if not walls:
+                    open_img = img
+                    continue
+                ramps = shadow_ramps(img, open_img, walls + ([(at, 7), (at, 10)] if shape == "window" else []))
+                if len(ramps) < 10:
+                    fails.append(f"{case}: {name}: {len(ramps)} runs across a shadow edge, want 10 or more")
+                    continue
+                width = np.array([r[0] for r in ramps])
+                jump = np.array([r[2] for r in ramps])
+                step = max(r[3] for r in ramps)
+                line = (f"{name}: {len(ramps)} runs across an edge, width {width.min()}-{width.max()} px (median "
+                        f"{np.median(width):.0f}), levels / px {np.median([r[1] / (r[0] + 1) for r in ramps]):.2f}, "
+                        f"largest jump {jump.max():.2f} at {max(ramps, key=lambda r: r[2])[4:]}, largest step "
+                        f"{max(step, 0):.3f} at {max(ramps, key=lambda r: r[3])[4:]}")
+                lines.append(line)
+                print(f"  {case}: {line}")
+                if jump.max() > EDGE_JUMP_MAX or step > EDGE_STEP_SEEN or width.min() < EDGE_WIDTH_MIN:
+                    fails.append(f"{case}: a shadow edge has steps or is too narrow: {line}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    (EDGE_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
     return fails
 
 

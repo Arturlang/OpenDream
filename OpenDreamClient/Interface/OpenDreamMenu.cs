@@ -342,6 +342,7 @@ public sealed class OpenDreamMenu {
         AddToggle(AnimId, "Animated lights", OpenDreamCVars.LightAnim, LightFxId);
         AddToggle(FillId, "Shadow fill", OpenDreamCVars.LightShadowFillOn, LightFxId);
         AddToggle(FeatherId, "Feathering", OpenDreamCVars.LightFeatherOn, LightFxId);
+        AddToggle(WallFadeId, "Walls fade", OpenDreamCVars.LightWallFade, LightFxId);
         _cfg.OnValueChanged(OpenDreamCVars.EngineLightClient, _ => SyncMarks());
         _cfg.OnValueChanged(OpenDreamCVars.EngineDynamicLightOn, _ => SyncMarks());
         // Zero-g pixel movement: a pick only in games that offer it (od_zerog_walk_choice), else shown off, disabled.
@@ -387,7 +388,8 @@ public sealed class OpenDreamMenu {
 
     /// <summary>Submenu "Light effects" and its entries</summary>
     public const string LightFxId = "opendream_lightfx", BloomId = "opendream_lightfx_bloom", AnimId = "opendream_lightfx_anim",
-        FillId = "opendream_lightfx_fill", FeatherId = "opendream_lightfx_feather";
+        FillId = "opendream_lightfx_fill", FeatherId = "opendream_lightfx_feather",
+        WallFadeId = "opendream_lightfx_wallfade";
 
     /// <summary>This player has engine lighting on, or the server gives no choice</summary>
     private bool EngineLightChosen =>
@@ -586,7 +588,8 @@ public sealed class OpenDreamMenu {
                     }
                 }
 
-                if (entry.Id == BloomId || entry.Id == AnimId || entry.Id == FillId || entry.Id == FeatherId) {
+                if (entry.Id == BloomId || entry.Id == AnimId || entry.Id == FillId || entry.Id == FeatherId ||
+                    entry.Id == WallFadeId) {
                     var noLight = !EngineLightChosen || (!_cfg.GetCVar(OpenDreamCVars.EngineLightOn) &&
                                                          !_cfg.GetCVar(OpenDreamCVars.EngineDynamicLightOn));
                     if (element.MenuElementDescriptor.IsDisabled.Value != noLight) {

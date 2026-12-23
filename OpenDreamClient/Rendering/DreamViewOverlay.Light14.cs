@@ -11,7 +11,7 @@ namespace OpenDreamClient.Rendering;
 // each source is a quad added (or taken away) on the same plane: tg's falloff at the pixel, soft shadows of every
 // grid's walls in their own frames (engine_light14_body.swsl). Levels seen below keep the tg look.
 internal sealed partial class DreamViewOverlay {
-    private readonly record struct Light14(Vector2 Center, Vector2 Origin, float Range, float Height, float Cone, float DirAngle, Color Color, bool Negative);
+    private readonly record struct Light14(Vector2 Center, Vector2 Origin, float Range, float Height, float Cone, float DirAngle, Color Color, bool Negative, bool WallFade);
 
     private readonly List<Light14> _lights14 = new(), _lastLights14 = new();
     private readonly RendererMetaData _light14Sprite = new();
@@ -23,6 +23,8 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>engine_light14_body.swsl falloffRing: the light reaches this far past its range</summary>
     private const float Light14Ring = 0.6f;
+
+    private bool WallFade => _configManager.GetCVar(OpenDreamCVars.LightWallFade);
 
     private bool Look14 => _configManager.GetCVar(OpenDreamCVars.LightLook) == 1;
 
@@ -42,7 +44,7 @@ internal sealed partial class DreamViewOverlay {
             dirAngle = (dirAngle % 360 + 360) % 360;
             var power = MathF.Abs(light.Power) * AnimFactor(light, uid);
             _lights14.Add(new Light14(center, origin, light.Range, light.Height, light.Angle, dirAngle,
-                new Color(light.Color.R * power, light.Color.G * power, light.Color.B * power, 1), light.Power < 0));
+                new Color(light.Color.R * power, light.Color.G * power, light.Color.B * power, 1), light.Power < 0, WallFade));
         }
 
         // A change asks for a full draw (no held frame)

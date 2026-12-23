@@ -6,8 +6,8 @@ namespace OpenDreamClient.Rendering;
 // Engine light look. Shadow fill (opendream.light_shadow_fill), after a plane's engine light is drawn and before the
 // sight shading: where some light reaches a pixel, the pixel is lifted toward the light round it (a blur of about two
 // tiles), so a shadow cone inside the light of other sources is filled; a pixel no light reaches stays dark (no light
-// through walls). Feathering (opendream.light_feather) is not a pass: each light is a small square (ShadowSoftness), so
-// only the edges of the shadows it casts are soft; light with no wall in reach is the same either way.
+// through walls). Feathering (opendream.light_feather) is not a pass: each light is a short line across the way to the
+// pixel (ShadowSoftness), so only the edges of the shadows it casts are soft; light with no wall in reach is the same.
 internal sealed partial class DreamViewOverlay {
     /// <summary>Shadow fill passes since start (test probe)</summary>
     public static int ShadowFillPasses;
@@ -26,7 +26,7 @@ internal sealed partial class DreamViewOverlay {
         ? Math.Clamp(_configManager.GetCVar(OpenDreamCVars.LightFeather), 0f, 1f)
         : 0f;
 
-    /// <summary>Half side in tiles of the square each light is cast from (Cast shadows look, moving lights); 0: hard
+    /// <summary>Half length in tiles of the line each light is cast from (Cast shadows look, moving lights); 0: hard
     /// shadows. Feather 0.5 gives 0.3, the size before feathering had a strength.</summary>
     private float ShadowSoftness => 0.6f * Feather;
 
