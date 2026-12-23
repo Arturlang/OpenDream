@@ -1289,6 +1289,23 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "drawcuts": {
+                        // drawcuts [still|clear on|off]...: the short draw of kept plain sprites, one clear
+                        // image for all empty planes (PERF-79); counts since start
+                        for (var i = 2; i + 1 < parts.Length; i += 2) {
+                            if (parts[i] == "still")
+                                SetSwitch("DreamViewOverlay.StillDrawOn", DreamViewOverlay.StillDrawOn, v => DreamViewOverlay.StillDrawOn = v, parts[i + 1] == "on");
+                            else if (parts[i] == "clear")
+                                SetSwitch("DreamViewOverlay.ShareClearOn", DreamViewOverlay.ShareClearOn, v => DreamViewOverlay.ShareClearOn = v, parts[i + 1] == "on");
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["still"] = DreamViewOverlay.StillDrawOn, ["clear"] = DreamViewOverlay.ShareClearOn,
+                            ["still_drawn"] = DreamViewOverlay.StillDrawn, ["empty_clears"] = DreamPlane.Passes[0],
+                            ["sprites"] = DreamViewOverlay.SpritesDrawn, ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
                     case "statememo": {
                         // statememo on|off|get: each icon keeps its parsed icon state (PERF-47); lookups by name since start
                         if (parts.Length > 2 && parts[2] != "get")

@@ -1885,6 +1885,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         DreamIcon? icon = iconMetaData.MainIcon;
         if (icon == null)
             return;
+        if (iconMetaData.InList && DrawStill(handle, renderTargetSize, iconMetaData, positionOffset))
+            return;
 
         // Before the keep-together shift below: the matrix is for the render target's own pixels
         Matrix3x2? gridPixels = iconMetaData.GridToView is { } toView ? GridPixelMatrix(toView, positionOffset, IconSize) : null;
@@ -2240,12 +2242,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
         HashSet<string>? clearedRenderTargets = null;
         _renderTargetPlanes.Clear();
 
-        //all sprites with render targets get handled first - these are ordered by sprites.Sort(), so we can just iterate normally
-        foreach (var sprite in _spriteContainer) {
         // Sprites of one plane follow each other
         DreamPlane? lastPlane = null;
         var lastIndex = 0;
 
+        //all sprites with render targets get handled first - these are ordered by sprites.Sort(), so we can just iterate normally
+        foreach (var sprite in _spriteContainer) {
             if (sprite.InList)
                 sprite.ClearDrawn();
             // Not for a sprite that only fills a render target: an empty plane is freed in the next frame and made

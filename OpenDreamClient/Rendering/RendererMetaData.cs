@@ -52,6 +52,10 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
 
     public DrawRecord Drawn = new() { TexelScale = 1 };
 
+    /// <summary>For kept list sprites: whether DrawStill can handle this one, and its sRGB-encoded color</summary>
+    public DreamViewOverlay.StillKind Still;
+    public Color StillColor;
+
     /// <summary>In the map's kept list (DreamViewOverlay.KeptList), or removed from it but not recycled yet</summary>
     public bool InList, Gone;
 
@@ -148,6 +152,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public void Reset() {
         MainIcon = null;
         ClearDrawn();
+        Still = DreamViewOverlay.StillKind.Unknown;
         InList = false;
         Gone = false;
         Position = Vector2.Zero;
@@ -201,6 +206,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public void CopyFrom(RendererMetaData o, Vector2 move, Vector2 sortMove, int sortIndex) {
         MainIcon = o.MainIcon;
         Drawn = o.Drawn;
+        Still = DreamViewOverlay.StillKind.Unknown;
         Culled = false;
         Position = o.Position + move;
         SortPosition = o.SortPosition + sortMove;

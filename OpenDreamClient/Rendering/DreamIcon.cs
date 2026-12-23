@@ -319,6 +319,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private bool _textureDirty = true;
     private ColorMatrix _cachedColorMatrix = ColorMatrix.Identity;
     private float _cachedAlpha = 1f;
+    /// <summary>_cachedColorMatrix and _cachedAlpha change nothing</summary>
+    private bool _cachedColorPlain = true;
     private bool _animationComplete;
     private IRenderTexture? _cachedTexture;
     private TimeSpan _animationStartTime;
@@ -413,6 +415,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (!iconMetaData.ColorMatrixToApply.Equals(_cachedColorMatrix) || iconMetaData.AlphaToApply != _cachedAlpha) {
                 _cachedColorMatrix = iconMetaData.ColorMatrixToApply;
                 _cachedAlpha = iconMetaData.AlphaToApply;
+                _cachedColorPlain = _cachedAlpha == 1f && _cachedColorMatrix.Equals(ColorMatrix.Identity);
                 DirtyTexture(); // Also drops the old texture, which a draw without filters or color does not replace
             }
 
@@ -468,6 +471,42 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
         return CachedTexture?.Texture;
     }
+
+    /// <summary>
+    /// What <see cref="GetTexture"/> gives a sprite with no override, flick, filter, colour matrix or alpha: the frame
+    /// of its file. False: ask GetTexture.
+    /// </summary>
+    internal bool TryPlainFrame([NotNullWhen(true)] out Texture? frame) {
+        frame = null;
+        if (CachedTexture != null || !_cachedColorPlain || Appearance == null || DMI is not { } dmi)
+            return false;
+
+        var index = AnimationFrame;
+        var moving = IsMoving;
+        if (!ReferenceEquals(dmi.Description, _framesMemoDescription) || !ReferenceEquals(_iconState, _framesMemoState) ||
+            moving != _framesMemoMoving || _direction != _framesMemoDirection) {
+            _framesMemoDescription = dmi.Description;
+            _framesMemoState = _iconState;
+            _framesMemoMoving = moving;
+            _framesMemoDirection = _direction;
+            var movementState = moving ? dmi.GetMovementState(_iconState) : null;
+            _framesMemo = (movementState ?? dmi.GetState(_iconState))?.GetFrames(_direction);
+        }
+
+        if (_framesMemo is not { Length: > 0 } frames)
+            return false;
+
+        frame = index >= 0 && index < frames.Length ? frames[index] : frames[0];
+        _textureDirty = false;
+        TextureRenderOffset = Vector2.Zero;
+        return true;
+    }
+
+    private DMIParser.ParsedDMIDescription? _framesMemoDescription;
+    private string? _framesMemoState;
+    private bool _framesMemoMoving;
+    private AtomDirection _framesMemoDirection;
+    private AtlasTexture[]? _framesMemo;
 
     private bool FiltersReadRenderSource() {
         if (Appearance?.Filters is not { Length: > 0 } filters)
