@@ -112,6 +112,56 @@ def run_rebootstop(case, golden, odh, Probe, ProbeError, server_log, state):
     return fails
 
 
+def run_watchdogstop(case, golden, odh, Probe, ProbeError, server_log, state):
+    """A watchdog (TGS) ends the server through POST /shutdown with its token, at an update or a restart, and starts
+    it again: the client must wait for it and try to join again, as after a world.Reboot(). Before: the reason was
+    "world was deleted" and the client sat in its main menu."""
+    import json
+    import socket
+    import urllib.request
+    from pathlib import Path
+    import odh as odh_module  # the harness module, not the case's odh() runner
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    p = Probe("odprobe", timeout=15)
+    odh("scene", "reboot", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar,
+        "--server-cvar", "watchdog.token=odtest", "--server-cvar", "status.enabled=true",
+        "--server-cvar", f"status.bind=127.0.0.1:{port}")
+    fails = []
+    try:
+        p.wait_ready()
+        server_pid = state().get("scene_od_server")
+        connects = p.send("status").get("connects", 0)
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/shutdown", method="POST",
+                                     data=json.dumps({"Reason": "TGS session termination"}).encode(),
+                                     headers={"WatchdogToken": "odtest", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            answer = r.status
+        ended = _wait(lambda: not odh_alive(odh, server_pid), 15)
+        reason = re.findall(r'"reason":"([^"]*)"', server_log().read_bytes().decode("utf-8", "replace"))
+        # As the watchdog does: a new server on the same port
+        port, topic, log = next(x for x in odh_module.SCENE_PORTS if x[0] == state()["scene_od_port"])
+        scene = Path(__file__).parent.parent / "scenes" / "reboot"
+        s = odh_module.load()
+        s["scene_od_server"] = odh_module.spawn(
+            [str(odh_module.OD / "bin/Content.Server/OpenDreamServer.exe"), *odh_module.LOCAL_ONLY,
+             *odh_module.scene_net(port, topic), "--cvar", f"opendream.json_path={scene / 'scene.json'}"], log, scene)
+        odh_module.save(s)
+        back = _wait(lambda: p.send("status").get("connects", 0) > connects and
+                     p.send("status").get("runlevel") == "InGame", 30)
+        msg = p.send("status").get("menu_message")
+        print(f"  {case}: answer {answer}, server ended {ended}, reason {reason}, client back {back}, "
+              f"menu text {msg!r}")
+        if not ended:
+            fails.append(f"{case}: the server did not end after the watchdog's /shutdown")
+        if not back:
+            fails.append(f"{case}: the client is not back in the world in 30 s (menu text {msg!r})")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
 def odh_alive(_odh, pid):
     import odh as odh_module  # the harness module (its process checks), not the case's odh() runner
     return bool(pid) and odh_module.alive(pid)
