@@ -6,7 +6,8 @@
                           Orientation="Vertical">
                 <TextureRect Name="Logo"
                              Stretch="KeepCentered" />
-                <BoxContainer Orientation="Vertical"
+                <BoxContainer Name="FieldBox"
+                              Orientation="Vertical"
                               SetWidth="371"
                               HorizontalAlignment="Center">
                     <RichTextLabel Name="MessageLabelProtected"
@@ -37,9 +38,11 @@
                         </BoxContainer>
                         <Control MinSize="0 2" />
                         <Button Name="StayButtonProtected" TextAlign="Center" />
+                        <Label Text="Server key:" FontColorOverride="#AAAAAA" HorizontalAlignment="Center" />
                         <Label Name="ServerKeyLabel" FontColorOverride="#AAAAAA" HorizontalAlignment="Center" />
                         <Button Name="TrustButtonProtected"
                                 Text="Trust new key"
+                                TextAlign="Center"
                                 Visible="False" />
                     </BoxContainer>
                     <Button Name="LogOutButtonProtected"

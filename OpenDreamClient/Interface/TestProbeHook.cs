@@ -877,6 +877,7 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() {
                             ["menu"] = menu != null, ["asking"] = logins.Asking, ["key_changed"] = logins.KeyChanged, ["address"] = logins.AskedAddress,
                             ["user"] = logins.AskedUser, ["fingerprint"] = logins.Fingerprint, ["retries"] = logins.Retries,
+                            ["overflow"] = menu?.TestOverflow().ConvertAll(s => (object?)s),
                             ["message"] = OpenDreamClient.States.MainMenu.MainMenuState.LastMessage
                         });
                         break;

@@ -123,6 +123,8 @@ public sealed partial class MainMenuState : State {
         ConnectButtonPressed(null);
     }
 
+    public List<string> TestOverflow() => _mainMenuControl.TestOverflow();
+
     private void QuitButtonPressed(BaseButton.ButtonEventArgs args) {
         _controllerProxy.Shutdown();
     }

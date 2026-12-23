@@ -6,6 +6,7 @@ using Robust.Client.UserInterface.Controls;
 using Robust.Client.UserInterface.XAML;
 using Robust.Shared;
 using Robust.Shared.Configuration;
+using Robust.Shared.Timing;
 
 namespace OpenDreamClient.States.MainMenu;
 
@@ -34,7 +35,7 @@ public sealed partial class MainMenuControl : Control {
         ConnectButton.Disabled = login.KeyChanged;
         PasswordBox.Editable = !login.KeyChanged;
         ShowStay(login.Stay);
-        ServerKeyLabel.Text = $"Server key: {login.Fingerprint}";
+        ServerKeyLabel.Text = login.Fingerprint;
         ConnectButton.Text = login.Asking ? "Log in" : "Connect";
         ShowLogOut(login);
         if (!login.Asking) {
@@ -51,6 +52,40 @@ public sealed partial class MainMenuControl : Control {
         MessageLabelProtected.Visible = text != null;
         if (text != null)
             MessageLabelProtected.SetMessage(Robust.Shared.Utility.FormattedMessage.FromUnformatted(text), defaultColor: Color.OrangeRed);
+    }
+
+    protected override void FrameUpdate(FrameEventArgs args) {
+        base.FrameUpdate(args);
+
+        // A long message needs the space more than the logo does
+        Logo.Visible = FieldBox.DesiredSize.Y + Logo.Texture!.Height < Height;
+    }
+
+    /// <summary>Test probe: texts that don't fit in the menu's box</summary>
+    public List<string> TestOverflow() {
+        var found = new List<string>();
+        void Look(Control control) {
+            if (!control.Visible)
+                return;
+
+            var needed = control.DesiredSize;
+            var text = (control as RichTextLabel)?.GetMessage();
+            if (control is Label label) {
+                // Measuring in the box caps the width, so ask for the full one
+                label.Measure(new Vector2(float.PositiveInfinity));
+                needed = label.DesiredSize;
+                label.InvalidateMeasure();
+                text = label.Text;
+            }
+
+            if (text != null && (needed.X > FieldBox.Width || needed.Y > control.Height))
+                found.Add($"{text} ({needed.X:0}x{needed.Y:0} in {FieldBox.Width:0}x{control.Height:0})");
+            foreach (var child in control.Children)
+                Look(child);
+        }
+
+        Look(FieldBox);
+        return found;
     }
 
     public MainMenuControl(IResourceCache resCache, IConfigurationManager configMan) {
