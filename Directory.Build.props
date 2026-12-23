@@ -6,6 +6,8 @@
     <OdStockEngineVersion>299.1.1</OdStockEngineVersion>
     <!-- Never pick up the files of the other build -->
     <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;obj.stock/**</DefaultItemExcludes>
+    <!-- A new advisory on a pinned package must not fail a fresh build -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900;NU1901;NU1902;NU1903;NU1904;NU1905</WarningsNotAsErrors>
   </PropertyGroup>
   <PropertyGroup Condition="'$(OdStockEngine)' == 'true'">
     <OdRobustDir Condition="'$(OdRobustDir)' == ''">$(MSBuildThisFileDirectory)RobustToolbox.Stock\</OdRobustDir>
