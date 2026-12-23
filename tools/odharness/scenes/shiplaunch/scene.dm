@@ -1,15 +1,11 @@
-// OD only: a lit ship seen docked, then launched as /tg/ launches by hand (ss14, dock_merge 0, its own sized level from
-// od_new_ship_level). Verbs:
-//  setup(wide, sx, sy, levels, hz, links, hostmarks): world 300x300 when wide (else 60x60); the ship is turfs sx,sy to
-//    sx+6,sy+6 of level hz (walls round, a floor hole in the west wall at sx,sy+3, an inner wall sx+4,sy+2 to sy+4, a lamp
-//    on board at sx+2,sy+3), docked; its turfs marked for the light
-//    (od_light_tile, as tg's lighting objects); the viewer on board at sx+3,sy+3.
-//  launch(): use_level(od_new_ship_level()), undock(), the turfs marked again (tg's relight).
-//  eye(mode): 0 on board at the ship's centre, 1 on the host 2 tiles west of the hole, 2 on board 1 tile in from the hole.
-//  turn(angle): the flying ship at that angle.
-//  dark(): the lamp off. lit(): on again.
-//  away(n): the flying ship n tiles east; the viewer stays where the eye's place was (eye 1).
-//  space(plane, sight): the host's space round the ship on that plane; sight 1: od_sight_plane names it.
+// OD only. A lit ship that starts docked and is then launched by hand like in /tg/. Verbs:
+//  setup(wide, sx, sy, levels, hz, links, hostmarks): builds the 7x7 ship with its corner at sx,sy and a hole at sx,sy+3
+//  launch(): moves the ship to its own level, undocks it and marks its turfs again
+//  eye(mode): 0 is on board in the middle, 1 is on the host 2 tiles west of the hole, 2 is on board next to the hole
+//  turn(angle): turns the flying ship
+//  dark(), lit(): switches the lamp off and on
+//  away(n): moves the flying ship n tiles east while the viewer stays behind
+//  space(plane, sight): moves the space around the ship to that plane, and calls od_sight_plane for it if sight is 1
 
 #define LIGHTING_PLANE 10
 
@@ -50,7 +46,7 @@
 	plane = LIGHTING_PLANE
 	blend_mode = BLEND_MULTIPLY
 
-/// Under everything: the picture has no clear part
+/// Covers the background so that no part of the picture is transparent
 /atom/movable/screen/backdrop
 	icon = 'light.dmi'
 	icon_state = "floor"
@@ -71,7 +67,7 @@ var/eye_mode = 0
 	..()
 	od_light_plane(LIGHTING_PLANE, 0.01)
 	od_light_plane(LIGHTING_PLANE, 0, 0, null, 1)
-	// As /tg/: each player picks the SS14 vision picture (opendream.sight_picture)
+	// Like /tg/, let players pick the SS14 vision picture
 	od_sight_picture_choice(TRUE)
 
 /mob/walker/Login()
@@ -80,8 +76,7 @@ var/eye_mode = 0
 
 var/host_z = 1
 
-// levels: world.maxz; hz: the level the ship is built on; links: levels 2 and 3 linked for light (tg multi-z);
-// hostmarks: host turfs round the ship marked lit too (tg station floor)
+// hz is the level the ship is on, links connects the light of levels 2 and 3, hostmarks lights the host around the ship
 /mob/verb/setup(wide as num, sx as num, sy as num, levels as num, hz as num, links as num, hostmarks as num)
 	if(wide)
 		world.maxx = 300
@@ -100,7 +95,7 @@ var/host_z = 1
 		else
 			new /turf/ship(T)
 	new /turf/ship(locate(sx, sy + 3, host_z))
-	// An inner wall east of the centre: from the centre the tile behind it (sx+5, sy+3) is hidden
+	// Hides the tile at sx+5,sy+3 from the center
 	for(var/y in sy + 2 to sy + 4)
 		new /turf/ship/wall(locate(sx + 4, y, host_z))
 	ship_turfs = block(locate(sx, sy, host_z), locate(sx + 6, sy + 6, host_z))

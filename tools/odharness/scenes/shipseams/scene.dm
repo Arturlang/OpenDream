@@ -1,11 +1,10 @@
-// OD only: a flying ship of plain white floor (9x9, level 2) over a plain blue host; the player on board at its middle. Any
-// other colour inside the ship, or on the host off the ship, is a seam between tiles. -D BIG: a 31x31 ship.
-// -D NOTCH: no tiles in its north-east part (an inner corner). Verbs:
-//  pose(angle, dx, dy): the ship at the middle + dx, + dy turned by angle.
-//  spin(from, step, dx, dy): turned by step degrees and moved by dx, dy tiles (within a tile) each tick; step 0 stops.
-//  seen(size): client.view.
-//  lit(on): engine light on every tile (a wide lamp at the ship's middle, all tiles marked), as /tg/'s static light.
-//  out(on): the player on the host 7 tiles west of the ship's middle (1) or on board (0).
+// OD only. A white 9x9 ship over a blue host, any other color is a seam between tiles.
+// -D BIG makes the ship 31x31, -D NOTCH leaves out its northeast part. Verbs:
+//  pose(angle, dx, dy): turns the ship and moves it dx, dy from the middle
+//  spin(from, step, dx, dy): turns the ship by step degrees and shifts it by dx, dy every tick, a step of 0 stops it
+//  seen(size): sets client.view
+//  lit(on): lights every tile with a big lamp in the middle of the ship
+//  out(on): moves the player to the host or back on board
 
 #define LIGHTING_PLANE 10
 #ifdef BIG

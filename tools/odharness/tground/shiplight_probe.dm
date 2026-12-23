@@ -1,17 +1,17 @@
-// Probe of shiplight.py: it writes "<id> <command> <args>" to odv_cmd.txt in the world folder; lines "ODV ...":
-//   lower             a mining shuttle docked on a deck with another above it (plane offset over 0)
-//   ships             every mobile port: id, place, areas
-//   board SHUTTLE     the player on a floor near the shuttle's middle, docked or flying
-//   beside SHUTTLE N  the player N tiles out from the hull's middle (off it, on the host)
-//   info SHUTTLE      area types and light levels of the ship's turfs, its light fixtures
-//   launch SHUTTLE    by hand, collide off
-//   dock SHUTTLE      back to the port it left, by hand (held as its own grid)
-//   tile SHUTTLE X Y  the player on the ship turf X, Y from the ship box's south-west turf (0, 0)
-//   out SHUTTLE X Y   the player at that place on the host, off the hull
-//   map SHUTTLE       the ship's turfs as rows, north first: # opaque, W window, . floor, D dense, space none
-//   vel X Y W / place X Y A / where   the last launched ship
-//   goto X Y Z        the player there; X 0: a floor beside open space on level Z
-//   turf X Y Z        what stands there
+// Used by shiplight.py, which writes "<id> <command> <args>" to odv_cmd.txt in the world folder. Logs "ODV ..." lines.
+//   lower             finds a mining shuttle docked on a deck that has another one above it
+//   ships             lists every mobile port with its id, position and areas
+//   board SHUTTLE     puts the player on a floor near the middle of the shuttle
+//   beside SHUTTLE N  puts the player on the host, N tiles away from the hull
+//   info SHUTTLE      shows the area types, light levels and light fixtures of the ship
+//   launch SHUTTLE    launches it by hand without collisions
+//   dock SHUTTLE      docks it by hand at the port it left from
+//   tile SHUTTLE X Y  puts the player on a ship turf, counted from its southwest corner (0, 0)
+//   out SHUTTLE X Y   puts the player on the host at that position
+//   map SHUTTLE       prints the ship's turfs from north to south: # opaque, W window, . floor, D dense, space for none
+//   vel X Y W / place X Y A / where   control the last launched ship
+//   goto X Y Z        moves the player there, or to a floor next to space on level Z if X is 0
+//   turf X Y Z        shows what's on that turf
 //   quit
 
 /datum/odround_extra/shiplight

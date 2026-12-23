@@ -6,7 +6,7 @@
 //    falloff, over 1 scaled down, round to 1/64; light.dmi "" is tg's corner weight map);
 //  - -D ENGINE: the engine (od_light_plane, od_set_light), no lighting objects.
 // Sources: white 4/1, orange 5/1.5 (over 1), blue on a turf 3/1, negative white 3/-1 by the orange, green 2/0.8.
-// -D SMALL: no sources and no walls at start, a white floor (the frame is the light); verb "small" puts one lamp at 8,8.
+// -D SMALL: a white floor without sources or walls, so that the frame shows just the light
 // Verbs: "nv" (cutoff 10, colours 10,25,10), "plain" (cutoff 0), "lampoff" / "lampon" (the white lamp).
 
 // ENGINE: engine sources only; BOTH: tg's lighting objects and the engine's sources, as /tg/ on OD (each player picks
@@ -502,7 +502,7 @@ var/list/holes = list()
 		lamps += L
 	od_set_light(L, range, power, "#FFFFFF", 1, 360, NORTH, 0, offy)
 
-// Two rooms with a doorway between them (7,8), rooms' inner corners, a window (10,3) in a wall row, all seen
+// Two rooms with a doorway at 7,8 and a window at 10,3
 /mob/viewer/verb/room()
 	sight |= SEE_TURFS
 	for(var/turf/T in world)
@@ -511,7 +511,7 @@ var/list/holes = list()
 			var/turf/wall/W = new /turf/wall(T)
 			od_light_tile(W)
 
-// Walls at "x,y x,y ..." and nowhere else
+// Replaces all walls with ones at "x,y x,y ..."
 /mob/viewer/verb/walls(tiles as text)
 	sight |= SEE_TURFS
 	for(var/turf/wall/W in world)
@@ -523,7 +523,7 @@ var/list/holes = list()
 			var/turf/W = new /turf/wall(locate(text2num(at[1]), text2num(at[2]), 1))
 			od_light_tile(W)
 
-// A white square on tile x, y that reaches 8 px over the tile east of it
+// Puts a white square on a tile that hangs 8 pixels over the tile to the east
 /mob/viewer/verb/overhang(x as num, y as num)
 	var/obj/O = new(locate(x, y, 1))
 	O.icon = 'light.dmi'
@@ -540,7 +540,7 @@ var/list/holes = list()
 	lamps += L
 	od_set_light(L, range, power, "#FFFFFF", 1, 360, NORTH, offx, offy)
 
-// The first lamp's light changes every frame, so each frame is drawn
+// Changes a light every frame, so that every frame gets drawn
 /mob/viewer/verb/pulse()
 	od_light_anim(lamps[1], "pulse")
 

@@ -1,10 +1,6 @@
-"""tghall: station hallways with engine lighting on /tg/, in pictures (LIGHT-73), on tground's round.
+"""Takes pictures of station hallways in a /tg/ round, in each light look. There are no automatic checks.
 
     python -I tghall.py [--game DIR] [--keep] [--attach] [--spots N] [--area TEXT]
-
-tghall_probe.dm puts the player by fire alarms of hallways (whose area type has TEXT in it). At each spot, the hallway's lights on and off: the tg look and
-the Cast shadows look with Walls fade off and on. Prints the GPU and map time a frame of each. Frames in
-out/tghall<slot>/. Checks nothing: a person looks at the frames.
 """
 import sys
 import time
@@ -88,7 +84,7 @@ def main(a):
             for lights in (1, 0):
                 i = send("lights", lights)
                 log.wait(rf"lights {i} (\d+)", 30)
-                time.sleep(1.5)  # tg's lighting fires, then the client gets the light states
+                time.sleep(1.5)  # give tg's lighting subsystem time to fire and the client time to get the new states
                 for name, look, fade in LOOKS:
                     p.set_cvar("opendream.light_look", look)
                     p.set_cvar("opendream.light_wall_fade", fade)

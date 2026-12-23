@@ -1,7 +1,6 @@
-// auth.mode 3: world.od_login_hash() and world.od_login() of the example (od_accounts.dm), with special names:
-//   Sleeper...: od_login_hash() sleeps 3 s    Stuck...: it sleeps for ever    Broken: it has a runtime error
-//   Blocked: refused with a text of the game    Careless: let in with any password (the engine refuses that)
-// Log lines "LOGIN ..." for the test; "LOGIN dump" has all that DM gets.
+// Uses the example in od_accounts.dm, with some names that make the hooks misbehave:
+//   Sleeper sleeps for 3 seconds, Stuck never returns and Broken runtimes
+//   Blocked gets a custom message, Careless is let in with any password (which the engine should refuse)
 /world
 	view = 4
 	maxx = 9

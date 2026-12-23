@@ -16,7 +16,7 @@
 /datum/odround_extra/drift
 	/// Real client clicks asked of tgdrift.py (--only-pt3)
 	var/pt3_clicks = 0
-	/// The callback of the probe's throw ran (a teleport that ends a throw still runs it)
+	/// Whether the throw's callback was called, which also has to happen if a teleport cuts the throw short
 	var/pt3_throw_ended = FALSE
 	var/x0
 	var/y0

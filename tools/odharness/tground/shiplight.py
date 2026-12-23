@@ -1,10 +1,8 @@
-"""shiplight: in a /tg/ round on a stacked map, a shuttle launched by hand from a lower deck is still drawn for a viewer on
-board. The share of bright map pixels in flight must stay near the docked one (black before: tg's planes of the old deck).
+"""Checks that a shuttle launched by hand from a lower deck is still drawn for someone on board, in a /tg/ round.
 
     python -I shiplight.py --game DIR [--map map_config.json] [--keep]
 
---map: a map config, copied to the game copy's data/next_map.json (a stacked map: NebulaStation). 4-6 minutes. Frames and
-the server log in out/shiplight<slot>/. Exit 0 pass, 1 fail. Take the /tg/ round lock first.
+--map takes a stacked map like NebulaStation. Takes 4-6 minutes, take the /tg/ round lock first.
 """
 import re
 import shutil
@@ -17,7 +15,7 @@ import tground  # noqa: E402
 from tground import odh  # noqa: E402
 from probe import Probe  # noqa: E402
 
-KEEP_SHARE = 0.7  # of the docked share
+KEEP_SHARE = 0.7  # relative to the docked share
 OUT = odh.OUT / f"shiplight{odh.SLOT or ''}"
 CVARS = ("opendream.engine_lighting=true", "opendream.sight_picture=true", "opendream.sight_hidden_on=false")
 
@@ -43,7 +41,7 @@ def cmd(words):
 
 
 def shot(p, name):
-    """A window frame as out/<name>.png, and the share of its map pixels over 60 of 255"""
+    """Saves a frame to out/<name>.png and returns the share of map pixels brighter than 60"""
     from PIL import Image
     folder = p.dir / "framedump"
     for f in folder.glob("*.png"):
@@ -57,7 +55,7 @@ def shot(p, name):
 
 
 def start(game, map_config=None):
-    """The round with shiplight_probe.dm, to the player's spawn; the client's probe"""
+    """Starts a round with shiplight_probe.dm, waits for the player to spawn and returns the client's probe"""
     if any(game == f.resolve() for f in tground.FORBIDDEN):
         raise SystemExit(f"{game} is the user's own checkout: use a copy (README.md)")
     if map_config:
@@ -79,7 +77,7 @@ def start(game, map_config=None):
     p = Probe("odprobe", timeout=20)
     odh.cmd_od_client([str(work), "--no-wait", "--cvar", p.cvar, *sum((["--cvar", c] for c in CVARS), [])])
     print("  " + wait(r"ODV ready.*", 480)[0], flush=True)
-    time.sleep(12)  # the lobby picture fades
+    time.sleep(12)  # wait for the lobby picture to fade out
     return p
 
 

@@ -1,14 +1,11 @@
-// PERF-47 (e): many engine lights on two linked levels (farmarks' hole and light planes), the cost of gathering the
-// light sources each frame and of other levels' windows after a scan. Player at 6,8,2, view 5, 32 px tiles.
-// Lamps every 3 tiles on both levels (2..26, 2..17), a few with the same tile and power (sort ties), a pulsing lamp
-// at 8,5,2.
-//   blink N:     an opaque obj on screen at 8,11,2 (in the reach of lamps of both levels) comes and goes N times
-//   lampmove N:  the lamp at 14,11,2 steps east and back N times
-//   lampset N:   the lamp at 17,5,1 changes its colour N times
-//   lampnew 1/0: a lamp at 4,4,2 made / deleted
-//   carry 1/0:   the player picks up / drops the lamp at 5,8,2 (a light on a movable)
-//   takebag 1/0: the player takes / drops a bag with a lamp in it (a light two levels under the mob)
-//   step_to dir: the player steps (north, south, east, west)
+// Lots of engine lights on two linked levels, some of them tied on tile and power. Verbs:
+//   blink N:     toggles an opaque obj at 8,11,2 N times, within reach of lamps on both levels
+//   lampmove N:  moves the lamp at 14,11,2 east and back N times
+//   lampset N:   changes the color of the lamp at 17,5,1 N times
+//   lampnew 1/0: creates or deletes a lamp at 4,4,2
+//   carry 1/0:   picks up or drops the lamp at 5,8,2
+//   takebag 1/0: takes or drops a bag with a lamp inside
+//   step_to dir: moves the player
 /world
 	view = 5
 	maxx = 40
@@ -159,7 +156,7 @@ var/obj/bag/bag
 	od_light_zlink(2, 1)
 	for(var/turf/T in holes)
 		od_light_zopen(T)
-	// Walls so windows differ from lamp to lamp
+	// Some walls so that every lamp sees different tiles
 	for(var/x in list(3, 13, 21))
 		for(var/y in 4 to 6)
 			new /turf/wall(locate(x, y, 2))
@@ -174,7 +171,7 @@ var/obj/bag/bag
 				i++
 				var/colour = list("#FFFFFF", "#FFC080", "#80C0FF", "#C0FF80")[i % 4 + 1]
 				od_set_light(L, 3 + i % 3, 1 + (i % 2) * 0.5, colour)
-				// A second lamp with the same tile and power, another colour: a tie for the sort
+				// Same tile and power but another color, so that sorting them is a tie
 				if(i % 7 == 0)
 					var/obj/lamp/twin = new(locate(x, y, z))
 					od_set_light(twin, 3 + i % 3, 1 + (i % 2) * 0.5, "#FF4040")
@@ -183,13 +180,13 @@ var/obj/bag/bag
 	od_set_light(mover, 4, 1.5, "#FFE0A0")
 	setter = new(locate(17, 5, 1))
 	od_set_light(setter, 5, 1, "#A0FFA0")
-	// An animated lamp: its power changes each frame (cvar opendream.light_anim)
+	// Changes its power every frame (opendream.light_anim)
 	var/obj/lamp/pulse = new(locate(8, 5, 2))
 	od_set_light(pulse, 3, 1, "#FF8040")
 	od_light_anim(pulse, "pulse", 1, 0.8)
 	held = new(locate(5, 8, 2))
 	od_set_light(held, 3, 1, "#FFA0FF")
-	// A lamp in a bag, off screen until the player takes the bag (a light two levels under the mob)
+	// Off screen until the player takes the bag
 	bag = new(locate(30, 15, 2))
 	var/obj/lamp/inbag = new(bag)
 	od_set_light(inbag, 4, 1.2, "#A0FFFF")

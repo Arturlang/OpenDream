@@ -1,8 +1,8 @@
-// tghall probe (tghall.py, LIGHT-73's look): the player stands in station hallways by their fire alarms. Commands as
+// Used by tghall.py to put the player next to the fire alarms of station hallways. Commands work like in
 // tglight_probe.dm (odl_cmd.txt, "ODL ..." lines):
-//   alarms          "ODL alarm <x> <y> <z> <area>" for fire alarms of hallways, then "ODL alarms <id> <count>"
-//   go X Y Z        the player to a turf: "ODL at <id>"
-//   lights ON       the lights of the player's area on or off (1 / 0): "ODL lights <id> <count>"
+//   alarms          lists the fire alarms as "ODL alarm <x> <y> <z> <area>", then "ODL alarms <id> <count>"
+//   go X Y Z        moves the player to a turf: "ODL at <id>"
+//   lights ON       turns the lights in the player's area on or off (1 / 0): "ODL lights <id> <count>"
 //   quit
 
 /datum/odround_extra/tghall

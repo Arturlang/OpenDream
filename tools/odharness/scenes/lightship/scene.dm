@@ -151,7 +151,7 @@ var/on_board = 1
 	screen_loc = "SOUTHWEST to NORTHEAST"
 	plane = 5
 
-// Every turf seen: the plate of lightonly shows the light of tiles that are black in the game's picture
+// Lets lightonly also show the light on tiles that are normally hidden
 /mob/verb/seeall(on as num)
 	sight = on ? (sight | SEE_TURFS) : (sight & ~SEE_TURFS)
 

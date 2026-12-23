@@ -1,9 +1,6 @@
-// Example: accounts for auth.mode 3 (docs/password-login.md) in one savefile. Copy it into a game, or keep the two
-// world procs and look things up in the game's own database.
-//
-// The first account: run "OpenDreamServer --login-hash Bob" on the server, and put its output into the file at
-// first_file as a line "Bob $argon2id$...". It is read when the world starts. Later accounts: a trusted player calls
-// od_accounts.AllowFirstPassword("Name"), and the next login with that name sets its password.
+// Example of keeping accounts for auth.mode 3 in a savefile, see docs/password-login.md.
+// For the first account, put a line with the name and the output of "OpenDreamServer --login-hash Bob" into first_file.
+// After that, od_accounts.AllowFirstPassword("Name") lets the next login under that name set its password.
 #ifdef OPENDREAM
 var/global/datum/od_accounts/od_accounts = new
 
@@ -13,7 +10,7 @@ var/global/datum/od_accounts/od_accounts = new
 	var/token_days = 30
 	// Set this to FALSE while your database is down
 	var/ready = TRUE
-	// ckey -> world.time until which a login may set the first password
+	// ckey -> the world.time until which they can set their first password
 	var/list/first_password = list()
 
 /datum/od_accounts/New()
@@ -33,7 +30,7 @@ var/global/datum/od_accounts/od_accounts = new
 	var/savefile/S = new(path)
 	return S["accounts/[ckey]/name"]
 
-// A new password ends all sessions of the account
+// Changing the password also logs out every session
 /datum/od_accounts/proc/Store(name, hash)
 	var/savefile/S = new(path)
 	S["accounts/[ckey(name)]/name"] << name
@@ -44,7 +41,7 @@ var/global/datum/od_accounts/od_accounts = new
 	if(!Hash(ckey(name)))
 		first_password[ckey(name)] = world.time + minutes * 600
 
-// Only the token's hash is stored: a stolen savefile lets no one in
+// Only store the hash, so that nobody can log in with a stolen savefile
 /datum/od_accounts/proc/AddToken(ckey, token)
 	var/savefile/S = new(path)
 	var/list/tokens = S["accounts/[ckey]/tokens"] || list()

@@ -1,9 +1,5 @@
-// The kept sprite list of the map (opendream.kept_list): chunks of 8x8 tiles, borders between x or y 7|8, 15|16, 23|24.
-// The client case keptlist makes each change below ("act name") with the check mode on: the kept list against a list
-// made in full in the same frame. Eye at 16,16 on level 2, view 7: tiles 9..23, chunks 1 and 2 (and 0 at the rim).
-// Level 2: floors with decals, a wall row, 60 crates with an overlay, a hole of 3x3 that shows level 1 (vis_contents)
-// with crates on it, an area with an icon in one corner, a plane master for plane 5 with crates on that plane.
-// -D SIDE: the same on a SIDE_MAP map.
+// For the map's kept sprite list, which uses 8x8 chunks. The keptlist case runs every act below. -D SIDE uses SIDE_MAP.
+// The eye at 16,16,2 sees tiles 9 to 23, including a 3x3 hole to level 1, an area with an icon and a plane master.
 
 /world
 	view = 7
@@ -235,7 +231,7 @@ var/image/onobj
 			for(var/i in 1 to 3)
 				step(src, WEST)
 				sleep(2)
-		if("rays") // Line of sight: the turfs behind the wall at 14,16 are drawn dim
+		if("rays") // Turfs behind the wall at 14,16 are now drawn dim
 			od_light_plane(10, 0.01)
 			od_sight_rays(1)
 		if("dimturf")

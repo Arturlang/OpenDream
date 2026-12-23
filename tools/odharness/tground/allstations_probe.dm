@@ -1,6 +1,4 @@
-// A tg copy that loads every station on shared levels (branch od-all-stations): tground.py --extra
-// allstations_probe.dm. The player is thrown through open space from one station's cell into the next and must
-// arrive on the same level, with the next station in view. Lines "ODALL ...".
+// Throws the player through space between two stations on a shared level (tg branch od-all-stations). Logs "ODALL".
 
 /datum/odround_extra/allstations/run(client/C)
 	var/mob/living/player = C?.mob
@@ -12,9 +10,9 @@
 		world.log << "ODALL FAIL no living player or no station grid"
 		return
 
-	// A row of open space across the seam of the first two cells
+	// Find a row of open space between the first two cells
 	var/row = 0
-	// Away from the level edge: there a mob is carried to the far side of the world
+	// Stay away from the edge of the level, or we'd get moved to the other side of the world
 	for(var/y in 20 to cell_height - 20)
 		var/clear = TRUE
 		for(var/x in cell_width - 12 to cell_width + 13)
@@ -48,7 +46,7 @@
 	var/passed = player.z == level && player.x > cell_width
 	world.log << "ODALL end [player.x],[player.y],[player.z] crossed after [crossed_at] ds, [length(view(7, player))] atoms in view, [length(seen)] turf types, client eye [C.eye == player ? "on the player" : "[C.eye]"]"
 
-	// Then a jump to the middle of each station: one game, one level
+	// Visit the middle of every station
 	var/cell = 0
 	for(var/list/cell_areas as anything in SSmapping.station_cell_areas)
 		var/column = cell % 3
@@ -60,7 +58,7 @@
 		world.log << "ODALL cell [cell] at [middle.x],[middle.y],[middle.z]: area [get_area(middle)], [length(cell_areas)] own areas, player there [player.loc == middle]"
 	world.log << "ODALL [passed ? "PASS" : "FAIL"] travel through space from cell 1 to cell 2 on level [level]"
 
-	// Time for shuttles that move by themselves to try their docks
+	// Give the shuttles that move on their own some time to dock
 	sleep(60 SECONDS)
 	for(var/obj/docking_port/mobile/ship as anything in SSshuttle.mobile_docking_ports)
 		var/obj/docking_port/stationary/at = ship.get_docked()
