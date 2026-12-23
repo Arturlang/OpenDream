@@ -151,6 +151,10 @@ var/on_board = 1
 	screen_loc = "SOUTHWEST to NORTHEAST"
 	plane = 5
 
+// Every turf seen: the plate of lightonly shows the light of tiles that are black in the game's picture
+/mob/verb/seeall(on as num)
+	sight = on ? (sight | SEE_TURFS) : (sight & ~SEE_TURFS)
+
 /mob/verb/lightonly(on as num)
 	for(var/obj/white_plate/W in client.screen)
 		client.screen -= W

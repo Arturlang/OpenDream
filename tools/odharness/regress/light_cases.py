@@ -670,6 +670,7 @@ def run_lightdock(case, golden, odh, Probe, ProbeError):
             p.set_cvar("opendream.engine_lighting", "true")
             p.set_cvar("opendream.engine_light_dock_fade", fade)
             p.command("lightonly 1")
+            p.command("seeall 1")
             p.command("pose 0")
             p.command("lamps 1 1 1")
             p.command("eye 0")
