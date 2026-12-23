@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Threading.Tasks;
 using OpenDreamShared;
 using Robust.Server;
+using Robust.Shared;
 using Robust.Shared.Asynchronous;
 using Robust.Shared.Configuration;
 
@@ -46,6 +47,12 @@ public static class ServerRebooter {
                 Logger.GetSawmill("opendream").Info("world.Reboot(): the process ends (opendream.reboot_exit, or no OpenDreamServer host to start it again)");
             server.Shutdown(text);
         });
+    }
+
+    /// <summary>The reason the clients get when the world ends: a watchdog (TGS) starts the server again, so they join again</summary>
+    public static string EndReason(string reason) {
+        var token = IoCManager.Resolve<IConfigurationManager>().GetCVar(CVars.WatchdogToken);
+        return string.IsNullOrEmpty(token) ? reason : $"{ServerReboot.DisconnectReason} ({reason}, under a watchdog)";
     }
 
     /// <summary>The host gone (killed): this server stops too, so no server is left without its console</summary>

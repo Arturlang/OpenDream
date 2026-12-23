@@ -162,7 +162,7 @@ public sealed partial class DreamObjectWorld : DreamObject {
         base.HandleDeletion();
         // In a reboot's shutdown the world goes too: its reason (the clients join again) must stay
         if (isServerWorld && !ServerRebooter.Rebooting)
-            _server.Shutdown("world was deleted");
+            _server.Shutdown(ServerRebooter.EndReason("world was deleted"));
     }
 
     protected override bool TryGetVar(string varName, out DreamValue value) {
