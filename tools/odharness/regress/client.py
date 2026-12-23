@@ -10262,6 +10262,10 @@ CASES["loginpaused"] = lambda case, golden: login_cases.run_loginpaused(case, go
                                                                         scene_state)
 CASES["bannedpaused"] = lambda case, golden: login_cases.run_bannedpaused(case, golden, Probe, ProbeError, server_log,
                                                                           scene_state)
+CASES["loginhooks"] = lambda case, golden: login_cases.run_loginhooks(case, golden, Probe, ProbeError, server_log,
+                                                                      scene_state)
+CASES["loginwire"] = lambda case, golden: login_cases.run_loginwire(case, golden, Probe, ProbeError, server_log,
+                                                                    scene_state)
 CASES["loginoff"] = lambda case, golden: login_cases.run_loginoff(case, golden, Probe, ProbeError, server_log,
                                                                   scene_state)
 import boomspike_cases  # noqa: E402

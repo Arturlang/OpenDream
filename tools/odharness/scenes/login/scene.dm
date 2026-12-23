@@ -1,5 +1,5 @@
 // Uses the example in od_accounts.dm, with some names that make the hooks misbehave:
-//   Sleeper sleeps for 3 seconds, Stuck never returns and Broken runtimes
+//   Sleeper sleeps for 2 seconds, Stuck never returns and Broken runtimes
 //   Blocked gets a custom message, Careless is let in with any password (which the engine should refuse)
 /world
 	view = 4
@@ -33,7 +33,7 @@
 /world/od_login_hash(key, address, computer_id)
 	world.log << "LOGIN dump hash args [json_encode(args)]"
 	if(findtext(key, "Sleeper"))
-		sleep(30)
+		sleep(20)
 		world.log << "LOGIN slept"
 	if(findtext(key, "Stuck"))
 		sleep(100000)
@@ -52,6 +52,8 @@
 		return 1
 	if(login.key == "Blocked")
 		return list("message" = "Blocked by the scene")
+	if(login.key == "Wordy")
+		return list("message" = "You are banned from this server until 2027-01-15 for the following reason: \"Kept welding the captain into their own office, even after being asked to stop.\" Appeal at https://example.org/forum/viewtopic.php?f=7&t=12345678901234567890 if you disagree.")
 	return ..()
 
 /world/IsBanned(key, address, computer_id, type)
@@ -84,7 +86,7 @@
 /mob/viewer/verb/outage()
 	od_accounts.ready = FALSE
 	world.log << "LOGIN outage"
-	spawn(60)
+	spawn(40)
 		od_accounts.ready = TRUE
 		world.log << "LOGIN outage over"
 
@@ -93,4 +95,5 @@
 	world.log << "LOGIN first allowed [name]"
 
 /mob/viewer/verb/reboot_world()
+	world.log << "LOGIN rebooting"
 	world.Reboot()

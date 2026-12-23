@@ -91,6 +91,22 @@ class Client:
     def login(self):
         return self.send("login")
 
+    def verb(self, command, line):
+        """Runs a scene verb. Right after a join the client may not know its verbs yet, so it tries again"""
+        def done():
+            self.p.command(command)
+            return self.wait(lambda: line in self.text(), 1)
+        if not self.wait(done, 10):
+            raise self.error(f"{command} did not run")
+
+    def fits(self):
+        """The menu's texts are all inside its box"""
+        time.sleep(0.2)  # let the layout settle
+        over = self.login().get("overflow")
+        if over != []:
+            print(f"    overflow: {over}")
+        return over == []
+
     def leave(self):
         self.send("disconnect")
         self.wait(lambda: self.level() == "Initialize" and self.login().get("menu"), 10)
@@ -122,7 +138,8 @@ class Client:
 
 def start_scene(p, *client, server, defines=(), scene="login"):
     """Starts the scene with its own client, since the shared one can't take a case's cvars"""
-    args = [scene, "320", "320", "--od-only", "--wait", "0", "--no-shot", "--cvar", p.cvar,
+    # Small, but big enough for the main menu with a long message
+    args = [scene, "816", "439", "--od-only", "--wait", "0", "--no-shot", "--cvar", p.cvar,
             "--cvar", f"opendream.login_store={p.dir.name}/logins.txt"]
     for cvar in client:
         args += ["--cvar", cvar]
@@ -145,38 +162,74 @@ def make_hash(key_file, user, password):
     return r.stdout.strip()
 
 
-def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
-    """Goes through every way to log in on one server, and checks that no secrets leak into the logs or the traffic"""
-    p = Probe("odprobe", timeout=15)
-    work = odh_module.OUT / f"login_{slot_name('s')}"
-    for folder in (work, SCENE / "data"):
-        shutil.rmtree(folder, ignore_errors=True)
-        folder.mkdir(parents=True)
-    key_file = work / "key.txt"
-    stored = make_hash(key_file, "Alice", PASSWORD)
-    (SCENE / "data" / "od_first_logins.txt").write_text(
-        "".join(f"{n} {make_hash(key_file, n, PASSWORD)}\n" for n in ("Sleeper", "Careless")) +
-        f"Alice {stored}\n", "utf-8")
-    for f in p.dir.glob("logins*.txt"):
-        f.unlink()
-    (p.dir / "login.txt").write_text(f"alice\n{PASSWORD}\n", "utf-8")
-    fails = []
+class LoginScene:
+    """The login scene with auth.mode 3 and a client that has just logged in as Alice. Used as a context manager, it also
+    checks that no secrets ended up in the logs"""
 
-    def check(ok, what):
-        print(f"  {case}: {'ok  ' if ok else 'FAIL'} {what}")
+    def __init__(self, case, Probe, ProbeError, server_log, scene_state, attempts=20):
+        self.case, self.error, self.server_log, self.scene_state, self.attempts = case, ProbeError, server_log, scene_state, attempts
+        self.p = Probe("odprobe", timeout=15)
+        self.fails = []
+        self.relay = None
+
+    def check(self, ok, what):
+        print(f"  {self.case}: {'ok  ' if ok else 'FAIL'} {what}")
         if not ok:
-            fails.append(f"{case}: {what}")
+            self.fails.append(f"{self.case}: {what}")
 
-    relay = None
-    try:
+    def __enter__(self):
+        p = self.p
+        work = odh_module.OUT / f"login_{slot_name('s')}"
+        for folder in (work, SCENE / "data"):
+            shutil.rmtree(folder, ignore_errors=True)
+            folder.mkdir(parents=True)
+        key_file = work / "key.txt"
+        (SCENE / "data" / "od_first_logins.txt").write_text(
+            "".join(f"{n} {make_hash(key_file, n, PASSWORD)}\n" for n in ("Sleeper", "Careless", "Alice")), "utf-8")
+        for f in p.dir.glob("logins*.txt"):
+            f.unlink()
+        (p.dir / "login.txt").write_text(f"alice\n{PASSWORD}\n", "utf-8")
         start_scene(p, f"opendream.login_file={p.dir.name}/login.txt", server=(
-            "auth.mode=3", f"opendream.login_key_file={key_file}", "opendream.login_timeout=6", "opendream.login_attempts=20",
-            "net.max_rapid_connections=200"))
-        log = server_log()
-        c = Client(p, ProbeError, log)
+            "auth.mode=3", f"opendream.login_key_file={key_file}", "opendream.login_timeout=4",
+            f"opendream.login_attempts={self.attempts}", "net.max_rapid_connections=200"))
+        self.log = self.server_log()
+        self.c = Client(p, self.error, self.log)
         p.wait_ready()
-        port = scene_state().get("scene_od_port")
+        self.port = self.scene_state().get("scene_od_port")
+        return self
 
+    def check_logs(self):
+        logs = self.log.read_text("utf-8", "replace")
+        client_log = (odh_module.OUT / "scene_od_client.log").read_text("utf-8", "replace")
+        engine_lines = "\n".join(l for l in logs.splitlines() if "LOGIN dump" not in l)
+        tokens = set(re.findall(r'"token":\s*"([0-9a-f]{64})"', logs))
+        for f in self.p.dir.glob("logins*.txt"):
+            tokens |= set(re.findall(r"\t([0-9a-f]{64})$", f.read_text("utf-8"), re.M))
+        passwords = (PASSWORD, "not the password", "first one")
+        self.check(not any(s in logs for s in passwords), "no password in the server log or in what DM gets")
+        self.check("$argon2id$" not in logs and not any(t in engine_lines for t in tokens), "no hash or token in the server log")
+        self.check(not any(s in client_log for s in (*passwords, *tokens)), "no password or token in the client log")
+        self.check("[ERRO]" not in "\n".join(l for l in client_log.splitlines() if "login" in l.lower()), "no error lines about logins in the client log")
+
+    def __exit__(self, kind, error, trace):
+        try:
+            if error is None:
+                self.check_logs()
+            elif isinstance(error, (self.error, RuntimeError)):
+                self.fails.append(f"{self.case}: {type(error).__name__}: {error}")
+                return True
+        finally:
+            if self.relay:
+                self.relay.close()
+            (self.p.dir / "login.txt").unlink(missing_ok=True)
+            odh_module.cmd_stop(["scene"])  # other cases can't use this client's cvars
+            shutil.rmtree(SCENE / "data", ignore_errors=True)
+
+
+def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
+    """Logging in with a password, with a saved token, and what happens when the game turns either down"""
+    with LoginScene(case, Probe, ProbeError, server_log, scene_state) as login:
+        p, c, port, check = login.p, login.c, login.port, login.check
         first = c.text()
         check(re.search(r"LOGIN in mob=Alice client=Alice ckey=alice names=Alice\s", first),
               "a login from this machine has the key that DM gave (no localhost@) as mob.key, client.key and ckey")
@@ -194,28 +247,12 @@ def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
               "joins again with the saved token, no question")
         c.start()
         connects = c.send("status").get("connects", 0)
-        p.command("reboot-world")
+        c.verb("reboot-world", "LOGIN rebooting")
         back = c.wait(lambda: c.send("status").get("connects", 0) > connects and c.level() == "InGame", 40)
         check(back and c.is_in("Alice"), "back after world.Reboot() with the saved token")
 
-        # Log in to the same account from a second client, which should kick the first one like in BYOND
-        p2 = Probe("odprobeB", timeout=15)
-        (p2.dir / "login.txt").write_text(f"Alice\n{PASSWORD}\n", "utf-8")
-        (p2.dir / "logins.txt").unlink(missing_ok=True)
-        c.start()
-        second_client(p2, f"opendream.login_store={p2.dir.name}/logins.txt", f"opendream.login_file={p2.dir.name}/login.txt")
-        left = c.wait(lambda: "Another connection" in (c.send("status").get("menu_message") or ""), 40)
-        check(left and c.is_in("Alice") and c.text().count("LOGIN client new key=Alice ") == 1 and "names=Alice\n" in c.text().replace("\r", ""),
-              "a second client with the same account takes its place: one client, key Alice")
-        odh_module.kill(scene_state().get("od_client2"))
-        (p2.dir / "login.txt").unlink()
-        c.wait(lambda: "LOGIN client del" in c.text().rsplit("LOGIN in", 1)[-1], 40)
-        c.connect(port)
-        check(c.is_in("Alice"), "the first client joins again with its own token")
-
         # A database outage must not cost anyone their saved login
-        p.command("outage")
-        c.wait(lambda: "LOGIN outage" in c.text(), 5)
+        c.verb("outage", "LOGIN outage")
         kept = next(l for l in (p.dir / "logins.txt").read_text("utf-8").splitlines() if l.startswith(f"127.0.0.1:{port}\t"))
         c.leave()
         c.connect(port)
@@ -227,8 +264,7 @@ def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
         check(c.is_in("Alice"), "and the same token works afterwards")
 
         # A cancelled token should ask for the password once, and not send anything from the world
-        p.command("cancel-tokens")
-        c.wait(lambda: "LOGIN tokens cancelled" in c.text(), 5)
+        c.verb("cancel-tokens", "LOGIN tokens cancelled")
         c.leave()
         retries = c.login().get("retries")
         c.connect(port)
@@ -248,9 +284,18 @@ def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
                   f"{user} with a wrong password: {got!r}, no client made")
         print(f"  {case}: seconds to the refusal: " + ", ".join(f"{k} {v:.2f}" for k, v in times.items()))
         check(c.type("ALICE", PASSWORD) == "in" and c.is_in("Alice"), "the right password after that, typed as ALICE: in as Alice")
+    return login.fails
 
+
+def run_loginhooks(case, golden, Probe, ProbeError, server_log, scene_state):
+    """Everything od_login_hash() and od_login() can do to a login, and the attempt limit"""
+    with LoginScene(case, Probe, ProbeError, server_log, scene_state, attempts=10) as login:
+        p, c, port, check = login.p, login.c, login.port, login.check
         got = c.join(port, "Blocked", "x")
         check(got == "Blocked by the scene", f"the game's own text: {got!r}")
+        check(c.fits(), "a short refusal and the key fit in the menu")
+        got = c.join(port, "Wordy", "x")
+        check("Appeal at" in (got or "") and c.fits(), "so does a long refusal by the game")
         got = c.join(port, "Careless", "wrong")
         check(got == WRONG_TEXT and "LOGIN client new" not in c.text(), f"od_login() that returns 1 lets no wrong password in: {got!r}")
         got = c.join(port, "Broken", "x")
@@ -260,25 +305,56 @@ def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
         got = c.join(port, "Sleeper", PASSWORD)
         text = c.text()
         ticks = text[text.find("LOGIN dump hash"):text.find("LOGIN slept")].count("LOGIN tick")
-        check(got == "in" and ticks >= 4, f"a hook that sleeps 3 s: {got!r}, {ticks} world ticks meanwhile")
+        check(got == "in" and ticks >= 3, f"a hook that sleeps 2 s: {got!r}, {ticks} world ticks meanwhile")
 
         # Setting the first password of a new account
         c.leave()
         check(c.join(port, "Carol", "first one") == WRONG_TEXT, "a new name gets in only when the game allows it")
         c.type("Alice", PASSWORD)
-        p.command('allow-first "Carol D"')
-        c.wait(lambda: "LOGIN first allowed" in c.text(), 5)
+        c.verb('allow-first "Carol D"', "LOGIN first allowed")
         check(c.join(port, "Carol D", "first one") == "in" and c.is_in("Carol D"), "the first password sets the account")
         check(c.join(port, "Carol D", "second") == WRONG_TEXT, "and then only that password fits")
 
+        # Do this last, since it locks out our address
+        for _ in range(12):
+            got = c.type("Alice", "bad")
+            if got != WRONG_TEXT:
+                break
+        check("Too many" in (got or ""), f"many wrong passwords: {got!r}")
+        got = c.type("Alice", PASSWORD)
+        check("Too many" in (got or "") and "LOGIN dump" not in c.text(), "then the right one is refused too, and DM is not asked")
+    return login.fails
+
+
+def run_loginwire(case, golden, Probe, ProbeError, server_log, scene_state):
+    """Another client on the same account, what goes over the wire, and servers with a new or different key"""
+    with LoginScene(case, Probe, ProbeError, server_log, scene_state) as login:
+        p, c, port, check = login.p, login.c, login.port, login.check
+        # Log in to the same account from a second client, which should kick the first one like in BYOND
+        p2 = Probe("odprobeB", timeout=15)
+        (p2.dir / "login.txt").write_text(f"Alice\n{PASSWORD}\n", "utf-8")
+        (p2.dir / "logins.txt").unlink(missing_ok=True)
+        c.start()
+        second_client(p2, f"opendream.login_store={p2.dir.name}/logins.txt", f"opendream.login_file={p2.dir.name}/login.txt")
+        left = c.wait(lambda: "Another connection" in (c.send("status").get("menu_message") or ""), 40)
+        check(left and c.is_in("Alice") and c.text().count("LOGIN client new key=Alice ") == 1 and "names=Alice\n" in c.text().replace("\r", ""),
+              "a second client with the same account takes its place: one client, key Alice")
+        p2.send("disconnect")
+        odh_module.kill(scene_state().get("od_client2"))
+        (p2.dir / "login.txt").unlink()
+        c.wait(lambda: "LOGIN client del" in c.text().rsplit("LOGIN in", 1)[-1], 40)
+        c.connect(port)
+        check(c.is_in("Alice"), "the first client joins again with its own token")
+
         # The relay has a different address, so the client treats it as a new server
-        relay = Capture(port)
+        relay = login.relay = Capture(port)
         c.leave()
         c.connect(relay.port)
         asked = c.wait(lambda: c.login().get("asking"))
         check(asked and "first time" in (c.login().get("message") or "") and "LOGIN dump" not in c.text(), "a new server: the menu asks and shows its key")
+        check(c.fits(), "the first login text fits")
         check(c.type("Alice", PASSWORD) == "in" and c.is_in("Alice"), "logs in through the relay")
-        time.sleep(1)
+        c.wait(lambda: "Sent " in c.text(), 5)  # the world's state has gone out
         new_token = next(l.split("\t")[3] for l in (p.dir / "logins.txt").read_text("utf-8").splitlines()
                          if l.startswith(f"127.0.0.1:{relay.port}\t"))
         found = [n for n, s in (("password", PASSWORD), ("token", new_token), ("key", "Alice"), ("world text", "LOGINMARKER"),
@@ -286,7 +362,6 @@ def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
         check(len(relay.bytes) > 20 and not found, f"{len(relay.bytes)} datagrams have none of the texts (found: {found})")
 
         # A known address with a different key
-        line = (p.dir / "logins.txt").read_text("utf-8").splitlines()[0].split("\t")
         c.leave()
         (p.dir / "logins_fake.txt").write_text("\t".join([f"127.0.0.1:{port}", "A" * 43 + "=", "Alice", "a-token"]) + "\n", "utf-8")
         p.set_cvar("opendream.login_store", f"{p.dir.name}/logins_fake.txt")
@@ -296,41 +371,10 @@ def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
         time.sleep(1)
         check(changed and "server's key has changed" in (c.login().get("message") or "") and "LOGIN dump" not in c.text() and c.level() == "Initialize",
               "a changed server key: a warning, and nothing is sent")
+        check(c.fits(), "the changed key warning fits")
         c.p.send("login", "trust")
         check(c.type("Alice", PASSWORD) == "in", "in after the player trusts the new key")
-
-        # No secrets in the logs or in what DM gets to see
-        logs = log.read_text("utf-8", "replace")
-        client_log = (odh_module.OUT / "scene_od_client.log").read_text("utf-8", "replace")
-        engine_lines = "\n".join(l for l in logs.splitlines() if "LOGIN dump" not in l)
-        tokens = set(re.findall(r'"token":\s*"([0-9a-f]{64})"', logs)) | {token, new_token}
-        check(PASSWORD not in logs and "not the password" not in logs and "first one" not in logs, "no password in the server log or in what DM gets")
-        check("$argon2id$" not in logs and not any(t in engine_lines for t in tokens), "no hash or token in the server log")
-        check(PASSWORD not in client_log and "not the password" not in client_log and not any(t in client_log for t in tokens),
-              "no password or token in the client log")
-        check("[ERRO]" not in "\n".join(l for l in client_log.splitlines() if "login" in l.lower()), "no error lines about logins in the client log")
-
-        # Do this last, since it locks out our address
-        c.leave()
-        c.connect(port)
-        c.wait(lambda: c.level() == "InGame", 15)
-        got = None
-        for _ in range(22):
-            got = c.join(port, "Alice", "bad") if c.level() == "InGame" else c.type("Alice", "bad")
-            if got != WRONG_TEXT:
-                break
-        check("Too many" in (got or ""), f"many wrong passwords: {got!r}")
-        got = c.type("Alice", PASSWORD)
-        check("Too many" in (got or "") and "LOGIN dump" not in c.text(), "then the right one is refused too, and DM is not asked")
-    except (ProbeError, RuntimeError) as e:
-        fails.append(f"{case}: {type(e).__name__}: {e}")
-    finally:
-        if relay:
-            relay.close()
-        (p.dir / "login.txt").unlink(missing_ok=True)
-        odh_module.cmd_stop(["scene"])  # other cases can't use this client's cvars
-        shutil.rmtree(SCENE / "data", ignore_errors=True)
-    return fails
+    return login.fails
 
 
 def second_client(probe, *cvars):
@@ -474,6 +518,7 @@ def run_loginoff(case, golden, Probe, ProbeError, server_log, scene_state):
         c.connect(port)
         warned = c.wait(lambda: "no longer asks" in (c.login().get("message") or ""))
         check(warned and c.level() == "Initialize", "a server that asked before and does not now: left with a warning")
+        check(c.fits(), "that warning fits")
         c.connect(port)
         check(c.wait(lambda: c.level() == "InGame"), "a second connect joins it")
         odh_module.cmd_stop(["scene"])
