@@ -62,6 +62,12 @@ that the case and the stop fit in the time left; else it stops there.
 when the last run's time (out/tgdrift<slot>/run_state.json) does not fit; the cap ends the watch early with the
 films got so far.
 
+## shiplight.py: a shuttle launched from a lower deck
+`python -I shiplight.py --game DIR --map CONFIG.json [--keep]` with `shiplight_probe.dm`: on a stacked map (a
+NebulaStation map config) a mining shuttle on the lower deck is launched by hand; the share of bright map pixels on board
+in flight must stay over 0.7 of the docked one. Without the game's `take_host_planes()` it is black (5.6 % docked, 1.2 %
+in flight). 4-6 minutes. The probe's command loop (list at its top) also serves other drivers with `--keep`.
+
 ## The tg copy
 Default: E:/GithubRepos/_agent-copies/tg-mcqueue (env TGROUND_GAME or --game for another). Never the user's own
 checkout (E:/GithubRepos/tgstation): they play from it, and the check refuses it.

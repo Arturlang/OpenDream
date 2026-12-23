@@ -8,6 +8,7 @@
 //  eye(mode): 0 on board at the ship's centre, 1 on the host 2 tiles west of the hole, 2 on board 1 tile in from the hole.
 //  turn(angle): the flying ship at that angle.
 //  dark(): the lamp off.
+//  away(n): the flying ship n tiles east; the viewer stays where the eye's place was (eye 1).
 //  space(plane, sight): the host's space round the ship on that plane; sight 1: od_sight_plane names it.
 
 #define LIGHTING_PLANE 10
@@ -150,6 +151,10 @@ var/host_z = 1
 	ship.place(ship.x, ship.y, angle)
 	place_eye()
 	world.log << "turn [angle]"
+
+/mob/verb/away(n as num)
+	ship.place(ship.x + n, ship.y, 0)
+	world.log << "away [n]"
 
 /mob/verb/dark()
 	od_set_light(lamp, 0, 0)
