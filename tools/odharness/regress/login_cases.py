@@ -4,6 +4,7 @@ import select
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -197,6 +198,23 @@ def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
         p.command("reboot-world")
         back = c.wait(lambda: c.send("status").get("connects", 0) > connects and c.level() == "InGame", 40)
         check(back and c.is_in("Alice"), "back after world.Reboot() with the saved token")
+
+        # The same account from a second client: the first one leaves, as in BYOND
+        p2 = Probe("odprobeB", timeout=15)
+        (p2.dir / "login.txt").write_text(f"Alice\n{PASSWORD}\n", "utf-8")
+        (p2.dir / "logins.txt").unlink(missing_ok=True)
+        c.start()
+        subprocess.run([sys.executable, "-I", str(HERE.parent / "odh.py"), "od-client", ".", "--scene", "--second", "--no-wait",
+                        "--cvar", p2.cvar, "--cvar", f"opendream.login_store={p2.dir.name}/logins.txt",
+                        "--cvar", f"opendream.login_file={p2.dir.name}/login.txt"], capture_output=True, timeout=60)
+        left = c.wait(lambda: "Another connection" in (c.send("status").get("menu_message") or ""), 40)
+        check(left and c.is_in("Alice") and c.text().count("LOGIN client new key=Alice ") == 1 and "names=Alice\n" in c.text().replace("\r", ""),
+              "a second client with the same account takes its place: one client, key Alice")
+        odh_module.kill(scene_state().get("od_client2"))
+        (p2.dir / "login.txt").unlink()
+        c.wait(lambda: "LOGIN client del" in c.text().rsplit("LOGIN in", 1)[-1], 40)
+        c.connect(port)
+        check(c.is_in("Alice"), "the first client joins again with its own token")
 
         # A cancelled token: one question, no loop, nothing of the world
         p.command("cancel-tokens")
