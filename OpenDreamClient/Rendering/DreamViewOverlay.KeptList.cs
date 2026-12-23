@@ -4,15 +4,8 @@ using Robust.Shared.Map;
 
 namespace OpenDreamClient.Rendering;
 
-// The map's finished sprites kept from frame to frame, in draw order (cvar opendream.kept_list).
-//   - Chunks of 8x8 tiles hold entries: a tile's turf, a tile's area, a movable that stands still. An entry's sprites
-//     are in _listAll while the frame finds the entry unchanged; a change takes out and puts in that entry only.
-//   - All else is made each frame as before ("loose") and merged in: movers, animate(), flicks, client images,
-//     particles, keep-together groups, render targets, screen objects, dim turfs.
-//   - An unchanged entry is one whose kept sprite list (SpriteCache) fits as it is, at the same place. A chunk's plain
-//     turfs are not looked at while their icons, the chunk's TileMarks and the area map are the same.
-//   - Frames with a turned view, other grids in view or an eye on a ship are made as before (ListFallback).
-// A kept sprite is only read after it is made; what a draw gives it is in RendererMetaData.Drawn.
+// Keeps the sprites of everything that stands still sorted between frames, and merges in the "loose" ones that don't.
+// List sprites must not be modified after they're added, except for RendererMetaData.Drawn.
 internal sealed partial class DreamViewOverlay {
     private enum ListKind : byte { Turf, Area, Movable }
 
@@ -20,15 +13,15 @@ internal sealed partial class DreamViewOverlay {
         public readonly List<RendererMetaData> Sprites = new();
         public ListChunk Chunk = default!;
         public ListKind Kind;
-        /// <summary>Its index in the chunk's movables, or its tile's index in the chunk</summary>
+        /// <summary>Index into the chunk's movables, or the tile's index for turfs and areas</summary>
         public int Index;
         public uint Seen;
         public Vector2 DrawPos, SortPos;
-        // A turf or movable: the kept sprite list it was made from
+        // Turfs and movables
         public KeptSprites? Kept;
-        /// <summary>The kept list's version, the area icon's, or a dim turf's count of area sprites</summary>
+        /// <summary>Version of the kept sprites or the area's icon. Dim turfs keep an area sprite count here.</summary>
         public int Version;
-        // An area
+        // Areas
         public DreamIcon? Icon;
         public ImmutableAppearance? Look;
     }
@@ -38,12 +31,12 @@ internal sealed partial class DreamViewOverlay {
         public uint Frame;
         public readonly ListEntry?[] Turfs = new ListEntry?[64], Areas = new ListEntry?[64];
         public readonly List<ListEntry> Movables = new();
-        // Tiles by bit: with an entry; whose entry fits this frame
+        // One bit per tile: has an entry, and the entry is still valid this frame
         public ulong TurfLive, TurfSeen, AreaLive, AreaSeen;
-        /// <summary>Tiles handled as hidden ones (dim turf, its area in the same entry)</summary>
+        /// <summary>Tiles drawn as hidden, with the turf and area sharing an entry</summary>
         public ulong Dim;
         public int MovablesSeen;
-        /// <summary>Tiles whose turf and area change only with Icons, Marks and AreaVersion; those not looked at now</summary>
+        /// <summary>Tiles that can only change with Icons, Marks or AreaVersion, and the ones skipped this frame</summary>
         public ulong Plain, Skip;
         public readonly List<(DreamIcon Icon, ImmutableAppearance? Look, int Version)> Icons = new();
         public int Marks, AreaVersion;
@@ -52,10 +45,10 @@ internal sealed partial class DreamViewOverlay {
     private readonly record struct ListKey(EntityUid Grid, int Z, sbyte SeeVis, MapFormat Format, ColorMatrix ClientColor,
         int IconSize, int KeptEpoch, bool Ring, int DimPlane);
 
-    /// <summary>Frames a movable's sprites are the same before they are kept in the list</summary>
+    /// <summary>How many frames a movable has to stay the same before it's added to the list</summary>
     private const int ListStillFrames = 2;
 
-    // Sprites that tie up to SortIndex are of one tile or one atom: turf, then area, then loose
+    // Keeps the order of sprites that tie on everything else: turf, area, then loose
     private const int AreaSortBase = 1 << 19, LooseSortBase = 1 << 20;
 
     private readonly List<RendererMetaData> _listAll = new(), _listAdds = new(), _listScratch = new(), _listLoose = new();
@@ -69,15 +62,14 @@ internal sealed partial class DreamViewOverlay {
     private int _listGone, _listAreaSprites;
     private EntityUid _listGrid;
     private int _listZ;
-    /// <summary>Steps when the kept sprite lists are dropped as a whole</summary>
+    /// <summary>Incremented when every kept sprite list is dropped</summary>
     private int _keptEpoch;
 
-    /// <summary>Since start (test probe "keptlist"): frames with the list, tiles not looked at, sprites from the list,
-    /// loose sprites, sprites put in and taken out</summary>
+    /// <summary>Counters for the test probe "keptlist"</summary>
     public static long ListFrames, ListTilesSkipped, ListSprites, ListLooseSprites, ListPutIn, ListTakenOut;
-    /// <summary>Main map frames made as before, by reason (test probe)</summary>
+    /// <summary>Frames that couldn't use the list, by reason (test probe)</summary>
     public static readonly Dictionary<string, long> ListFallback = new();
-    /// <summary>Main map: stopwatch ticks in CollectVisibleSprites, and its calls (test probe)</summary>
+    /// <summary>Time spent in CollectVisibleSprites() for the main map (test probe)</summary>
     public static long CollectTicks, CollectCalls;
 
     private string? ListRefusal(string? mapControlId) {
@@ -131,7 +123,7 @@ internal sealed partial class DreamViewOverlay {
             EmptyChunk(chunk);
         _listChunks.Clear();
         _listLastChunk = null;
-        // The last drawn frame can still show them
+        // They might still be in use by the last drawn frame
         _drawnMetaData.AddRange(_listAll);
         _listAll.Clear();
         _listGone = 0;
@@ -158,7 +150,7 @@ internal sealed partial class DreamViewOverlay {
         return chunk;
     }
 
-    /// <summary>The chunk's first use in the frame: may its plain tiles be left as they are?</summary>
+    /// <summary>Called on a chunk's first use in a frame, decides if its plain tiles can be skipped</summary>
     private void StartChunk(ListChunk chunk) {
         chunk.Frame = _listFrame;
         chunk.TurfSeen = chunk.AreaSeen = 0;
@@ -180,8 +172,8 @@ internal sealed partial class DreamViewOverlay {
         chunk.Skip = chunk.Plain;
     }
 
-    /// <summary>The tile's turf and area are in the list and did not change</summary>
-    /// <param name="dim">The tile is hidden: its dim turf</param>
+    /// <summary>Whether the tile's turf and area are already in the list and unchanged</summary>
+    /// <param name="dim">Whether the tile is hidden and drawn dim</param>
     private bool ListTileSame(Vector2i tile, bool dim) {
         var chunk = ListChunkOf(tile);
         var at = TileMarks.IndexOf(tile);
@@ -202,9 +194,9 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// After a tile's turf was handled: its area, and whether the tile may be left alone while nothing it is made from
-    /// changes. <paramref name="kept"/>: the turf is in the list.
+    /// Adds the area of a tile, and lets the next frames skip the tile if nothing on it changes by itself
     /// </summary>
+    /// <param name="kept">Whether the turf is in the list</param>
     private void ListTileRest(Vector2i tile, uint typeId, DreamIcon turfIcon, bool kept, Vector2 position, sbyte seeVis) {
         var chunk = ListChunkOf(tile);
         var at = TileMarks.IndexOf(tile);
@@ -225,7 +217,7 @@ internal sealed partial class DreamViewOverlay {
             WatchIcon(chunk, _appearanceSystem.GetTurfIcon(areaLook));
     }
 
-    /// <summary>After a hidden tile was handled: its dim turf and area (sprites from first) go in the list as one entry</summary>
+    /// <summary>Moves a hidden tile's sprites, from index first onwards, into the list as a single entry</summary>
     private void ListDimTile(Vector2i tile, uint typeId, DreamIcon turfIcon, int first, int areaSprites) {
         if (turfIcon.Appearance == null || !turfIcon.TreeReadIsPure() || ShowsVisContents(turfIcon) ||
             !ReferenceEquals(turfIcon, _appearanceSystem.GetTurfIcon(typeId)))
@@ -277,7 +269,7 @@ internal sealed partial class DreamViewOverlay {
         return false;
     }
 
-    /// <summary>The area's sprites on a tile; false: they can change with no change of the area's icon</summary>
+    /// <returns>False if the area's sprites can change without its icon changing</returns>
     private bool ListArea(ListChunk chunk, int at, ulong bit, Vector2i tile, Vector2 position, sbyte seeVis, bool turfKept) {
         var icon = _areaSystem.GetAreaIcon(tile.X, tile.Y, _listZ);
         if (icon == null || icon.Appearance!.Invisibility > seeVis)
@@ -285,7 +277,7 @@ internal sealed partial class DreamViewOverlay {
 
         var pure = icon.TreeReadIsPure() && !ShowsVisContents(icon);
         var entry = chunk.Areas[at];
-        // Kept only with its turf: the two can tie, and then the area goes after the turf
+        // The area can tie with its turf and has to sort after it, so only keep it if the turf is kept too
         if (entry != null && turfKept && pure && ReferenceEquals(entry.Icon, icon) &&
             ReferenceEquals(entry.Look, icon.Appearance) && entry.Version == icon.TreeVersion) {
             chunk.AreaSeen |= bit;
@@ -308,16 +300,13 @@ internal sealed partial class DreamViewOverlay {
         var sortFirst = first < _spriteContainer.Count ? _spriteContainer[first].SortIndex : 0;
         for (var i = first; i < _spriteContainer.Count; i++)
             PutIn(entry, _spriteContainer[i], Vector2.Zero, Vector2.Zero, AreaSortBase - sortFirst);
-        ProbeAreaSprites -= entry.Sprites.Count; // Counted with the list
+        ProbeAreaSprites -= entry.Sprites.Count; // Already counted through the list
         _spriteContainer.RemoveRange(first, _spriteContainer.Count - first);
         AddEntry(entry, chunk, at);
         return true;
     }
 
-    /// <summary>
-    /// A kept sprite list that fits this frame: its sprites are in the list, or go in now. False: they are loose, the
-    /// caller adds them.
-    /// </summary>
+    /// <returns>True if the sprites are in the list, false if the caller has to add them itself</returns>
     private bool KeepInList(KeptSprites kept, Vector2 drawPos, Vector2 sortPos, ListKind kind) {
         if (!_listOn)
             return false;
@@ -348,14 +337,13 @@ internal sealed partial class DreamViewOverlay {
         kept.Entry = entry;
         foreach (var item in kept.Items)
             PutIn(entry, item, drawPos - kept.DrawPos, sortPos - kept.SortPos, -kept.SortIndexFirst);
-        // A turf's place is the corner of its tile (ToView - 1), a movable's its middle
+        // Turfs are positioned by their corner, movables by their center
         var tile = kind == ListKind.Turf ? _listTurf : new Vector2i((int)MathF.Floor(sortPos.X), (int)MathF.Floor(sortPos.Y));
         AddEntry(entry, ListChunkOf(tile), kind == ListKind.Turf ? TileMarks.IndexOf(tile) : 0);
         VisTurfsDrawn += kept.VisTurfs;
         return true;
     }
 
-    /// <summary>The tile whose turf is handled now</summary>
     private Vector2i _listTurf;
 
     private static bool MayList(KeptSprites kept) {
@@ -369,7 +357,7 @@ internal sealed partial class DreamViewOverlay {
         return true;
     }
 
-    /// <summary>Drawing it changes nothing but its Drawn record</summary>
+    /// <summary>Whether drawing the sprite modifies nothing but its Drawn record</summary>
     private static bool MayList(RendererMetaData item) =>
         item.KeepTogetherGroup == null && string.IsNullOrEmpty(item.RenderTarget) && !item.IsPlaneMaster && !item.IsScreen &&
         item.Particles == null && item.Flick == null && item.BakedLayer == null;
@@ -466,7 +454,7 @@ internal sealed partial class DreamViewOverlay {
         _listChunkPool.Push(chunk);
     }
 
-    /// <summary>After the map's turfs and movables: entries the frame did not see go, and the list gets its changes</summary>
+    /// <summary>Removes the entries that weren't seen this frame and applies the pending changes to the list</summary>
     private void EndListCollect() {
         if (!_listOn)
             return;
@@ -500,7 +488,7 @@ internal sealed partial class DreamViewOverlay {
         ListPutIn += _listAdds.Count;
         ListTakenOut += _listGone;
         _listAdds.Sort();
-        // The last drawn frame can still show those taken out
+        // The removed ones might still be in use by the last drawn frame
         SortedLists.Patch(_listAll, _listAdds, _listGone > 0 ? static s => s.Gone : null, _drawnMetaData, _listScratch);
         _listAdds.Clear();
         _listGone = 0;
@@ -513,7 +501,7 @@ internal sealed partial class DreamViewOverlay {
         }
     }
 
-    /// <summary>The frame's loose sprites, sorted, and the list's into the sprite list</summary>
+    /// <summary>Merges the list with this frame's loose sprites</summary>
     private void MergeList() {
         if (!_listOn)
             return;
@@ -530,7 +518,7 @@ internal sealed partial class DreamViewOverlay {
             VerifyListOrder();
     }
 
-    /// <summary>Test probe "keptlist why on": loose sprites by kind since then</summary>
+    /// <summary>Count the loose sprites by kind (test probe "keptlist why")</summary>
     public static bool ListWhyOn;
     public static readonly Dictionary<string, long> ListWhy = new();
 
@@ -552,19 +540,17 @@ internal sealed partial class DreamViewOverlay {
         }
     }
 
-    // Check mode (cvar opendream.kept_list_verify): each frame the map's sprites are made again in full, with no kept
-    // list of any kind, and compared with the list and the loose sprites; then the merged order with a full sort.
+    // opendream.kept_list_verify: rebuild all the sprites every frame without any caches, and compare them to the list
 
-    /// <summary>Set while the map's sprites are made again for the check: nothing kept is used or changed</summary>
+    /// <summary>Set during the verify pass, so that it doesn't use or modify any cached sprites</summary>
     private bool _plainCollect;
 
     private bool ListVerifyOn => _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.KeptListVerify);
 
-    /// <summary>Since start (test probe): frames and sprites compared, frames that differ, the last difference</summary>
     public static long ListVerified, ListVerifiedSprites, ListDiffer;
     public static string? ListLastDiffer;
 
-    /// <summary>Test probe "keptlist break on": changes of still entries are missed (shows that the check finds it)</summary>
+    /// <summary>Miss changes on purpose, to test that the verify pass catches it (test probe "keptlist break")</summary>
     public static bool ListBreak;
 
     private readonly List<RendererMetaData> _listCheck = new();
@@ -607,7 +593,7 @@ internal sealed partial class DreamViewOverlay {
         }
     }
 
-    /// <summary>_listCheck (list and loose) against _spriteContainer (made now), both sorted</summary>
+    /// <summary>Compares _listCheck against the freshly built _spriteContainer</summary>
     private void CompareLists() {
         ListVerified++;
         ListVerifiedSprites += _spriteContainer.Count;
@@ -668,7 +654,7 @@ internal sealed partial class DreamViewOverlay {
             _sawmill.Warning($"KEPTLIST DIFFER {ListDiffer}: {why}");
     }
 
-    /// <summary>Entries and chunks now (test probe)</summary>
+    /// <summary>Current size of the list (test probe)</summary>
     public (int Chunks, int Sprites, int Movables) ListStats() {
         var movables = 0;
         foreach (var chunk in _listChunks.Values)

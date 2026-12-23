@@ -865,8 +865,7 @@ internal static partial class TestProbeHook {
                         break;
                     }
                     case "login": {
-                        // login: what the main menu asks. login send USER PASSWORD: types them and presses the button.
-                        // login trust: accepts the server's new key. login logout ADDRESS: forgets its saved login
+                        // login [send USER PASSWORD|trust|logout ADDRESS]: the main menu's login state
                         var logins = IoCManager.Resolve<OpenDreamClient.Login.LoginManager>();
                         var menu = IoCManager.Resolve<Robust.Client.State.IStateManager>().CurrentState as OpenDreamClient.States.MainMenu.MainMenuState;
                         if (parts.Length > 2 && parts[2] == "trust")
@@ -1174,7 +1173,7 @@ internal static partial class TestProbeHook {
                         break;
                     }
                     case "sightplane": {
-                        // sightplane on|off|get: the sight shading on od_sight_plane planes; masks and fades since start
+                        // sightplane on|off|get: sight shading on od_sight_plane planes, with mask and fade counts
                         if (parts.Length > 2 && parts[2] != "get")
                             SetSwitch("DreamViewOverlay.FadeSightPlane", DreamViewOverlay.FadeSightPlane, v => DreamViewOverlay.FadeSightPlane = v, parts[2] == "on");
                         Write(resources, root, id, new() {
@@ -1196,8 +1195,7 @@ internal static partial class TestProbeHook {
                         break;
                     }
                     case "levelmemo": {
-                        // levelmemo on|off|get: other levels' window bits read once a light build; level tiles read
-                        // and field builds since start (PERF-47 e)
+                        // levelmemo on|off|get: caching of other levels' window bits during a light build
                         if (parts.Length > 2 && parts[2] != "get")
                             SetSwitch("DreamViewOverlay.KeepLevelTiles", DreamViewOverlay.KeepLevelTiles, v => DreamViewOverlay.KeepLevelTiles = v, parts[2] == "on");
                         Write(resources, root, id, new() {
@@ -1209,8 +1207,7 @@ internal static partial class TestProbeHook {
                         break;
                     }
                     case "lightlookup": {
-                        // lightlookup [keep|verify|order|snap|break on|off]: the light's lookups of a map kept while the
-                        // box and every light stay; made, kept and differing from a fresh lookup since start (PERF-47 f)
+                        // lightlookup [keep|verify|order|snap|break on|off]: caching of the light lookups
                         for (var i = 2; i + 1 < parts.Length; i += 2) {
                             var on = parts[i + 1] == "on";
                             if (parts[i] == "keep")
@@ -1235,8 +1232,7 @@ internal static partial class TestProbeHook {
                         break;
                     }
                     case "lightgather": {
-                        // lightgather [keep on|off] [verify on|off]: a light layer's sources kept while no light
-                        // changed; gathers made, kept and differing from a fresh gather since start (PERF-47 e)
+                        // lightgather [keep on|off] [verify on|off]: caching of each light layer's sources
                         for (var i = 2; i + 1 < parts.Length; i += 2) {
                             if (parts[i] == "keep")
                                 SetSwitch("DreamViewOverlay.KeepGather", DreamViewOverlay.KeepGather, v => DreamViewOverlay.KeepGather = v, parts[i + 1] == "on");
@@ -1319,8 +1315,7 @@ internal static partial class TestProbeHook {
                         break;
                     }
                     case "keptlist": {
-                        // keptlist [reset|break on|off|why on|off]: the map's kept sprite list (PERF-76; cvars opendream.kept_list,
-                        // opendream.kept_list_verify), counters since start or reset; break: changes are missed
+                        // keptlist [reset|break on|off|why on|off]: kept sprite list counters, break makes it miss changes
                         if (parts.Length > 3 && parts[2] == "break")
                             SetSwitch("DreamViewOverlay.ListBreak", DreamViewOverlay.ListBreak, v => DreamViewOverlay.ListBreak = v, parts[3] == "on");
                         if (parts.Length > 2 && parts[2] == "reset") {

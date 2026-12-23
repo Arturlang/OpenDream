@@ -329,7 +329,7 @@ internal sealed partial class DreamViewOverlay {
         key.Icon = icon;
         key.Appearance = icon?.Appearance;
         key.Dmi = icon?.DMI;
-        key.TextureOverride = sprite.InList ? null : sprite.TextureOverride; // In the list: of an earlier draw
+        key.TextureOverride = sprite.InList ? null : sprite.TextureOverride; // Left over from an earlier draw
         key.Frame = icon?.AnimationFrame ?? 0;
         key.IconState = icon?.IconState;
         key.Dir = icon?.Direction ?? default;

@@ -13,11 +13,11 @@ namespace OpenDreamClient.Rendering;
 // with no light plane, none.
 internal sealed partial class DreamViewOverlay {
     private readonly RendererMetaData _fovSprite = new();
-    /// <summary>The shading on the level's od_sight_plane: that plane's image fades out</summary>
+    /// <summary>Fades out the level's od_sight_plane where the eye can't see</summary>
     private readonly RendererMetaData _fovFadeSprite = new();
     private bool _fovFades;
 
-    /// <summary>Test probe "sightplane on|off": the shading on od_sight_plane planes; wall walks and fades since start</summary>
+    /// <summary>Enables the shading on od_sight_plane planes (test probe "sightplane")</summary>
     public static bool FadeSightPlane = true;
     public static int FovMasks, FovFades;
     private ShaderInstance? _fovShader;
@@ -223,7 +223,7 @@ internal sealed partial class DreamViewOverlay {
         ? Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightFeather), 0f, 1f)
         : 0f;
 
-    /// <summary>The plane draws the shading after its own pass: feathered, or its mask is used on two planes</summary>
+    /// <summary>Whether the shading has to be drawn after the plane's own pass</summary>
     public bool FovFeathered => FovFeather > 0 || _fovFades;
 
     /// <summary>Feathered shading passes since start (test probe)</summary>
@@ -236,7 +236,7 @@ internal sealed partial class DreamViewOverlay {
     private Vector2 _fovMaskOffset;
     private Action? _fovMaskAction;
 
-    // This frame's mask and its blur, made for the first plane that draws the shading and used by the second
+    // This frame's sight mask and its blurred copy, shared between both planes
     private IRenderTexture? _fovMaskDrawn, _fovMaskSoft;
     private Vector2 _fovMaskDrawnOffset;
 
@@ -251,7 +251,7 @@ internal sealed partial class DreamViewOverlay {
         if (_fovMaskDrawn == null)
             DrawFovMask(handle, target.Size, targetSize, positionOffset);
 
-        // The mask can be another plane's, with another margin
+        // The mask may have been drawn for another plane with a different margin
         var size = target.Size;
         var maskSize = NativeSize(_fovMaskDrawn!.Size);
         var shift = (_fovMaskDrawnOffset - positionOffset) * IconSize;
@@ -272,7 +272,7 @@ internal sealed partial class DreamViewOverlay {
             return;
         }
 
-        // No blend takes alpha away: a copy of the plane's image, drawn back times the mask
+        // No blend mode reduces alpha, so copy the plane and draw it back times the mask
         _fovCopy ??= _protoManager.Index<ShaderPrototype>(OdShaderId.ClearBlack).InstanceUnique();
         var image = _renderTargetPool.Rent(size);
         BlitInto(handle, image, _fovCopy, flip, target.Texture, box, null);
@@ -282,7 +282,7 @@ internal sealed partial class DreamViewOverlay {
         FovFades++;
     }
 
-    /// <summary>What is seen as white (1) to black (0), white where the shading's quad does not reach, and its small blur</summary>
+    /// <summary>Draws what the eye can see in white and the rest in black, plus a blurred copy when feathering</summary>
     private void DrawFovMask(DrawingHandleWorld handle, Vector2i size, Vector2i targetSize, Vector2 positionOffset) {
         var mask = _renderTargetPool.Rent(size);
         _renderTargetPool.ReturnAtEndOfFrame(mask);

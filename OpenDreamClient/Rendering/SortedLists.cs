@@ -1,10 +1,10 @@
 namespace OpenDreamClient.Rendering;
 
-/// <summary>Changes to lists that stay in order. The compare must be a total order.</summary>
+/// <summary>Helpers for updating sorted lists. The item comparison has to be a total order.</summary>
 public static class SortedLists {
     /// <summary>
-    /// Removes the items <paramref name="gone"/> names from <paramref name="list"/> (they go to
-    /// <paramref name="removed"/>) and merges <paramref name="added"/> in. Both lists are in order before and after.
+    /// Moves the items matching <paramref name="gone"/> to <paramref name="removed"/> and merges in
+    /// <paramref name="added"/>, which has to be sorted as well
     /// </summary>
     public static void Patch<T>(List<T> list, List<T> added, Func<T, bool>? gone, List<T> removed, List<T> scratch)
         where T : class, IComparable<T> {
@@ -34,7 +34,7 @@ public static class SortedLists {
         scratch.Clear();
     }
 
-    /// <summary>Two lists in order into one. Cheapest when <paramref name="few"/> is the short one.</summary>
+    /// <summary>Merges two sorted lists. Fastest when <paramref name="few"/> is the shorter one.</summary>
     public static void Merge<T>(List<T> many, List<T> few, List<T> into) where T : class, IComparable<T> {
         into.Clear();
         into.EnsureCapacity(many.Count + few.Count);
@@ -50,9 +50,9 @@ public static class SortedLists {
             into.Add(many[at++]);
     }
 
-    /// <summary>The index of the first item from <paramref name="from"/> on that is not before <paramref name="item"/></summary>
+    /// <summary>Finds the first index, starting at <paramref name="from"/>, where the item can be inserted</summary>
     private static int PlaceOf<T>(List<T> list, int from, T item) where T : class, IComparable<T> {
-        // Steps that double, then halves: the place is most often near the last one
+        // Galloping search, since the position is usually close to the last one
         var lo = from;
         var hi = from;
         var step = 1;

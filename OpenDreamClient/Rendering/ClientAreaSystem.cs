@@ -14,7 +14,7 @@ public sealed partial class ClientAreaSystem : EntitySystem {
     private int _width, _height;
     private bool _draw = true;
 
-    /// <summary>Steps on each change of the area map or the areas' looks</summary>
+    /// <summary>Incremented when the area map or an area's appearance changes</summary>
     public int Version { get; private set; }
 
     public override void Initialize() {

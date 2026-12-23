@@ -355,8 +355,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     private readonly Dictionary<(int X, int Y, int Z), DreamIcon> _animatedTurfs = new();
     private readonly Dictionary<(int X, int Y, int Z), List<AnimationEvent>> _waitingTurfAnimations = new();
 
-    /// <summary>The icon of a turf that animates now, or null. <paramref name="again"/>: asked once more in a frame,
-    /// an animation that ended in between still counts (its icon is in use).</summary>
+    /// <summary>The icon of a turf with a running animation, if any</summary>
+    /// <param name="again">Also return an animation that ended earlier this frame, its icon is still in use</param>
     public DreamIcon? GetAnimatedTurf(int x, int y, int z, bool again = false) {
         if (_animatedTurfs.Count == 0 || !_animatedTurfs.TryGetValue((x, y, z), out var icon))
             return null;

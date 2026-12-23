@@ -21,7 +21,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Static lights drawn per pixel in the last frame (test probe)</summary>
     public static int Lights14Drawn;
 
-    /// <summary>engine_light14_body.swsl falloffRing: the light reaches this far past its range</summary>
+    /// <summary>Must match falloffRing in engine_light14_body.swsl</summary>
     private const float Light14Ring = 0.6f;
 
     private bool WallFade => _configManager.GetCVar(OpenDreamCVars.LightWallFade);
@@ -158,10 +158,7 @@ internal sealed partial class DreamViewOverlay {
 
     private Vector2i _hiddenTilesLow;
 
-    /// <summary>
-    /// No light on the turfs the eye does not see (BYOND draws no lighting object there): else a lamp behind a wall
-    /// lights the edge of a seen sprite that reaches over them. Not with Line of sight, which has its own shading.
-    /// </summary>
+    /// <summary>Blacks out turfs the eye can't see, or their light would show on sprites hanging over them</summary>
     private void DarkenHiddenTiles(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
         if (_tileInfo == null || _tileInfoRays || _otherGridFrames.Count > 0 || (_viewSight & SightFlags.SeeTurfs) != 0)
             return;

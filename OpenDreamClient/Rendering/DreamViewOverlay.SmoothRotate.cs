@@ -22,7 +22,7 @@ internal sealed partial class DreamViewOverlay {
     /// How a sprite is read: On, the pixel-art filter. Sides (bits Left, Right, Bottom, Top of the frame): those
     /// texture borders fade out over one pixel, and the quad is one texel larger there. A ship's floor and wall tiles
     /// fade only where no ship tile is next to them: the hull is smooth, and there are no seams between tiles.
-    /// Free: a sprite of a turned grid, its corners not put on whole pixels (freevertex.swsl); also with the option off.
+    /// Free is for sprites on a turned grid, their corners aren't snapped to whole pixels (freevertex.swsl).
     /// </summary>
     internal readonly record struct PixelArt(bool On, byte Sides, bool Free) {
         public const byte Left = 1, Right = 2, Bottom = 4, Top = 8, All = 15;
@@ -208,7 +208,7 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>
     /// Draws the frame through the current transform, as a quad of size (map pixels; the texture can hold more texels).
-    /// The quad is one texel larger on each side that fades, and overlap map pixels on the others.
+    /// The quad is one texel larger on each side that fades, and grows by overlap on the others.
     /// </summary>
     private static void DrawFrame(DrawingHandleWorld handle, Texture frame, Vector2 size, Color color, PixelArt pixelArt, float overlap) {
         var s = pixelArt.Sides;
@@ -225,12 +225,10 @@ internal sealed partial class DreamViewOverlay {
         handle.DrawTextureRectRegion(frame, quad, color, new UIBox2(-left, -top, frame.Size.X + right, frame.Size.Y + bottom));
     }
 
-    /// <summary>Map pixels two tiles of a turned grid overlap: more than the rounding of their corners, or a pixel here
-    /// and there was left between them</summary>
+    /// <summary>How far the tiles of a turned grid overlap, so that rounding doesn't leave gaps between them</summary>
     private const float TurnedOverlap = 1 / 64f;
 
-    /// <summary>A tile of a turned grid, read a little inside its frame: a pixel on the tile's edge took the texel past
-    /// it (clear, on the icon's sheet), a hole between two tiles</summary>
+    /// <summary>Draws a tile of a turned grid, slightly inset so the edges don't sample outside of the frame</summary>
     private static void DrawFrameInside(DrawingHandleWorld handle, Texture frame, Vector2 size, Color color, float overlap) {
         const float inside = 1 / 64f;
         handle.DrawTextureRectRegion(frame, new Box2(Vector2.Zero, size).Enlarged(overlap), color,

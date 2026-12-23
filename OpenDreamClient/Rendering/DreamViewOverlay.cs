@@ -57,7 +57,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public readonly ShaderInstance BlockColorInstance;
     public readonly Dictionary<Color, RendererMetaData> MouseMapLookup = new();
 
-    /// <summary>The sprite's colour in the mouse map. A hash gave two sprites one colour now and then: a click took the other.</summary>
     public Color AddToMouseMap(RendererMetaData sprite) {
         var color = MouseMapColor.Of(MouseMapLookup.Count + 1);
         MouseMapLookup[color] = sprite;
@@ -117,7 +116,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly List<RendererMetaData> _spriteContainer = new();
 
     private readonly Dictionary<BlendMode, ShaderInstance> _blendModeInstances;
-    // Free: for a turned grid (freevertex.swsl), as its tiles are drawn
+    // The free ones are for turned grids, see freevertex.swsl
     private readonly ShaderInstance _gridEraseInstance, _gridEraseFreeInstance;
     private readonly ShaderInstance _gridEraseShapeInstance, _gridEraseShapeFreeInstance;
 
@@ -2005,7 +2004,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         var turnedGrid = pixelArt is { On: false, Free: true };
-        // Not where a pixel drawn twice shows
+        // Sprites that blend would show the overlap
         var opaque = iconMetaData.BlendMode is BlendMode.Default or BlendMode.Overlay && colorToApply.A >= 1;
         var overlap = pixelArt.Free && opaque ? TurnedOverlap : 0;
         for (int tileX = 0; tileX < iconMetaData.RepeatX; tileX++) {
@@ -2662,7 +2661,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
     }
 
-    /// <summary>The turfs of the eye's grid (dim ones too), with their areas</summary>
+    /// <summary>Collects the turfs and areas of the eye's grid</summary>
     private void CollectMapTurfs(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, int eyeZ, sbyte seeVis, SightFlags sight, bool bakeProbe = false) {
         // This exists purely because the tiebreaker var needs to exist somewhere
         // It's set to 0 again before every unique call to ProcessIconComponents
@@ -2738,7 +2737,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
     }
 
-    /// <summary>The movables on the eye's grid (and on the other grids, each in its own frame)</summary>
+    /// <summary>Collects the movables on the eye's grid and the other grids</summary>
     private void CollectMapEntities(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 lookupBox, bool mainView) {
         int tValue;
         // Which entities are drawn and where: on workers with opendream.parallel_collect (PERF-47)

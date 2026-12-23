@@ -3,23 +3,20 @@ using OpenDreamShared.Rendering;
 namespace OpenDreamClient.Rendering;
 
 /// <summary>
-/// Counts the engine light states the client applies (test probe: an animated light needs none a frame), and tells
-/// the light's kept lookups and source lists when a light changed, came, went or moved, or anything that holds one at
-/// any depth moved (DreamViewOverlay.LightLookupVersion, LightGatherVersion)
+/// Invalidates the overlay's cached light lookups and sources when a light, or anything holding one, changes or moves
 /// </summary>
 public sealed partial class ClientEngineLightSystem : EntitySystem {
     [Dependency] private SharedTransformSystem _transform = default!;
 
     public static int StatesApplied;
 
-    /// <summary>Test probe "lightlookup break on": a holder's move is not told (shows the verify finds it)</summary>
+    /// <summary>Ignore moving holders, to test that the verify mode catches it (test probe)</summary>
     public static bool BreakHolderMoves;
 
     private EntityQuery<DreamLightComponent> _lightQuery;
     private EntityQuery<TransformComponent> _xformQuery;
 
-    // Entities with a light under them (any depth): 1 any light, 2 one that is not dynamic. Only added to (a holder
-    // that let go of its light is told once too often, never too few times); cleared when it grows large.
+    // Everything holding a light, with its flags for Changed(). Stale entries only cost an extra invalidation.
     private readonly Dictionary<EntityUid, byte> _holders = new();
     private const int MaxHolders = 16384;
     private int _holderLimit = MaxHolders;
@@ -37,7 +34,7 @@ public sealed partial class ClientEngineLightSystem : EntitySystem {
             Changed(3);
         });
         SubscribeLocalEvent<DreamLightComponent, ComponentShutdown>((_, _, _) => Changed(3));
-        // A sprite on a light's holder changes where the light is taken from (its logical place)
+        // The holder's sprite affects where the light is cast from
         SubscribeLocalEvent<DMISpriteComponent, ComponentStartup>((uid, _, _) => {
             if (_holders.TryGetValue(uid, out var flags))
                 Changed(flags);
@@ -67,12 +64,12 @@ public sealed partial class ClientEngineLightSystem : EntitySystem {
         if (flags == 0)
             return;
         Changed(flags);
-        // Its new holders hold what it holds
+        // The new parents are now holding this light too
         if (args.ParentChanged)
             AddChain(args.Sender, flags);
     }
 
-    /// <summary>Every entity above uid, up to its map, holds flags</summary>
+    /// <summary>Adds the flags to every parent of the entity</summary>
     private void AddChain(EntityUid uid, byte flags) {
         if (_holders.Count > _holderLimit) {
             Rebuild();

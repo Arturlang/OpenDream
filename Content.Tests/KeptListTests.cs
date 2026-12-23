@@ -19,7 +19,7 @@ public sealed class KeptListTests {
         }
     }
 
-    // Many changes to one list: each time the same items in the same order as a full sort
+    // Patches a list over and over and compares it to a full sort each time
     [Test]
     public void PatchIsAFullSort([Values(1, 2, 3)] int seed, [Values(0, 1, 40, 400)] int start) {
         var random = new Random(seed);
@@ -63,7 +63,6 @@ public sealed class KeptListTests {
         Assert.That(into, Is.EqualTo(want));
     }
 
-    // A change reaches its own chunk of its own level only
     [Test]
     public void MarkReachesOneChunk() {
         var marks = new TileMarks();
@@ -92,7 +91,7 @@ public sealed class KeptListTests {
         }
     }
 
-    // Also west and south of the origin: one index a tile in each chunk
+    // Includes negative coordinates, since chunks are found with bit shifts
     [Test]
     public void TilesHaveOneChunkAndIndex() {
         var seen = new HashSet<(Vector2i, int)>();

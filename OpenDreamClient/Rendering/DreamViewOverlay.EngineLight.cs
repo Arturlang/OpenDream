@@ -109,17 +109,17 @@ internal sealed partial class DreamViewOverlay {
         /// <summary>The turfs seen from a tile (another grid's sources, between this grid's tiles, light from there)</summary>
         public readonly Dictionary<(Vector2i Tile, int N, bool Own), SeenTurfs> Seen = new();
 
-        // What the kept Candidates were gathered from (GatherKept)
+        // The state the kept Candidates were gathered with, see GatherKept()
         public bool GatherValid, GatherGrids;
         public int GatherVersion, GatherMaxRange;
         public Box2i GatherField;
         public MapId GatherMap, GatherEyeMap;
         public EntityUid GatherEyeGrid;
         public Matrix3x2 GatherToView, GatherGridMatrix;
-        /// <summary>The levels whose sources were taken, and the lights of each lookup read, a separator after each</summary>
+        /// <summary>The source levels, and the lights of every lookup with an invalid uid after each one</summary>
         public readonly List<int> GatherLevels = new();
         public readonly List<EntityUid> GatherUids = new();
-        /// <summary>Candidates before the sort, and those with an animated power (index there, factor)</summary>
+        /// <summary>Candidates before sorting, and which of them have an animated power</summary>
         public readonly List<LightCandidate> GatherUnsorted = new();
         public readonly List<(int Index, DreamLightComponent Light, EntityUid Uid, float Factor)> GatherAnim = new();
     }
@@ -335,7 +335,7 @@ internal sealed partial class DreamViewOverlay {
         StartLightAnim();
         LightPixelSources = 0;
         _lightLevels.Clear();
-        // Lookups of maps not read in the last frame are dropped; the others are checked again when first read
+        // Drop the lookups that weren't used last frame
         foreach (var (map, lookup) in _lightCandidatesByMap) {
             if (lookup.Read < _lightFrame - 1)
                 _lightLookupsGone.Add(map);
@@ -530,25 +530,22 @@ internal sealed partial class DreamViewOverlay {
         ScanAndBuild(layer, gridUid, grid, mapId, toView, rank, fieldBox, z, maxRange, stageAt);
     }
 
-    /// <summary>Test probe "lightgather keep|verify on|off": a layer's light sources kept while nothing they are made
-    /// from changed; verify: gathered again and compared (differing); gathers made and kept since start</summary>
+    /// <summary>Reuse a layer's light sources while nothing changed (test probe "lightgather")</summary>
     public static bool KeepGather = true, VerifyGather;
     public static long LightGatherMade, LightGatherKept, LightGatherDiffs;
 
-    /// <summary>Raised by any change of a light (ClientEngineLightSystem): its state, coming, going, its or its
-    /// holder's move</summary>
+    /// <summary>Incremented when a light changes or moves, see <see cref="ClientEngineLightSystem"/></summary>
     public static int LightGatherVersion;
 
     private readonly List<int> _gatherLevels = new();
     private readonly List<LightCandidate> _gatherScratch = new();
 
     /// <summary>
-    /// The layer's kept sources are what a gather would make now: no light changed or moved, the same lights in each
-    /// lookup in the same order, the same levels, field box and frames; animated powers worked out again
+    /// Checks if the layer's sources from the last gather can be reused, updating the animated powers if so
     /// </summary>
     private bool GatherKept(LightLayer layer, MapId mapId, in Matrix3x2 toView, in Matrix3x2 gridMatrix, Box2i fieldBox, out int maxRange) {
         maxRange = layer.GatherMaxRange;
-        // Ships move against the layer each frame
+        // Ships move relative to the layer every frame, so don't bother with those around
         if (!layer.GatherValid || layer.GatherVersion != LightGatherVersion || _otherGrids.Count > 0 ||
             layer.GatherField != fieldBox || layer.GatherMap != mapId || layer.GatherToView != toView ||
             layer.GatherGridMatrix != gridMatrix || layer.GatherGrids != _lightGrids ||
@@ -568,7 +565,6 @@ internal sealed partial class DreamViewOverlay {
         if (at != layer.GatherUids.Count)
             return false;
 
-        // Animated powers as the gather works them out (each counted as seen)
         var changed = false;
         for (var i = 0; i < layer.GatherAnim.Count; i++) {
             var (index, light, uid, factor) = layer.GatherAnim[i];
@@ -626,9 +622,10 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Sources of this map and of the linked levels (_gatherLevels) that can reach the field, in this grid's tiles,
-    /// sorted. record: the lookups read, the levels and the animated powers are kept in it. The longest reach.
+    /// Collects the light sources that can reach the field from this map and the levels in _gatherLevels, sorted
     /// </summary>
+    /// <param name="record">The layer to save the inputs on, so GatherKept() can compare them later</param>
+    /// <returns>The longest range of the sources</returns>
     private int GatherCandidates(List<LightCandidate> into, LightLayer? record, EntityUid gridUid, MapId mapId,
         in Matrix3x2 toView, in Matrix3x2 fromView, Box2i fieldBox, int z, ref long stageAt) {
         into.Clear();
@@ -712,7 +709,7 @@ internal sealed partial class DreamViewOverlay {
         return maxRange;
     }
 
-    /// <summary>A candidate with its power times its animation now (an animated one is noted in record)</summary>
+    /// <summary>Adds the candidate with its animated power applied</summary>
     private void AddCandidate(List<LightCandidate> into, LightLayer? record, DreamLightComponent light, EntityUid uid, LightCandidate candidate) {
         var f = AnimFactor(light, uid);
         if (record != null && light.AnimKind != LightAnim.None)
@@ -720,7 +717,7 @@ internal sealed partial class DreamViewOverlay {
         into.Add(candidate with { Input = candidate.Input with { Power = light.Power * f } });
     }
 
-    /// <summary>The light of the layer: its tiles scanned and its field built when what they are made from changed</summary>
+    /// <summary>Rescans the layer's tiles and rebuilds its light field if anything changed</summary>
     private void ScanAndBuild(LightLayer layer, EntityUid gridUid, MapGridComponent grid, MapId mapId, Matrix3x2 toView,
         int rank, Box2i fieldBox, int z, int maxRange, long stageAt) {
         // Opacity of the tiles a source can see: the field and the reach round it. A tile of this grid keeps its own
@@ -1317,7 +1314,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>World tiles round the view in which lights are looked for (the longest reach of a /tg/ light and more)</summary>
     private const float LightLookupMargin = 12;
 
-    /// <summary>Steps of the light lookup box: a walk keeps the box, and its lookups, for up to 8 tiles</summary>
+    /// <summary>The lookup box snaps to this many tiles, so that walking doesn't redo the lookups on every step</summary>
     private const float LightLookupStep = 8;
 
     private Box2 _lightLookupBox;
@@ -1327,7 +1324,7 @@ internal sealed partial class DreamViewOverlay {
     private readonly List<MapId> _lightLookupsGone = new();
     private readonly List<(DreamLightComponent Light, TransformComponent Xform, EntityUid Uid)> _lightLookupScratch = new();
 
-    /// <summary>A map's lights in the lookup box, by entity id, and what they were looked up with</summary>
+    /// <summary>A map's lights in the lookup box, sorted by uid</summary>
     private sealed class MapLightLookup {
         public readonly List<(DreamLightComponent Light, TransformComponent Xform, EntityUid Uid)> Lights = new();
         public Box2 Box;
@@ -1335,12 +1332,11 @@ internal sealed partial class DreamViewOverlay {
         public bool Valid;
     }
 
-    /// <summary>Test probe "lightlookup": lookups kept while the box and every light stay (keep), compared with a fresh
-    /// lookup each frame (verify), lists by entity id (order), the box in steps (snap); counts since start</summary>
+    /// <summary>Switches for the test probe "lightlookup"</summary>
     public static bool KeepLookups = true, VerifyLookups, OrderLookups = true, SnapLookupBox = true;
     public static long LightLookupsMade, LightLookupsKept, LightLookupDiffs;
 
-    /// <summary>Raised when a light comes, goes, changes or moves, or anything holding one moves (ClientEngineLightSystem)</summary>
+    /// <summary>Incremented when a light or its holder changes or moves, see <see cref="ClientEngineLightSystem"/></summary>
     public static int LightLookupVersion;
 
     private static Box2 LightLookupBoxOf(Box2 lookupBox) {
@@ -1354,9 +1350,7 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// The lights of a map round the view, by entity id (the lookup's own order follows its trees, which any entity's
-    /// move can change), not every light the client has. Looked up again only when the box moved a step or a light
-    /// changed. A level seen below is on another map at the same place.
+    /// The lights of a map around the view, sorted by uid since the lookup's own order isn't stable
     /// </summary>
     private List<(DreamLightComponent Light, TransformComponent Xform, EntityUid Uid)> LightCandidates(MapId mapId) {
         if (!_lightCandidatesByMap.TryGetValue(mapId, out var lookup)) {
@@ -1710,7 +1704,7 @@ internal sealed partial class DreamViewOverlay {
         return (tileAt, reachAt, windowAt);
     }
 
-    /// <summary>A level pair's window bits over a box, each tile read once a build (windows of sources overlap)</summary>
+    /// <summary>Caches another level's window bits during a build, since the windows of the sources overlap</summary>
     private sealed class LevelTileMemo {
         public TgLightField.TileAt Source = null!;
         public Box2i Box;
@@ -1724,7 +1718,6 @@ internal sealed partial class DreamViewOverlay {
             ReachAt = (x, y) => (Read(x, y) & 4) != 0;
         }
 
-        /// <summary>Unread tiles for a new box</summary>
         public void Start(TgLightField.TileAt source, Box2i box) {
             Source = source;
             Box = box;
@@ -1753,11 +1746,11 @@ internal sealed partial class DreamViewOverlay {
     private readonly Dictionary<int, LevelTileMemo> _levelMemos = new();
     private readonly Dictionary<int, Box2i> _levelMemoBoxes = new();
 
-    /// <summary>Test probe "levelmemo on|off|get": other levels' window bits read once a build; level tiles read since start</summary>
+    /// <summary>Cache other levels' window bits during a build (test probe "levelmemo")</summary>
     public static bool KeepLevelTiles = true;
     public static long LevelTileReads;
 
-    /// <summary>The memos of this build: one a source level, over the windows of its sources</summary>
+    /// <summary>Sets up a memo for each source level, covering the windows of all its sources</summary>
     private void StartLevelMemos(LightLayer layer) {
         _levelMemoBoxes.Clear();
         foreach (var s in layer.Sources) {
@@ -1828,8 +1821,7 @@ internal sealed partial class DreamViewOverlay {
     public static readonly long[] LightStageTicks = new long[8];
     public static readonly long[] LightStageCounts = new long[8];
 
-    /// <summary>Test probe "lightparts" gather_ms: stage 0 by part (0 this map's lookup, 1 its sources, 2 other
-    /// levels' sources with their lookups, 3 the sort)</summary>
+    /// <summary>Ticks for this map's lookup, its sources, the other levels and the sort (test probe "lightparts")</summary>
     public static readonly long[] LightGatherTicks = new long[4];
 
     private static void Gather(int i, ref long at) {

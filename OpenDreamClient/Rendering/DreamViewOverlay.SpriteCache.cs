@@ -33,7 +33,7 @@ internal sealed partial class DreamViewOverlay {
         public int Version;
         /// <summary>Turfs in vis_contents it draws (the probe counts them as drawn each frame)</summary>
         public long VisTurfs;
-        /// <summary>Its entry in the kept list of the map (KeptList), and since when it stands still</summary>
+        /// <summary>The entry in the map's kept list, and how long the sprites have been standing still</summary>
         public ListEntry? Entry;
         public Vector2 StillDraw, StillSort;
         public int StillVersion, StillFrames;

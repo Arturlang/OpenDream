@@ -41,7 +41,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public BlendMode BlendMode;
     public MouseOpacity MouseOpacity;
 
-    /// <summary>What the draw of one frame gives a sprite. The draw writes nothing else to a sprite of the kept list.</summary>
+    /// <summary>State set while drawing. This is all that drawing may modify on a sprite in the kept list.</summary>
     public struct DrawRecord {
         public Texture? TextureOverride, RenderedTexture;
         public bool TextureOverridePremultiplied, FrameIsShared, Culled, KeepTogetherDrawn;
@@ -52,7 +52,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
 
     public DrawRecord Drawn = new() { TexelScale = 1 };
 
-    /// <summary>In the kept list of the map (DreamViewOverlay.KeptList); taken out of it, not used again yet</summary>
+    /// <summary>In the map's kept list (DreamViewOverlay.KeptList), or removed from it but not recycled yet</summary>
     public bool InList, Gone;
 
     public Texture? TextureOverride { get => Drawn.TextureOverride; set => Drawn.TextureOverride = value; }
