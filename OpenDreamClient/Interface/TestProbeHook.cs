@@ -864,6 +864,24 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() { ["done"] = "connect" });
                         break;
                     }
+                    case "login": {
+                        // login: what the main menu asks. login send USER PASSWORD: types them and presses the button.
+                        // login trust: accepts the server's new key. login logout ADDRESS: forgets its saved login
+                        var logins = IoCManager.Resolve<OpenDreamClient.Login.LoginManager>();
+                        var menu = IoCManager.Resolve<Robust.Client.State.IStateManager>().CurrentState as OpenDreamClient.States.MainMenu.MainMenuState;
+                        if (parts.Length > 2 && parts[2] == "trust")
+                            logins.TrustNewKey();
+                        else if (parts.Length > 3 && parts[2] == "logout")
+                            logins.LogOut(parts[3]);
+                        else if (parts.Length > 4 && menu != null)
+                            menu.TestLogin(parts[3], parts[4]);
+                        Write(resources, root, id, new() {
+                            ["menu"] = menu != null, ["asking"] = logins.Asking, ["key_changed"] = logins.KeyChanged, ["address"] = logins.AskedAddress,
+                            ["user"] = logins.AskedUser, ["fingerprint"] = logins.Fingerprint, ["retries"] = logins.Retries,
+                            ["message"] = OpenDreamClient.States.MainMenu.MainMenuState.LastMessage
+                        });
+                        break;
+                    }
                     case "status": {
                         var status = new Dictionary<string, object?> {
                             ["runlevel"] = IoCManager.Resolve<IBaseClient>().RunLevel.ToString(), ["frames"] = FramesDrawn,

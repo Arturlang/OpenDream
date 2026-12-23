@@ -15,6 +15,38 @@ public sealed partial class MainMenuControl : Control {
     public LineEdit AddressBox => AddressBoxProtected;
     public Button ConnectButton => ConnectButtonProtected;
     public Button QuitButton => QuitButtonProtected;
+    public LineEdit PasswordBox => PasswordBoxProtected;
+    public Button StayButton => StayButtonProtected;
+    public Button TrustButton => TrustButtonProtected;
+    public Button LogOutButton => LogOutButtonProtected;
+
+    public void ShowStay(bool stay) => StayButton.Text = stay ? "Stay logged in: yes" : "Stay logged in: no";
+
+    /// <summary>The button that forgets the saved login of the typed address</summary>
+    public void ShowLogOut(OpenDreamClient.Login.LoginManager login) {
+        var user = login.Asking ? null : login.SavedUser(AddressBox.Text);
+        LogOutButton.Visible = user != null;
+        LogOutButton.Text = $"Log out {user}";
+    }
+
+    /// <summary>The password box, for a server that asks for a login</summary>
+    public void ShowLogin(OpenDreamClient.Login.LoginManager login) {
+        LoginBox.Visible = login.Asking;
+        TrustButton.Visible = login.KeyChanged;
+        ConnectButton.Disabled = login.KeyChanged;
+        PasswordBox.Editable = !login.KeyChanged;
+        ShowStay(login.Stay);
+        ServerKeyLabel.Text = $"Key: {login.Fingerprint}";
+        ConnectButton.Text = login.Asking ? "Log in" : "Connect";
+        ShowLogOut(login);
+        if (!login.Asking) {
+            PasswordBox.Clear();
+            return;
+        }
+
+        AddressBox.Text = login.AskedAddress;
+        UserNameBox.Text = login.AskedUser;
+    }
 
     /// <summary>Why the last join failed or the connection ended, above the fields; hidden when null</summary>
     public void SetMessage(string? text) {
@@ -40,6 +72,7 @@ public sealed partial class MainMenuControl : Control {
 
         var currentUserName = configMan.GetCVar(CVars.PlayerName);
         UserNameBox.Text = currentUserName;
+        OpenDreamClient.Login.LoginManager.MakePasswordBox(PasswordBox);
 
         AddressBoxProtected.Text = configMan.GetCVar(OpenDreamShared.OpenDreamCVars.LastConnectAddress);
 

@@ -27,6 +27,24 @@
                                   PlaceHolder="127.0.0.1:1212"
                                   HorizontalExpand="True" />
                     </BoxContainer>
+                    <BoxContainer Name="LoginBox" Orientation="Vertical" Visible="False">
+                        <Control MinSize="0 2" />
+                        <BoxContainer Orientation="Horizontal"
+                                      SeparationOverride="4">
+                            <Label Text="Password: " FontColorOverride="#FFFFFF"/>
+                            <LineEdit Name="PasswordBoxProtected"
+                                      HorizontalExpand="True" />
+                        </BoxContainer>
+                        <Control MinSize="0 2" />
+                        <Button Name="StayButtonProtected" TextAlign="Center" />
+                        <Label Name="ServerKeyLabel" FontColorOverride="#AAAAAA" HorizontalAlignment="Center" />
+                        <Button Name="TrustButtonProtected"
+                                Text="Trust the new key"
+                                Visible="False" />
+                    </BoxContainer>
+                    <Button Name="LogOutButtonProtected"
+                            TextAlign="Center"
+                            Visible="False" />
                     <Control MinSize="0 2" />
                     <Button Name="ConnectButtonProtected"
                             Text="Connect"

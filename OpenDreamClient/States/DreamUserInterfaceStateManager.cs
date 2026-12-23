@@ -17,11 +17,15 @@ public sealed partial class DreamUserInterfaceStateManager {
     [Dependency] private IBaseClient _client = default!;
     [Dependency] private IDreamInterfaceManager _dreamInterfaceManager = default!;
     [Dependency] private Robust.Shared.Network.IClientNetManager _netManager = default!;
+    [Dependency] private Login.LoginManager _login = default!;
 
     public void Initialize() {
+        _login.Initialize();
         // A denied join (world.IsBanned(), a full server): the main menu shows why, also when the join came from
         // the command line or a reboot
         _netManager.ConnectFailed += (_, args) => {
+            if (_login.HandleFailure(args))
+                return;
             if (_dreamInterfaceManager.RebootReconnecting && !args.Reason.Contains("Connect denied"))
                 return;
             if (_dreamInterfaceManager.RebootReconnecting)

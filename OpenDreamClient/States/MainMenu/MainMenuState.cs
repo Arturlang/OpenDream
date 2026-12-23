@@ -19,6 +19,7 @@ public sealed partial class MainMenuState : State {
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private IGameController _controllerProxy = default!;
+    [Dependency] private Login.LoginManager _login = default!;
 
     private MainMenuControl _mainMenuControl = default!;
     private bool _isConnecting;
@@ -55,19 +56,47 @@ public sealed partial class MainMenuState : State {
         _mainMenuControl.AddressBox.OnTextEntered += AddressBoxEntered;
         _mainMenuControl.UserNameBox.OnTextChanged += UsernameBoxChanged;
 
+        _mainMenuControl.AddressBox.OnTextChanged += AddressBoxChanged;
+        _mainMenuControl.PasswordBox.OnTextEntered += _ => ConnectButtonPressed(null);
+        _mainMenuControl.StayButton.OnPressed += _ => {
+            _login.Stay = !_login.Stay;
+            _mainMenuControl.ShowStay(_login.Stay);
+        };
+        _mainMenuControl.TrustButton.OnPressed += _ => _login.TrustNewKey();
+        _mainMenuControl.LogOutButton.OnPressed += _ => _login.LogOut(_mainMenuControl.AddressBox.Text);
+
         _client.RunLevelChanged += RunLevelChanged;
+        _login.Changed += ShowLogin;
+        ShowLogin();
     }
 
     protected override void Shutdown() {
         if (_shown == this)
             _shown = null;
         _client.RunLevelChanged -= RunLevelChanged;
+        _login.Changed -= ShowLogin;
         _netManager.ConnectFailed -= _onConnectFailed;
 
         _mainMenuControl.Orphan();
     }
 
+    private void ShowLogin() {
+        _mainMenuControl.ShowLogin(_login);
+        if (_login is { Asking: true, KeyChanged: false })
+            _mainMenuControl.PasswordBox.GrabKeyboardFocus();
+    }
+
+    // The password box is for the server that asked
+    private void AddressBoxChanged(LineEdit.LineEditEventArgs args) {
+        if (_login.Asking && args.Text.Trim() != _login.AskedAddress)
+            _login.StopAsking();
+        _mainMenuControl.ShowLogOut(_login);
+    }
+
     private void UsernameBoxChanged(LineEdit.LineEditEventArgs args) {
+        if (_login.Asking) // A login name, maybe no valid player name
+            return;
+
         _configurationManager.SetCVar(CVars.PlayerName, _mainMenuControl.UserNameBox.Text);
     }
 
@@ -87,17 +116,39 @@ public sealed partial class MainMenuState : State {
         TryConnect(address);
     }
 
+    /// <summary>Test probe: type a user and a password into the boxes and press the button</summary>
+    public void TestLogin(string user, string password) {
+        _mainMenuControl.UserNameBox.Text = user;
+        _mainMenuControl.PasswordBox.Text = password;
+        ConnectButtonPressed(null);
+    }
+
     private void QuitButtonPressed(BaseButton.ButtonEventArgs args) {
         _controllerProxy.Shutdown();
     }
 
-    private void ConnectButtonPressed(BaseButton.ButtonEventArgs args) {
+    private void ConnectButtonPressed(BaseButton.ButtonEventArgs? args) {
+        if (_login.Asking) {
+            if (_isConnecting)
+                return;
+            if (_login.JoinWithPassword(_mainMenuControl.UserNameBox.Text, _mainMenuControl.PasswordBox.Text, out var problem))
+                _setConnectingState(true);
+            else if (problem != null)
+                ShowMessage(problem);
+            return;
+        }
+
         var input = _mainMenuControl.AddressBox;
         TryConnect(input.Text);
     }
 
     private void AddressBoxEntered(LineEdit.LineEditEventArgs args) {
         if (_isConnecting) {
+            return;
+        }
+
+        if (_login.Asking) {
+            ConnectButtonPressed(null);
             return;
         }
 
