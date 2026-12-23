@@ -5070,21 +5070,13 @@ def run_preloadslow(case, golden):
 
 def run_preloadresume(case, golden):
     """A client that leaves during its preload and joins again (scenes/mobswap cold, preload 1024 KB/s). The server
-    must stop that preload ("stopped" in its log), and the client must ask again only for the files it did not get."""
+    must stop that preload ("stopped" in its log), and the client must ask again only for the files it did not get.
+    The scene start can take as long as the whole preload (6 s), so the client joins once more with a cold cache."""
     scene = HERE.parent / "scenes" / "mobswap"
     paths = mobswap_cold()
     got = {}
 
-    def resume(p):
-        t0 = time.time()
-        while time.time() - t0 < 10:
-            info = p.send("status").get("preload") or {}
-            if info.get("files_done", 0) >= 4:
-                break
-            time.sleep(0.05)
-        p.send("disconnect")
-        got["left_at_disconnect"] = info
-        deadline = time.time() + 15
+    def join(p, deadline):
         while True:
             try:
                 p.send("connect", scene_state().get("scene_od_port"))
@@ -5093,6 +5085,22 @@ def run_preloadresume(case, golden):
                 if time.time() > deadline:
                     raise
                 time.sleep(0.1)
+
+    def resume(p):
+        p.send("disconnect")
+        mobswap_cold()
+        join(p, time.time() + 15)
+        t0 = time.time()
+        while time.time() - t0 < 10:
+            info = p.send("status").get("preload") or {}
+            if info.get("files_done", 0) >= 4:
+                break
+            time.sleep(0.05)
+        log_from = server_log().stat().st_size
+        p.send("disconnect")
+        got["left_at_disconnect"] = info
+        deadline = time.time() + 15
+        join(p, deadline)
         got["on_disk"] = sum(x.exists() for x in paths)
         while time.time() < deadline:
             info = p.send("status").get("preload") or {}
@@ -5100,6 +5108,7 @@ def run_preloadresume(case, golden):
                 break
             time.sleep(0.1)
         got["after"] = info
+        got["stopped"] = b"stopped: the client left" in server_log().read_bytes()[log_from:]
 
     try:
         mobswap_overlays(scene, 0, "opendream.preload_rate=1024", before_go=resume)
@@ -5109,7 +5118,7 @@ def run_preloadresume(case, golden):
         odh("stop", "scene")
     print(f"  {case}: {got}")
     fails = []
-    if "stopped" not in server_log().read_text("utf-8", "replace"):
+    if not got.get("stopped"):
         fails.append(f"{case}: no 'stopped' in the server log: the left client's preload was kept")
     after = got.get("after") or {}
     if after.get("files_left") != 0 or after.get("files_done") != 16 - got.get("on_disk", 0):
