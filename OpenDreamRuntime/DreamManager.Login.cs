@@ -18,11 +18,11 @@ namespace OpenDreamRuntime;
 
 // Password logins (auth.mode 3), see docs/password-login.md
 public sealed partial class DreamManager {
-    private const string LoginDeniedText = "Wrong user name or password.";
-    private const string LoginTokenDeniedText = "Your saved login is no longer valid. Enter your password.";
-    private const string LoginTooManyText = "Too many login attempts. Wait some minutes and try again.";
-    private const string LoginTimeoutText = "The login took too long. Try again.";
-    private const string LoginFaultText = "The server could not check the login. Tell its host.";
+    private const string LoginDeniedText = "Incorrect username or password.";
+    private const string LoginTokenDeniedText = "Your session has expired. Please log in again.";
+    private const string LoginTooManyText = "Too many login attempts. Please try again in a few minutes.";
+    private const string LoginTimeoutText = "Login timed out. Please try again.";
+    private const string LoginFaultText = "Login failed due to a server error. Please contact the host.";
     private const int MaxKeyLength = 64;
 
     private sealed class PendingLogin(NetLoginRequest request) {

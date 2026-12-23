@@ -20,7 +20,7 @@ public sealed partial class MainMenuControl : Control {
     public Button TrustButton => TrustButtonProtected;
     public Button LogOutButton => LogOutButtonProtected;
 
-    public void ShowStay(bool stay) => StayButton.Text = stay ? "Stay logged in: yes" : "Stay logged in: no";
+    public void ShowStay(bool stay) => StayButton.Text = stay ? "Remember me: on" : "Remember me: off";
 
     public void ShowLogOut(OpenDreamClient.Login.LoginManager login) {
         var user = login.Asking ? null : login.SavedUser(AddressBox.Text);
@@ -34,7 +34,7 @@ public sealed partial class MainMenuControl : Control {
         ConnectButton.Disabled = login.KeyChanged;
         PasswordBox.Editable = !login.KeyChanged;
         ShowStay(login.Stay);
-        ServerKeyLabel.Text = $"Key: {login.Fingerprint}";
+        ServerKeyLabel.Text = $"Server key: {login.Fingerprint}";
         ConnectButton.Text = login.Asking ? "Log in" : "Connect";
         ShowLogOut(login);
         if (!login.Asking) {

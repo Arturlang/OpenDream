@@ -21,20 +21,20 @@ public static class LoginHashTool {
         try {
             var made = !File.Exists(path);
             key = LoginKey.LoadOrCreate(path);
-            Console.Error.WriteLine($"{(made ? "New server login key" : "Server login key")}: {Path.GetFullPath(path)}");
+            Console.Error.WriteLine($"{(made ? "Created" : "Using")} login key: {Path.GetFullPath(path)}");
         } catch (Exception e) {
-            Console.Error.WriteLine($"Cannot use the login key {path}: {e.Message}");
+            Console.Error.WriteLine($"Failed to load login key {path}: {e.Message}");
             return 1;
         }
 
         var password = ReadPassword($"Password for {user}: ");
         if (password.Length is 0 or > NetLogin.MaxPasswordLength) {
-            Console.Error.WriteLine($"A password has 1 to {NetLogin.MaxPasswordLength} characters");
+            Console.Error.WriteLine($"Password must be 1 to {NetLogin.MaxPasswordLength} characters long");
             return 1;
         }
 
-        if (!Console.IsInputRedirected && ReadPassword("Again: ") != password) {
-            Console.Error.WriteLine("The passwords are not the same");
+        if (!Console.IsInputRedirected && ReadPassword("Confirm password: ") != password) {
+            Console.Error.WriteLine("Passwords do not match");
             return 1;
         }
 

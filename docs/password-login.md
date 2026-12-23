@@ -47,7 +47,7 @@ The game never gets the password. The server compares it with the hash from `od_
 
 `od_login()` returns:
 
-- null or 0: refused with "Wrong user name or password." (or "Your saved login is no longer valid.")
+- null or 0: refused with "Incorrect username or password." (or "Your session has expired. Please log in again.")
 - `list("message" = "...")`: refused with this text
 - `list("message" = "...", "retry" = 1)`: refused because the game can't check logins right now, e.g. the database is down.
   The client shows the text and keeps its saved token, so the player can just try again later. It doesn't count towards the
@@ -96,7 +96,7 @@ that share accounts need the same file. Who has it can pose as the server and re
 
 The main menu shows a password box when a server asks for it, and the fingerprint of the server's key. The client keeps
 the key and the token of each server in `od_logins.txt` in its data folder; the token is plain text there, as is usual
-for such files. With "Stay logged in: no", the token is only in memory (enough for a reconnect and for
+for such files. With "Remember me: off", the token is only in memory (enough for a reconnect and for
 a round restart). The password is never stored. For a start by script: `--cvar opendream.login_file=NAME`, a file in the
 client's data folder with the user name and the password on two lines. "Log out" in the menu forgets the saved login of
 the address, to log in as someone else.

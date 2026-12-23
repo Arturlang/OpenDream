@@ -15,7 +15,7 @@ from probe import slot_name
 HERE = Path(__file__).resolve().parent
 SCENE = HERE.parent / "scenes" / "login"
 PASSWORD = "Correct-Horse_42 battery"
-WRONG_TEXT = "Wrong user name or password."
+WRONG_TEXT = "Incorrect username or password."
 
 
 class Capture:
@@ -232,7 +232,7 @@ def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
         c.leave()
         retries = c.login().get("retries")
         c.connect(port)
-        asked = c.wait(lambda: "no longer valid" in (c.login().get("message") or ""))
+        asked = c.wait(lambda: "session has expired" in (c.login().get("message") or ""))
         time.sleep(1.5)  # enough time for a retry loop to show up
         check(asked and c.login().get("asking") and c.login().get("retries") == retries + 1 and "LOGIN client new" not in c.text(),
               f"a cancelled token asks for the password once ({c.login().get('message')!r})")
@@ -254,9 +254,9 @@ def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
         got = c.join(port, "Careless", "wrong")
         check(got == WRONG_TEXT and "LOGIN client new" not in c.text(), f"od_login() that returns 1 lets no wrong password in: {got!r}")
         got = c.join(port, "Broken", "x")
-        check("could not check" in (got or "") and "LOGIN client new" not in c.text(), f"a runtime error in the hook: {got!r}")
+        check("server error" in (got or "") and "LOGIN client new" not in c.text(), f"a runtime error in the hook: {got!r}")
         got = c.join(port, "Stuck", "x")
-        check("took too long" in (got or ""), f"a hook that never returns: {got!r}")
+        check("timed out" in (got or ""), f"a hook that never returns: {got!r}")
         got = c.join(port, "Sleeper", PASSWORD)
         text = c.text()
         ticks = text[text.find("LOGIN dump hash"):text.find("LOGIN slept")].count("LOGIN tick")
@@ -294,7 +294,7 @@ def run_login(case, golden, Probe, ProbeError, server_log, scene_state):
         changed = c.wait(lambda: c.login().get("key_changed"))
         c.p.send("login", "send", "Alice", PASSWORD)
         time.sleep(1)
-        check(changed and "WARNING" in (c.login().get("message") or "") and "LOGIN dump" not in c.text() and c.level() == "Initialize",
+        check(changed and "server's key has changed" in (c.login().get("message") or "") and "LOGIN dump" not in c.text() and c.level() == "Initialize",
               "a changed server key: a warning, and nothing is sent")
         c.p.send("login", "trust")
         check(c.type("Alice", PASSWORD) == "in", "in after the player trusts the new key")
@@ -472,7 +472,7 @@ def run_loginoff(case, golden, Probe, ProbeError, server_log, scene_state):
         (p.dir / "logins_known.txt").write_text(f"127.0.0.1:{port}\t{'A' * 43}=\tAlice\ta-token\n", "utf-8")
         p.set_cvar("opendream.login_store", f"{p.dir.name}/logins_known.txt")
         c.connect(port)
-        warned = c.wait(lambda: "does not now" in (c.login().get("message") or ""))
+        warned = c.wait(lambda: "no longer asks" in (c.login().get("message") or ""))
         check(warned and c.level() == "Initialize", "a server that asked before and does not now: left with a warning")
         c.connect(port)
         check(c.wait(lambda: c.level() == "InGame"), "a second connect joins it")

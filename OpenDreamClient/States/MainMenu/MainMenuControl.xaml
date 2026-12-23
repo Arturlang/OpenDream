@@ -39,7 +39,7 @@
                         <Button Name="StayButtonProtected" TextAlign="Center" />
                         <Label Name="ServerKeyLabel" FontColorOverride="#AAAAAA" HorizontalAlignment="Center" />
                         <Button Name="TrustButtonProtected"
-                                Text="Trust the new key"
+                                Text="Trust new key"
                                 Visible="False" />
                     </BoxContainer>
                     <Button Name="LogOutButtonProtected"

@@ -75,11 +75,11 @@ public sealed partial class LoginManager {
 
         user = user.Trim();
         if (!NetLogin.IsUserValid(user))
-            problem = "This is no valid user name.";
+            problem = "Invalid username.";
         else if (password.Length == 0)
             problem = "Enter your password.";
         else if (password.Length > NetLogin.MaxPasswordLength)
-            problem = $"A password has at most {NetLogin.MaxPasswordLength} characters.";
+            problem = $"Password is too long (max {NetLogin.MaxPasswordLength} characters).";
         if (problem != null)
             return false;
 
@@ -120,7 +120,7 @@ public sealed partial class LoginManager {
         KeyChanged = false;
         _servers[_asking.Address] = _asking;
         Save();
-        MainMenuState.ShowMessage("Log in to this server.");
+        MainMenuState.ShowMessage("New key saved. Please log in.");
         Changed?.Invoke();
     }
 
@@ -142,8 +142,7 @@ public sealed partial class LoginManager {
         if ((known ?? trying) is { } before && !before.Key.AsSpan().SequenceEqual(key)) {
             _sawmill.Warning($"{address} has another login key ({FingerprintOf(key)}) than before ({FingerprintOf(before.Key)})");
             Ask(new Server { Address = address, Key = key, User = before.User }, true,
-                "WARNING: this server is not the one you logged in to before: its key is another. Someone may pretend " +
-                "to be the server to get your login. Go on only if the server's host says that the key was changed.");
+                "WARNING: This server's key has changed. It may be a fake server. Only continue if the host confirms the change.");
             return true;
         }
 
@@ -161,8 +160,8 @@ public sealed partial class LoginManager {
                 return true;
             case NetLogin.RefusedNeeded:
                 Ask(server, false, known == null
-                    ? "This server asks for a user name and a password. You are here for the first time: compare its key with its host's if you can."
-                    : "This server asks for a user name and a password.");
+                    ? "This server requires you to log in. It's your first time here, so check the server key with the host if you can."
+                    : "This server requires you to log in.");
                 return true;
             case NetLogin.RefusedToken:
                 server.Token = null;
@@ -228,8 +227,7 @@ public sealed partial class LoginManager {
                 _client.DisconnectFromServer("No login asked");
                 _servers.Remove(known.Address);
                 Save();
-                MainMenuState.ShowMessage("WARNING: this server asked for a login before and does not now. Someone may " +
-                    "pretend to be the server. To join it all the same, connect again.");
+                MainMenuState.ShowMessage("WARNING: This server no longer asks you to log in. It may be a fake server.");
             });
         }
     }
