@@ -81,6 +81,17 @@ public sealed class KeptListTests {
         Assert.That(marks.Count(new Vector2i(1, 1), 2), Is.EqualTo(2));
     }
 
+    [Test]
+    public void MouseMapColorsAreAllDifferent() {
+        var seen = new HashSet<int>();
+        for (var number = 1; number <= 200000; number++) {
+            var color = MouseMapColor.Of(number);
+            var bits = color.RByte | color.GByte << 8 | color.BByte << 16;
+            Assert.That(bits, Is.Not.Zero);
+            Assert.That(seen.Add(bits), $"number {number}");
+        }
+    }
+
     // Also west and south of the origin: one index a tile in each chunk
     [Test]
     public void TilesHaveOneChunkAndIndex() {

@@ -609,12 +609,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 pivot = textureSize / 2;
             }
 
-            int hash = sprite.GetHashCode();
-            var colorR = (byte)(hash & 0xFF);
-            var colorG = (byte)((hash >> 8) & 0xFF);
-            var colorB = (byte)((hash >> 16) & 0xFF);
-            Color targetColor = new Color(colorR, colorG, colorB); //TODO - this could result in mis-clicks due to hash-collision since we ditch a whole byte.
-            overlay.MouseMapLookup[targetColor] = sprite;
+            var targetColor = overlay.AddToMouseMap(sprite);
             var frameSize = sprite.MainIcon?.DMI?.IconSize ?? new Vector2i(overlay.IconSize, overlay.IconSize);
             var frameStart = drawnTarget
                 ? -targetOrigin

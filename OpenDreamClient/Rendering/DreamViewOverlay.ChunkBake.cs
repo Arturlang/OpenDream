@@ -531,9 +531,7 @@ internal sealed partial class DreamViewOverlay {
         var texture = sprite.BakedLayer!.Texture;
         if (texture == null)
             return;
-        var hash = sprite.GetHashCode();
-        var color = new Color((byte)(hash & 0xFF), (byte)((hash >> 8) & 0xFF), (byte)((hash >> 16) & 0xFF));
-        MouseMapLookup[color] = sprite;
+        var color = AddToMouseMap(sprite);
         var pos = (sprite.Position - worldAABB.BottomLeft) * IconSize;
         handle.SetTransform(CreateRenderTargetFlipMatrix(renderTargetSize, pos));
         DrawBakedTiles(handle, sprite.BakedLayer!,texture, Color.ToSrgb(color));

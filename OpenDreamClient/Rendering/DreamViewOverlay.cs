@@ -57,6 +57,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public readonly ShaderInstance BlockColorInstance;
     public readonly Dictionary<Color, RendererMetaData> MouseMapLookup = new();
 
+    /// <summary>The sprite's colour in the mouse map. A hash gave two sprites one colour now and then: a click took the other.</summary>
+    public Color AddToMouseMap(RendererMetaData sprite) {
+        var color = MouseMapColor.Of(MouseMapLookup.Count + 1);
+        MouseMapLookup[color] = sprite;
+        return color;
+    }
+
     /// <summary>A box drawn into the last mouse map: the atom, and the matrix from mouse map pixels to the box.
     /// Frame: the main icon in the box (icon-x/icon-y count from it).</summary>
     public readonly record struct MouseMapBox(EntityUid ClickUid, bool IsScreen, Matrix3x2 FromMouseMap, Box2 Area,
@@ -2489,7 +2496,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     private DreamIcon TurfIconToDraw(Vector2i tile, int z, uint appearanceId) {
         // A turf in an animate() has its own icon until the animation ends
-        if (_appearanceSystem.GetAnimatedTurf(tile.X, tile.Y, z) is { Appearance: not null } animated)
+        if (_appearanceSystem.GetAnimatedTurf(tile.X, tile.Y, z, _plainCollect) is { Appearance: not null } animated)
             return animated;
 
         var icon = _appearanceSystem.GetTurfIcon(appearanceId);
