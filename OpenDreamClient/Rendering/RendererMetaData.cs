@@ -40,18 +40,33 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public AppearanceFlags AppearanceFlags;
     public BlendMode BlendMode;
     public MouseOpacity MouseOpacity;
-    public Texture? TextureOverride;
+
+    /// <summary>What the draw of one frame gives a sprite. The draw writes nothing else to a sprite of the kept list.</summary>
+    public struct DrawRecord {
+        public Texture? TextureOverride, RenderedTexture;
+        public bool TextureOverridePremultiplied, FrameIsShared, Culled, KeepTogetherDrawn;
+        public float TexelScale;
+        public Vector2 KeepTogetherPixelOffset;
+        public Box2 KeepTogetherContent;
+    }
+
+    public DrawRecord Drawn = new() { TexelScale = 1 };
+
+    /// <summary>In the kept list of the map (DreamViewOverlay.KeptList); taken out of it, not used again yet</summary>
+    public bool InList, Gone;
+
+    public Texture? TextureOverride { get => Drawn.TextureOverride; set => Drawn.TextureOverride = value; }
     // The texture this sprite drew this frame. The mouse map uses it. Not on MainIcon: a maptext sprite shares the
     // icon of its atom, and its text texture made the atom clickable only on the letters.
-    public Texture? RenderedTexture;
+    public Texture? RenderedTexture { get => Drawn.RenderedTexture; set => Drawn.RenderedTexture = value; }
     /// <summary>A baked turf chunk image this sprite draws (DreamViewOverlay.ChunkBake), and its version</summary>
     public DreamViewOverlay.BakedLayer? BakedLayer;
     public int BakeVersion;
-    public bool TextureOverridePremultiplied;
+    public bool TextureOverridePremultiplied { get => Drawn.TextureOverridePremultiplied; set => Drawn.TextureOverridePremultiplied = value; }
     /// <summary>Texels of TextureOverride for each map pixel: more than 1 for a plane image (smooth rotations, MISC-50)</summary>
-    public float TexelScale = 1;
+    public float TexelScale { get => Drawn.TexelScale; set => Drawn.TexelScale = value; }
     /// <summary>The texture of this frame does not change while it is in use: an icon frame or a shared colour frame</summary>
-    public bool FrameIsShared;
+    public bool FrameIsShared { get => Drawn.FrameIsShared; set => Drawn.FrameIsShared = value; }
     /// The main icon drawn into its own keep-together group: its filters apply to the whole group, not to it.
     public bool NoFilters;
     /// BACKGROUND_LAYER content: renders behind everything on its plane and, like
@@ -60,7 +75,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// <summary>PERF-11: not an atom, the engine's light (DreamViewOverlay.DrawEngineLight)</summary>
     public bool EngineLight;
     /// <summary>Hidden in this frame's picture by opaque sprites drawn over it: not drawn (DreamViewOverlay.Cover)</summary>
-    public bool Culled;
+    public bool Culled { get => Drawn.Culled; set => Drawn.Culled = value; }
     /// BYOND's TOPDOWN_LAYER: in SIDE_MAP, layers from here up are drawn as in TOPDOWN
     public const float TopdownLayer = 10000;
 
@@ -75,13 +90,13 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// Pixels by which a keep-together group's texture is shifted to centre it in its
     /// oversized buffer. The mouse map has to apply the same shift, or a KT mob's
     /// clickable area sits several tiles from where the mob is drawn.
-    public Vector2 KeepTogetherPixelOffset;
+    public Vector2 KeepTogetherPixelOffset { get => Drawn.KeepTogetherPixelOffset; set => Drawn.KeepTogetherPixelOffset = value; }
 
     /// <summary>The texture is a keep-together group: it turns about the main icon, not about its own centre</summary>
-    public bool KeepTogetherDrawn;
+    public bool KeepTogetherDrawn { get => Drawn.KeepTogetherDrawn; set => Drawn.KeepTogetherDrawn = value; }
 
     /// <summary>The part of the keep-together texture that holds the group, without the empty margin (texture pixels)</summary>
-    public Box2 KeepTogetherContent;
+    public Box2 KeepTogetherContent { get => Drawn.KeepTogetherContent; set => Drawn.KeepTogetherContent = value; }
     public string? Maptext;
     public Vector2i? MaptextSize;
     public ParticleSystem? Particles;
@@ -128,8 +143,13 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         GroupPool.Push(list);
     }
 
+    public void ClearDrawn() => Drawn = new() { TexelScale = 1 };
+
     public void Reset() {
         MainIcon = null;
+        ClearDrawn();
+        InList = false;
+        Gone = false;
         Position = Vector2.Zero;
         SortPosition = Vector2.Zero;
         FootprintRows = 1;
@@ -158,22 +178,13 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         AppearanceFlags = AppearanceFlags.None;
         BlendMode = BlendMode.Default;
         MouseOpacity = MouseOpacity.Transparent;
-        TextureOverride = null;
-        RenderedTexture = null;
         BakedLayer = null;
         BakeVersion = 0;
-        TextureOverridePremultiplied = false;
-        TexelScale = 1;
-        FrameIsShared = false;
         NoFilters = false;
         IsBackgroundLayer = false;
         EngineLight = false;
-        Culled = false;
         RepeatX = 1;
         RepeatY = 1;
-        KeepTogetherPixelOffset = Vector2.Zero;
-        KeepTogetherDrawn = false;
-        KeepTogetherContent = default;
         Maptext = null;
         MaptextSize = null;
         Particles = null;
@@ -189,6 +200,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// </summary>
     public void CopyFrom(RendererMetaData o, Vector2 move, Vector2 sortMove, int sortIndex) {
         MainIcon = o.MainIcon;
+        Drawn = o.Drawn;
         Culled = false;
         Position = o.Position + move;
         SortPosition = o.SortPosition + sortMove;
@@ -218,21 +230,13 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         AppearanceFlags = o.AppearanceFlags;
         BlendMode = o.BlendMode;
         MouseOpacity = o.MouseOpacity;
-        TextureOverride = o.TextureOverride;
-        RenderedTexture = o.RenderedTexture;
         BakedLayer = o.BakedLayer;
         BakeVersion = o.BakeVersion;
-        TextureOverridePremultiplied = o.TextureOverridePremultiplied;
-        TexelScale = o.TexelScale;
-        FrameIsShared = o.FrameIsShared;
         NoFilters = o.NoFilters;
         IsBackgroundLayer = o.IsBackgroundLayer;
         EngineLight = o.EngineLight;
         RepeatX = o.RepeatX;
         RepeatY = o.RepeatY;
-        KeepTogetherPixelOffset = o.KeepTogetherPixelOffset;
-        KeepTogetherDrawn = o.KeepTogetherDrawn;
-        KeepTogetherContent = o.KeepTogetherContent;
         Maptext = o.Maptext;
         MaptextSize = o.MaptextSize;
         Particles = o.Particles;
