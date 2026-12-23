@@ -1,8 +1,8 @@
 """tghall: station hallways with engine lighting on /tg/, in pictures (LIGHT-73), on tground's round.
 
-    python -I tghall.py [--game DIR] [--keep] [--attach] [--spots N]
+    python -I tghall.py [--game DIR] [--keep] [--attach] [--spots N] [--area TEXT]
 
-tghall_probe.dm puts the player by fire alarms of hallways. At each spot, the hallway's lights on and off: the tg look and
+tghall_probe.dm puts the player by fire alarms of hallways (whose area type has TEXT in it). At each spot, the hallway's lights on and off: the tg look and
 the Cast shadows look with Walls fade off and on. Prints the GPU and map time a frame of each. Frames in
 out/tghall<slot>/. Checks nothing: a person looks at the frames.
 """
@@ -52,7 +52,8 @@ def main(a):
         odh.cmd_stop(["od"])
         odh.cmd_od_server([str(work), "--json", (work / dme).with_suffix(".json").name, "--wait", "-> Ready"])
         log.pos = 0
-        odh.cmd_od_client([str(work), "--no-wait", "--cvar", p.cvar, "--cvar", "display.vsync=false"])
+        odh.cmd_od_client([str(work), "--no-wait", "--cvar", p.cvar, "--cvar", "display.vsync=false",
+                           "--cvar", "display.width=1700", "--cvar", "display.height=1000"])
     log.pos = 0
     alive = lambda: odh.alive(odh.load().get("od_server"))  # noqa: E731
     n = [int(time.time()) % 100000]
@@ -69,7 +70,7 @@ def main(a):
                 raise SystemExit(f"tghall: FAIL {m[2]}")
             print(f"  ready: {m[2]}", flush=True)
         p.wait_ready()
-        for name, value in (("opendream.engine_lighting", "true"), ("opendream.perf_display", "2"),
+        for name, value in (("opendream.engine_lighting", "true"), ("opendream.light_anim", "false"),
                             ("opendream.sight_picture", "false")):
             p.set_cvar(name, value)
         i = send("alarms")
@@ -77,7 +78,7 @@ def main(a):
         alarms = [ln.split() for ln in log.lines if ln.startswith("alarm ")]
         seen, spots = set(), []
         for _, x, y, z, area in alarms:
-            if area not in seen:
+            if area not in seen and tground.opt(a, "--area", "") in area:
                 seen.add(area)
                 spots.append((x, y, z, area))
         print(f"  {len(alarms)} alarms, {len(spots)} areas", flush=True)
@@ -92,9 +93,12 @@ def main(a):
                     p.set_cvar("opendream.light_look", look)
                     p.set_cvar("opendream.light_wall_fade", fade)
                     time.sleep(0.3)
+                    p.set_cvar("opendream.perf_display", "2")
                     s0 = p.send("loopstats")
                     time.sleep(1)
                     s1 = p.send("loopstats")
+                    p.set_cvar("opendream.perf_display", "0")
+                    time.sleep(0.2)
                     img = settled(p, 2)
                     label = f"{k}_{area.rsplit('/', 1)[-1]}_{'lit' if lights else 'dark'}_{name}"
                     if img is not None:

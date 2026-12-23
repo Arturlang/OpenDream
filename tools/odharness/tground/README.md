@@ -89,3 +89,7 @@ driver). After the spawn it reads `<id> <command> <args>` from odv_cmd.txt in th
 launch (the first shuttle that flies by hand, collide off, over clear space), pose ANGLE, turn DEG, board, where (the
 player's world place and its od_shuttle_camera pick). The player has godmode and needs no air. A driver takes frames
 with the client probe meanwhile. Used for the multi-z hole, old and new client frames and the World up key test.
+
+`tghall.py [--spots N] [--area TEXT] [--keep] [--attach]`: pictures of station hallways by their fire alarms with engine
+lighting on (tg look, Cast shadows, Cast shadows with Walls fade; the area's lights on and off) and the GPU and map time a
+frame. The map is the game copy's `data/next_map.json` (a copy of `_maps/map_jsons/<map>.json`; remove it after).
