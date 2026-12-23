@@ -306,8 +306,15 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
             // A reader of the master's render_target gets a clear image
             if (_temporaryRenderTarget != null) {
-                Passes[0]++;
-                handle.RenderInRenderTarget(_temporaryRenderTarget, () => { }, new Color());
+                if (!HasHeldTarget && Master?.RenderTarget is { Length: > 0 } name &&
+                    overlay.ClearImage(handle, _temporaryRenderTarget.Size) is { } clear) {
+                    _temporaryRenderTarget = clear;
+                    overlay.RenderSourceLookup[name] = clear;
+                } else {
+                    Passes[0]++;
+                    handle.RenderInRenderTarget(_temporaryRenderTarget, () => { }, new Color());
+                }
+
                 if (Master?.RenderTarget != null) {
                     overlay.NoteRenderTargetFilled(Master.RenderTarget, _temporaryRenderTarget);
                     overlay.NoteRenderTargetClear(Master.RenderTarget);

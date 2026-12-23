@@ -23,6 +23,25 @@ internal sealed partial class DreamViewOverlay {
     public static long PlaneHoldVerified, PlaneHoldDiffer, PlaneHoldDifferPixels;
     public static string? PlaneHoldLastDiffer;
 
+    /// <summary>Test probe "drawcuts clear on|off"</summary>
+    public static bool ShareClearOn = true;
+    private IRenderTexture? _clearImage;
+
+    /// <summary>
+    /// The clear image all empty planes of this size show; null: the plane clears its own. Nothing draws into it.
+    /// </summary>
+    internal IRenderTexture? ClearImage(DrawingHandleWorld handle, Vector2i size) {
+        if (!ShareClearOn || !_planeHoldMain || MapScale != 1)
+            return null;
+        if (_clearImage == null || _clearImage.Size != size) {
+            _clearImage?.Dispose();
+            _clearImage = _clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8), name: "Clear plane");
+            handle.RenderInRenderTarget(_clearImage, () => { }, new Robust.Shared.Maths.Color());
+        }
+
+        return _clearImage;
+    }
+
     /// <summary>Test probe: why planes were drawn, by reason (on while PlaneHoldWhyOn)</summary>
     public static bool PlaneHoldWhyOn;
     public static readonly Dictionary<string, long> PlaneHoldWhy = new();
