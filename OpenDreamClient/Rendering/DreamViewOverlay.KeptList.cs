@@ -583,7 +583,7 @@ internal sealed partial class DreamViewOverlay {
         _listCheck.Sort();
 
         var counts = (_sortIndex, _drawnTargetCopies, VisTurfsDrawn, ProbeAreaSprites, DimTurfs, ProbeHeldEye,
-            HiddenLightsSkipped, EntitiesWorked);
+            HiddenLightsSkipped, EntitiesWorked, LooksReused, LooksFull, PreOnMain, PreOnWorkers);
         (_drawnTargetOwners, _drawnTargetOwnersCheck) = (_drawnTargetOwnersCheck, _drawnTargetOwners);
         ClearDrawnTargetOwners();
         _spriteContainer.Clear();
@@ -599,7 +599,7 @@ internal sealed partial class DreamViewOverlay {
             _listOn = true;
             (_drawnTargetOwners, _drawnTargetOwnersCheck) = (_drawnTargetOwnersCheck, _drawnTargetOwners);
             (_sortIndex, _drawnTargetCopies, VisTurfsDrawn, ProbeAreaSprites, DimTurfs, ProbeHeldEye, HiddenLightsSkipped,
-                EntitiesWorked) = counts;
+                EntitiesWorked, LooksReused, LooksFull, PreOnMain, PreOnWorkers) = counts;
             _spriteContainer.Clear();
             _spriteContainer.AddRange(_listLoose);
             _listLoose.Clear();
