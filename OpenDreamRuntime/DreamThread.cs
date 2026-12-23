@@ -239,6 +239,9 @@ namespace OpenDreamRuntime {
         /// <summary>The proc that runs now. In a synchronous native proc, this is its caller.</summary>
         public ProcState? Current => _current;
 
+        /// <summary>Procs of this thread that ended by a runtime error: their caller got null and went on</summary>
+        public int RuntimeErrors { get; private set; }
+
         /// <summary>Procs on this thread, the running one included</summary>
         public int StackDepth => _stack.Count + (_current != null ? 1 : 0);
 
@@ -366,6 +369,7 @@ namespace OpenDreamRuntime {
                     } catch (Exception exception) {
                         if (TryCatchException(exception)) continue;
                         HandleException(exception);
+                        RuntimeErrors++;
                         status = ProcStatus.Returned;
                     }
 

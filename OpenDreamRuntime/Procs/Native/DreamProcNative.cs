@@ -101,6 +101,9 @@ internal static class DreamProcNative {
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_zerog_walk_choice);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_zerog_walk);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_shuttle_camera);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_token_hash);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_login_new_hash);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_login_new_token);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_grav_walk_choice);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_grav_walk);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_light_zopen);

@@ -88,14 +88,18 @@ public sealed partial class DreamManager {
         InitializeConnectionManager();
         _dreamResourceManager.PreInitialize();
 
-        if (!LoadJson(jsonPath, out var error)) {
-            _sawmill.Fatal(error);
-            Environment.ExitCode = 1;
-            _taskManager.RunOnMainThread(() => { IoCManager.Resolve<IBaseServer>().Shutdown("No compiled json"); });
-            return false;
-        }
-
+        if (!LoadJson(jsonPath, out var error))
+            return StopStart(error, "No compiled json");
+        if (!SetUpLogins(out error))
+            return StopStart(error, "Logins cannot work");
         return true;
+    }
+
+    private bool StopStart(string error, string reason) {
+        _sawmill.Fatal(error);
+        Environment.ExitCode = 1;
+        _taskManager.RunOnMainThread(() => { IoCManager.Resolve<IBaseServer>().Shutdown(reason); });
+        return false;
     }
 
     private bool _compactHeapDone;

@@ -154,6 +154,7 @@ proc/winset(player, control_id, params)
 #include "Types\List.dm"
 #include "Types\Matrix.dm"
 #include "Types\OdGrid.dm"
+#include "Types\OdLogin.dm"
 #include "Types\Mutable_Appearance.dm"
 #include "Types\Particles.dm"
 #include "Types\PixLoc.dm"
@@ -300,6 +301,10 @@ proc/od_zerog_walk(Player)
 // od_shuttle_camera(Player): that client's (or mob's client's) Shuttle camera pick, 0 Ship up, 1 World up (0 with no
 // client). With World up the screen keeps north up on a turned ship: a game turns the move keys to the view.
 proc/od_shuttle_camera(Player)
+// od_token_hash(Token): SHA-256 of a login token as hex text, to store and find tokens by (/datum/od_login)
+proc/od_token_hash(Token) as text|null
+proc/__od_login_new_hash(Id)
+proc/__od_login_new_token()
 // od_grav_walk_choice(On = 1), od_grav_walk(Player): the same for "Pixel movement with gravity" (server config
 // opendream.grav_walk_choice, player cvar opendream.grav_walk). The game decides what the pick does.
 proc/od_grav_walk_choice(On = 1)

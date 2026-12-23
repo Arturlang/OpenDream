@@ -71,6 +71,17 @@
 	proc/IsBanned(key,address,computer_id,type)
 		return null
 
+	// OpenDream only, with auth.mode 3 (docs/password-login.md). The stored password hash of a user, null for no
+	// account. May sleep.
+	proc/od_login_hash(key, address, computer_id)
+		return null
+
+	// OpenDream only, with auth.mode 3: may this player in? Null or 0: no. 1: yes, with the typed name as key. Text: yes,
+	// with this key. A list: "key" and maybe "token" (the client logs in with it next time) let the player in,
+	// "message" alone refuses with that text. Before IsBanned() and client/New(). May sleep.
+	proc/od_login(datum/od_login/login)
+		return login.password_ok
+
 	proc/Error(exception)
 
 	proc/Reboot()

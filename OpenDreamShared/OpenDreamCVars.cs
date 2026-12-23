@@ -769,6 +769,35 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.last_connect_address", "127.0.0.1:26400", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// auth.mode 3: the file with the server's login key pair (full path). Empty: od_login_key.txt in the data folder.
+    /// Made at the first start; without it no stored password works any more.
+    /// </summary>
+    public static readonly CVarDef<string> LoginKeyFile =
+        CVarDef.Create("opendream.login_key_file", string.Empty, CVar.SERVERONLY);
+
+    /// <summary>auth.mode 3: login attempts of one address in opendream.login_window seconds; 0: no limit</summary>
+    public static readonly CVarDef<int> LoginAttempts =
+        CVarDef.Create("opendream.login_attempts", 6, CVar.SERVERONLY);
+
+    public static readonly CVarDef<int> LoginWindow =
+        CVarDef.Create("opendream.login_window", 300, CVar.SERVERONLY);
+
+    /// <summary>auth.mode 3: the game must answer a login within these seconds</summary>
+    public static readonly CVarDef<int> LoginTimeout =
+        CVarDef.Create("opendream.login_timeout", 30, CVar.SERVERONLY);
+
+    /// <summary>The client's file for server login keys and tokens, in its data folder</summary>
+    public static readonly CVarDef<string> LoginStore =
+        CVarDef.Create("opendream.login_store", "od_logins.txt", CVar.CLIENTONLY);
+
+    /// <summary>
+    /// For starts by a script: a file in the client's data folder, line 1 the user name, line 2 the password. A client
+    /// cannot read files outside that folder, and a password on the command line shows in the process list.
+    /// </summary>
+    public static readonly CVarDef<string> LoginFile =
+        CVarDef.Create("opendream.login_file", string.Empty, CVar.CLIENTONLY);
+
+    /// <summary>
     /// PERF-28: the server deflates large text payloads (browse() pages, output() batches) on the wire. The client
     /// reads either way.
     /// </summary>

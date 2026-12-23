@@ -8,6 +8,9 @@ namespace OpenDreamServer;
 
 internal static class Program {
     private static int Main(string[] args) {
+        if (Array.IndexOf(args, OpenDreamRuntime.Login.LoginHashTool.Option) >= 0)
+            return OpenDreamRuntime.Login.LoginHashTool.Run(args);
+
         // The server itself: started by the host below, or with --no-reboot-host (a watchdog such as TGS restarts it)
         if (Environment.GetEnvironmentVariable(ServerReboot.ChildEnv) == "1" || Array.IndexOf(args, "--no-reboot-host") >= 0) {
             var serverArgs = Array.FindAll(args, a => a != "--no-reboot-host");

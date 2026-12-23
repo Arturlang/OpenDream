@@ -3341,6 +3341,26 @@ internal static class DreamProcNativeRoot {
         return new DreamValue(netCfg.GetClientCVar(session.Channel, pick) ? 1 : 0);
     }
 
+    [DreamProc("od_token_hash")]
+    [DreamProcParameter("Token", Type = DreamValueTypeFlag.String)]
+    public static DreamValue NativeProc_od_token_hash(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return bundle.GetArgument(0, "Token").TryGetValueAsString(out var token)
+            ? new DreamValue(OpenDreamRuntime.Login.LoginHash.HashToken(token)) : DreamValue.Null;
+    }
+
+    [DreamProc("__od_login_new_token")]
+    public static DreamValue NativeProc___od_login_new_token(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return new DreamValue(OpenDreamRuntime.Login.LoginHash.NewToken());
+    }
+
+    [DreamProc("__od_login_new_hash")]
+    [DreamProcParameter("Id", Type = DreamValueTypeFlag.Float)]
+    public static async Task<DreamValue> NativeProc___od_login_new_hash(AsyncNativeProc.AsyncNativeProcState state) {
+        state.GetArgument(0, "Id").TryGetValueAsInteger(out var id);
+        var hash = await IoCManager.Resolve<DreamManager>().MakeNewLoginHash(id);
+        return hash == null ? DreamValue.Null : new DreamValue(hash);
+    }
+
     /// <summary>MISC-60: this client's (or mob's client's) Shuttle camera pick: 0 Ship up, 1 World up</summary>
     [DreamProc("od_shuttle_camera")]
     [DreamProcParameter("Player", Type = DreamValueTypeFlag.DreamObject)]
