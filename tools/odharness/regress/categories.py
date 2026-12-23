@@ -92,7 +92,8 @@ CASE_CATS = {
     "idlebrowser": "perf browser", "mapgarbage": "perf render light", "emptylists": "perf render",
     "hiddenlights": "perf light", "statememo": "perf render anim", "parallelcollect": "perf render",
     "loopframes": "perf anim", "keptlooks": "perf render", "keptglide": "perf movement", "shaderboxes": "perf render",
-    "alloccuts": "perf render", "lookmarks": "perf render", "farmarks": "light sight perf",
+    "alloccuts": "perf render", "keptlist": "perf render", "keptlistside": "perf render",
+    "keptlistcount": "perf render", "lookmarks": "perf render", "farmarks": "light sight perf",
     "levelmemo": "light perf", "lightgather": "light perf", "lightlookup": "light perf", "lookorder": "light",
     # throw, lightpace, pod, boomcost, isbanned, boomspike, reboot, drag, hudgap, net, pvs, zup
     "throwspin": "movement anim", "lightpace": "light perf", "podfall": "anim render", "podhigh": "anim render",
@@ -151,6 +152,8 @@ PATH_CATS = [
     ("OpenDreamClient/Rendering/*Cache*", "perf render"),
     ("OpenDreamClient/Rendering/*Keep*", "perf render"),
     ("OpenDreamClient/Rendering/*Kept*", "perf render"),
+    ("OpenDreamClient/Rendering/TileMarks.cs", "perf render"),
+    ("OpenDreamClient/Rendering/SortedLists.cs", "perf render"),
     ("OpenDreamClient/Rendering/*Hold*", "perf render"),
     ("OpenDreamClient/Rendering/*Batch*", "perf render"),
     ("OpenDreamClient/Rendering/*Bake*", "perf render"),

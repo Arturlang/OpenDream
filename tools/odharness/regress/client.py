@@ -55,6 +55,25 @@ if os.environ.get("PLANE_VERIFY"):
 if os.environ.get("PARALLEL_COLLECT"):
     SCENE_CVARS += ["--cvar", "opendream.parallel_collect=true", "--cvar", "opendream.parallel_collect_verify=true"]
 
+# KEPT_LIST=1: the map draws from the kept sprite list (opendream.kept_list), and each frame's list is compared with one
+# made in full (opendream.kept_list_verify)
+if os.environ.get("KEPT_LIST"):
+    SCENE_CVARS += ["--cvar", "opendream.kept_list=true", "--cvar", "opendream.kept_list_verify=true"]
+
+
+def kept_list_result(case):
+    """KEPT_LIST=1: the frames of this case whose kept list differed; counts start again"""
+    try:
+        p = Probe("odprobe", timeout=5)
+        v = p.send("keptlist")
+        p.send("keptlist", "reset")
+    except ProbeError as e:
+        print(f"  {case}: kept list check not read ({e})")
+        return []
+    print(f"  {case}: kept list: {v['verified']} frames checked ({v['verified_sprites']} sprites), {v['differ']} differ, "
+          f"fallback {v['fallback']}")
+    return [f"{case}: {v['differ']} kept list frames differ, last: {v['last']}"] if v["differ"] else []
+
 
 def parallel_verify_result(case):
     """PARALLEL_COLLECT=1: worker results compared with the main thread's in this case; counts start again"""
@@ -10200,6 +10219,11 @@ CASES["parallelcollect"] = lambda case, golden: cache_cases.run_parallelcollect(
 CASES["loopframes"] = lambda case, golden: cache_cases.run_loopframes(case, golden, odh, Probe, ProbeError)
 CASES["keptlooks"] = lambda case, golden: cache_cases.run_keptlooks(case, golden, odh, Probe, ProbeError)
 CASES["keptglide"] = lambda case, golden: cache_cases.run_keptglide(case, golden, odh, Probe, ProbeError)
+import keptlist_cases  # noqa: E402
+CASES["keptlist"] = lambda case, golden: keptlist_cases.run_keptlist(case, golden, odh, Probe, ProbeError, server_log)
+CASES["keptlistside"] = lambda case, golden: keptlist_cases.run_keptlist(case, golden, odh, Probe, ProbeError, server_log,
+                                                                         side=True)
+CASES["keptlistcount"] = lambda case, golden: keptlist_cases.run_keptlistcount(case, golden, odh, Probe, ProbeError)
 CASES["shaderboxes"] = lambda case, golden: cache_cases.run_shaderboxes(case, golden, odh, Probe, ProbeError)
 CASES["alloccuts"] = lambda case, golden: cache_cases.run_alloccuts(case, golden, odh, Probe, ProbeError)
 CASES["lookmarks"] = lambda case, golden: cache_cases.run_lookmarks(case, golden, odh, Probe, ProbeError)
@@ -10476,6 +10500,8 @@ def main(a):
                 fails += plane_verify_result(name)
             if os.environ.get("PARALLEL_COLLECT"):
                 fails += parallel_verify_result(name)
+            if os.environ.get("KEPT_LIST"):
+                fails += kept_list_result(name)
             dt = time.time() - t0
             print(f"{'FAIL' if fails else 'PASS'} {name} ({dt:.0f}s)")
             for f in fails:

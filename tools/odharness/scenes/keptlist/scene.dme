@@ -1,0 +1,3 @@
+// PERF-76: the kept sprite list of the map. See scene.dm.
+#include "skin.dmf"
+#include "scene.dm"
