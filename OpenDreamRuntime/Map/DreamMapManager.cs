@@ -288,9 +288,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
 
     public DreamList CreateTurfsBlock(int startX, int startY, int startZ, int endX, int endY, int endZ) {
         int valueCount = (endX - startX + 1) * (endY - startY + 1) * (endZ - startZ + 1);
-        var values = new List<DreamValue>(valueCount);
-        CollectionsMarshal.SetCount(values, valueCount);
-        var valueSpan = CollectionsMarshal.AsSpan(values);
+        var values = new DreamValue[valueCount];
         var valueIndex = 0;
 
         for (int z = startZ; z <= endZ; z++) {
@@ -299,13 +297,13 @@ public sealed partial class DreamMapManager : IDreamMapManager {
             for (int y = startY; y <= endY; y++) {
                 for (int x = startX; x <= endX; x++) {
                     if (level.CellOrNull(x, y) is { } cell) // A ship level has turfs only round its ship
-                        valueSpan[valueIndex++] = new(cell.Turf);
+                        values[valueIndex++] = new(cell.Turf);
                 }
             }
         }
 
         if (valueIndex < valueCount)
-            values.RemoveRange(valueIndex, valueCount - valueIndex);
+            Array.Resize(ref values, valueIndex);
         return new DreamList(_objectTree.List.ObjectDefinition, values, null);
     }
 

@@ -8,16 +8,23 @@ namespace OpenDreamRuntime.Objects.Types;
 public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : DreamObject(aListDef), IDreamList {
     public bool IsAssociative => true;
 
-    private readonly Dictionary<DreamValue, DreamValue> _values = new(size);
+    private static readonly Dictionary<DreamValue, DreamValue> NoValues = new();
 
-    public DreamAssocList(DreamObjectDefinition listDef, Dictionary<DreamValue, DreamValue>? values) : this(listDef, values?.Count ?? 0) {
-        if (values != null) {
-            _values = values;
-        }
+    // Null until the first key: 2 million of these are empty on a Goonstation map
+    private Dictionary<DreamValue, DreamValue>? _table = size > 0 ? new(size) : null;
+
+    /// <summary>To read or to remove from</summary>
+    private Dictionary<DreamValue, DreamValue> _values => _table ?? NoValues;
+
+    private Dictionary<DreamValue, DreamValue> ValuesToAdd => _table ??= new();
+
+    public DreamAssocList(DreamObjectDefinition listDef, Dictionary<DreamValue, DreamValue>? values) : this(listDef, 0) {
+        if (values is { Count: > 0 })
+            _table = values;
     }
 
     /// <summary>Keys, and about how many bytes the table takes (MemoryCensus)</summary>
-    internal (int Items, long Bytes) MeasureStorage() => (_values.Count, AssocTable.DictionaryBytes(_values));
+    internal (int Items, long Bytes) MeasureStorage() => (_values.Count, AssocTable.DictionaryBytes(_table));
 
     /// <summary>For the census of lists: a hash of the content, keys, slots, kind</summary>
     internal (ulong Hash, int Items, int Slots, string Kind) ReadContent() {
@@ -42,7 +49,7 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
         else
             key.IncRef();
 
-        _values[key] = value;
+        ValuesToAdd[key] = value;
         value.IncRef();
     }
 
@@ -126,7 +133,7 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
             return; // calling Add("c") on alist("c" = 5) does not change anything
         }
 
-        _values[value] = DreamValue.Null;
+        ValuesToAdd[value] = DreamValue.Null;
         value.IncRef();
     }
 

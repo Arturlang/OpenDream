@@ -11,9 +11,14 @@ using Robust.Server.GameStates;
 using Dependency = Robust.Shared.IoC.DependencyAttribute;
 namespace OpenDreamRuntime.Objects.Types;
 
+/// <remarks>
+/// A /tg/ map has 3 million of these, so what most lists don't need is not a field here. The items and their count are
+/// in the fields that hold the vars of other objects (<see cref="DreamObject.StoredValues"/>): a list has no vars. The
+/// rest is in <see cref="_extra"/>.
+/// </remarks>
 [Virtual]
-public class DreamList : DreamObject, IDreamList {
-    private static readonly Stack<List<DreamValue>> ListPool = new();
+public partial class DreamList : DreamObject, IDreamList {
+    private static readonly Stack<DreamValue[]> ListPool = new();
 
     /// <summary>The usual key count of the lists one proc fills (kept on each DM proc)</summary>
     public sealed class AssocSizeHint {
@@ -29,37 +34,158 @@ public class DreamList : DreamObject, IDreamList {
 
     public override bool ShouldCallNew => false;
 
-    public virtual bool IsAssociative => _associativeValues is { Count: > 0 };
+    public virtual bool IsAssociative => Assoc is { Count: > 0 };
 
-    // Null until the first value comes. Most lists stay empty or small, so do not pay for an empty List.
-    // On a long list, L -= x may leave holes in it (see HoledStore): read it through _values, which closes them.
-    private List<DreamValue>? _store;
-    private AssocTable? _associativeValues;
+    /// <summary>Null, the associations, or a <see cref="LongExtra"/> with them</summary>
+    private object? _extra;
 
-    private List<DreamValue>? _values {
+    /// <summary>What a long list needs besides its items</summary>
+    private sealed class LongExtra {
+        public AssocTable? Assoc;
+
+        /// <summary>
+        /// For "in" on a long list: how many copies of each item the list has. Made by the first "in" on a list of
+        /// 64 or more items, then kept up to date, so "if(x in L) L -= x" does not make it again each time.
+        /// </summary>
+        public ItemCounts? Counts;
+
+        /// <summary>Holes that L -= x left in a long list</summary>
+        public HoleState? Removed;
+    }
+
+    /// <summary>Only to read: change it through <see cref="AssocToWrite"/>, as other lists can share it</summary>
+    private AssocTable? Assoc {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get {
-            var store = _store;
-            if (store is HoledStore { Holes: not 0 } holed)
-                holed.Close();
-            return store;
+            var extra = _extra;
+            if (extra == null)
+                return null;
+
+            return extra as AssocTable ?? Unsafe.As<LongExtra>(extra).Assoc;
         }
-        set => _store = value;
+        set {
+            if (_extra is LongExtra extra)
+                extra.Assoc = value;
+            else
+                _extra = value;
+        }
+    }
+
+    private LongExtra Long {
+        get {
+            if (_extra is LongExtra extra)
+                return extra;
+
+            extra = new LongExtra { Assoc = (AssocTable?)_extra };
+            _extra = extra;
+            return extra;
+        }
+    }
+
+    /// <summary>The associations, not shared with another list; null if there are none</summary>
+    private AssocTable? AssocToWrite() {
+        var assoc = Assoc;
+        if (assoc is { Shared: true })
+            Assoc = assoc = assoc.Clone();
+        return assoc;
+    }
+
+    private bool RemoveAssoc(DreamValue key, out DreamValue value) {
+        value = default;
+        var assoc = Assoc;
+        if (assoc == null)
+            return false;
+        if (assoc.Shared) {
+            if (!assoc.ContainsKey(key))
+                return false;
+            assoc = AssocToWrite()!;
+        }
+
+        return assoc.Remove(key, out value);
+    }
+
+    /// <summary>The items, with no holes. Only to read: other lists can share them.</summary>
+    private Span<DreamValue> Items {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get {
+            if (_extra is LongExtra { Removed.Holes: not 0 })
+                CloseHoles();
+            return new Span<DreamValue>(StoredValues, 0, StoredCount);
+        }
+    }
+
+    /// <summary>Items without a look for holes: for a list that can't have any, or that knows</summary>
+    private Span<DreamValue> RawItems => new(StoredValues, 0, StoredCount);
+
+    /// <summary>The array to change the items in: no other list has it, there are no holes, and it has room for count</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private DreamValue[] ToWrite(int count) {
+        if (_extra is LongExtra { Removed.Holes: not 0 })
+            CloseHoles();
+
+        var items = StoredValues;
+        if (items != null && count <= items.Length && !SharesStorage)
+            return items;
+        return NewArray(count);
+    }
+
+    /// <summary>Exact for the first items, as most lists stay small, then doubled</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private DreamValue[] NewArray(int count) {
+        var old = StoredValues;
+        var capacity = count;
+        if (old != null)
+            capacity = count <= old.Length ? old.Length : Math.Max(count, old.Length * 2);
+
+        var items = new DreamValue[Math.Max(capacity, 1)];
+        RawItems.CopyTo(items);
+        StoredValues = items;
+        SharesStorage = false;
+        return items;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void AddItem(DreamValue value) {
+        var items = ToWrite(StoredCount + 1);
+        items[StoredCount++] = value;
+    }
+
+    private void InsertItem(int index, DreamValue value) {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)index, (uint)GetLength(), nameof(index));
+        var items = ToWrite(StoredCount + 1);
+        Array.Copy(items, index, items, index + 1, StoredCount - index);
+        items[index] = value;
+        StoredCount++;
+    }
+
+    private void RemoveItems(int index, int count) {
+        if (count == StoredCount && SharesStorage) {
+            StoredValues = null;
+            StoredCount = 0;
+            SharesStorage = false;
+            return;
+        }
+
+        var items = ToWrite(StoredCount);
+        var end = StoredCount - count;
+        Array.Copy(items, index + count, items, index, end - index);
+        Array.Clear(items, end, count);
+        StoredCount = end;
     }
 
     /// <summary>
-    /// The values of a long list after L -= x. A removal leaves a hole (a default value), not a shift; the next
+    /// The holes of a long list after L -= x. A removal leaves a hole (a default value), not a shift; the next
     /// other use closes all holes in one pass. After some removals in one tick, an index of positions replaces the
-    /// scan: half an int a slot, dropped at the end of the tick. A type of its own, so other lists get no new field.
+    /// scan: half an int a slot, dropped at the end of the tick.
     /// </summary>
-    private sealed class HoledStore : List<DreamValue> {
+    private sealed class HoleState {
         public const int MinLength = 1024;
         // An index costs about this many scans. If it served few removals, the next one waits twice as long.
         private const int IndexAfterRemovals = 16;
         private const int MaxIndexAfter = 4096;
         private const int MaxSpareTable = 1 << 18;
 
-        private static readonly List<HoledStore> Indexed = new();
+        private static readonly List<HoleState> Indexed = new();
         private static int[]? _spareTable;
         private static int _tick;
 
@@ -69,10 +195,6 @@ public class DreamList : DreamObject, IDreamList {
         // Open addressing by hash: position + 1 of the item's last copy, negative if an earlier copy exists, 0 empty.
         // The entry of a removed item stays and points at its hole, which matches nothing.
         private int[]? _table;
-
-        public HoledStore(List<DreamValue> values) : base(values.Capacity) {
-            AddRange(values);
-        }
 
         public static int IndexedCount => Indexed.Count;
 
@@ -95,30 +217,30 @@ public class DreamList : DreamObject, IDreamList {
             _table = null;
         }
 
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        public void Close() {
-            if (Holes == 1) {
-                RemoveAt(_firstHole);
-            } else {
-                // Runs between the holes move as blocks: item by item, each reference pays a write barrier
-                var span = CollectionsMarshal.AsSpan(this);
-                int write = _firstHole, read = _firstHole;
-                while (read <= _lastHole) {
-                    while (read <= _lastHole && span[read].Type == 0)
-                        read++;
-                    int start = read;
-                    while (read <= _lastHole && span[read].Type != 0)
-                        read++;
-                    // Past the last hole, the rest is one run
-                    if (read > _lastHole)
-                        read = span.Length;
-                    span.Slice(start, read - start).CopyTo(span.Slice(write));
-                    write += read - start;
-                }
-
-                RemoveRange(write, span.Length - write);
+        /// <summary>Takes the holes out of the items; how many items are left</summary>
+        public int Close(Span<DreamValue> span) {
+            // Runs between the holes move as blocks: item by item, each reference pays a write barrier
+            int write = _firstHole, read = _firstHole;
+            while (read <= _lastHole) {
+                while (read <= _lastHole && span[read].Type == 0)
+                    read++;
+                int start = read;
+                while (read <= _lastHole && span[read].Type != 0)
+                    read++;
+                // Past the last hole, the rest is one run
+                if (read > _lastHole)
+                    read = span.Length;
+                span.Slice(start, read - start).CopyTo(span.Slice(write));
+                write += read - start;
             }
 
+            span.Slice(write).Clear();
+            Forget();
+            return write;
+        }
+
+        /// <summary>There are no holes, and the items don't match the index any more</summary>
+        public void Forget() {
             Holes = 0;
             _removalsThisTick = 0;
             DropIndex();
@@ -145,23 +267,22 @@ public class DreamList : DreamObject, IDreamList {
         }
 
         /// <summary>true if the index knows; contains is then whether the countable value is in the list</summary>
-        public bool TryIndexedContains(DreamValue value, out bool contains) {
+        public bool TryIndexedContains(Span<DreamValue> span, DreamValue value, out bool contains) {
             if (_table is not { } table) {
                 contains = false;
                 return false;
             }
 
             _indexUses++;
-            contains = Slot(table, CollectionsMarshal.AsSpan(this), value) != -1;
+            contains = Slot(table, span, value) != -1;
             return true;
         }
 
         /// <summary>The position of the last copy of value, or -1; the index then points at the copy before it</summary>
-        public int Find(DreamValue value, bool countable) {
+        public int Find(Span<DreamValue> span, DreamValue value, bool countable) {
             if (_table is not { } table || !countable)
-                return LastIndexOfValue(this, value);
+                return LastIndexOfValue(span, value);
 
-            var span = CollectionsMarshal.AsSpan(this);
             int slot = Slot(table, span, value);
             _indexUses++;
             if (slot == -1)
@@ -182,8 +303,8 @@ public class DreamList : DreamObject, IDreamList {
             return pos;
         }
 
-        public void MakeHole(int index, bool countable) {
-            this[index] = default;
+        public void MakeHole(Span<DreamValue> span, int index, bool countable) {
+            span[index] = default;
             if (Holes == 0) {
                 _firstHole = _lastHole = index;
             } else {
@@ -199,11 +320,10 @@ public class DreamList : DreamObject, IDreamList {
             }
 
             if (++_removalsThisTick >= _indexAfter && _table == null && countable)
-                BuildIndex();
+                BuildIndex(span);
         }
 
-        private void BuildIndex() {
-            var span = CollectionsMarshal.AsSpan(this);
+        private void BuildIndex(Span<DreamValue> span) {
             int bits = Math.Max(4, System.Numerics.BitOperations.Log2((uint)(span.Length - Holes)) + 2);
             int size = 1 << bits;
             int[] table;
@@ -242,55 +362,53 @@ public class DreamList : DreamObject, IDreamList {
         }
     }
 
-    /// <summary>Drops the removal indexes made this tick (see HoledStore)</summary>
-    public static void EndTickRemovals() => HoledStore.EndTick();
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void CloseHoles() {
+        StoredCount = Unsafe.As<LongExtra>(_extra!).Removed!.Close(RawItems);
+    }
+
+    /// <summary>Drops the removal indexes made this tick (see HoleState)</summary>
+    public static void EndTickRemovals() => HoleState.EndTick();
 
     /// <summary>For tests: long lists with a removal index now</summary>
-    public static int RemovalIndexCount => HoledStore.IndexedCount;
+    public static int RemovalIndexCount => HoleState.IndexedCount;
 
     /// <summary>
     /// L -= x and Remove(x) on a plain list: as <see cref="RemoveValue"/>, but a long list gets a hole, not a shift.
-    /// Only for DM operations: C# callers may hold the values list.
     /// </summary>
     internal void RemoveValueDeferred(DreamValue value) {
-        var store = _store;
-        if (store == null || store.Count < HoledStore.MinLength || GetType() != typeof(DreamList)) {
+        if (StoredCount < HoleState.MinLength || GetType() != typeof(DreamList)) {
             RemoveValue(value);
             return;
         }
 
         var countable = Countable(value);
-        if (countable && _valueCounts is { } counts && !counts.ContainsKey(value))
+        var extra = _extra as LongExtra;
+        if (countable && extra?.Counts is { } counts && !counts.ContainsKey(value))
             return;
 
-        var holed = store as HoledStore;
-        int index = holed != null ? holed.Find(value, countable) : LastIndexOfValue(store, value);
+        var removed = extra?.Removed;
+        int index = removed != null ? removed.Find(RawItems, value, countable) : LastIndexOfValue(RawItems, value);
         if (index == -1)
             return;
 
-        if (_associativeValues?.Remove(value, out var associatedValue) is true)
+        if (RemoveAssoc(value, out var associatedValue))
             associatedValue.DecRef();
 
-        if ((holed == null || holed.Holes == 0) && store.Count - index <= 256) {
+        if ((removed == null || removed.Holes == 0) && StoredCount - index <= 256) {
             // A short shift costs less than a hole
-            store.RemoveAt(index);
+            RemoveItems(index, 1);
         } else {
-            if (holed == null) {
-                // Once per long list: the old array goes to the pool or to the GC
-                _store = holed = new HoledStore(store);
-                TryPool(store);
-            }
-
-            holed.MakeHole(index, countable);
+            if (SharesStorage)
+                NewArray(StoredCount);
+            removed ??= Long.Removed = new HoleState();
+            removed.MakeHole(RawItems, index, countable);
         }
 
         CountRemove(value);
         value.DecRef();
         UpdateTracyContentsMemory();
     }
-    // For "in" on a long list: how many copies of each item the list has. Made by the first "in" on a list of
-    // 64 or more items, then kept up to date, so "if(x in L) L -= x" does not make it again each time.
-    private ItemCounts? _valueCounts;
 
     private sealed class ItemCounts(int capacity) : Dictionary<DreamValue, int>(capacity) {
         // Changes since the last "in". Many changes and no "in" cost more than to make the counts again later.
@@ -305,9 +423,11 @@ public class DreamList : DreamObject, IDreamList {
 
     /// <summary>The counts if they are to be kept up to date for one more change, else null</summary>
     private ItemCounts? CountsToChange() {
-        var counts = _valueCounts;
-        if (counts != null && ++counts.Changes > (counts.Count >> 1) + 32) {
-            _valueCounts = null;
+        if (_extra is not LongExtra { Counts: { } counts } extra)
+            return null;
+
+        if (++counts.Changes > (counts.Count >> 1) + 32) {
+            extra.Counts = null;
             return null;
         }
 
@@ -332,32 +452,29 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public DreamList(DreamObjectDefinition listDef, int size) : base(listDef) {
-        if (size >= DreamManager.ListPoolThreshold && ListPool.TryPop(out var poppedValues)) {
-            _pooledItems -= poppedValues.Capacity;
-            _values = poppedValues;
-            _values.EnsureCapacity(size);
+        if (size >= DreamManager.ListPoolThreshold && ListPool.TryPop(out var popped)) {
+            _pooledItems -= popped.Length;
+            StoredValues = popped.Length >= size ? popped : new DreamValue[size];
         } else if (size > 0) {
-            _values = new List<DreamValue>(size);
+            StoredValues = new DreamValue[size];
         }
     }
 
-    /// <summary>The values, made on first use. Starts with room for one value, as most lists stay small.</summary>
-    private List<DreamValue> Values {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _values ??= new List<DreamValue>(1);
-    }
-
     /// <summary>
-    /// Create a new DreamList using an existing list of values (does not copy them)
+    /// Create a new DreamList using existing values (does not copy them)
     /// </summary>
-    public DreamList(DreamObjectDefinition listDef, List<DreamValue> values, AssocTable? associativeValues) : base(listDef) {
-        _values = values;
-        _associativeValues = associativeValues;
+    public DreamList(DreamObjectDefinition listDef, DreamValue[] values, AssocTable? associativeValues) : base(listDef) {
+        if (values.Length > 0) {
+            StoredValues = values;
+            StoredCount = values.Length;
+        }
 
-        foreach (var value in _values)
+        _extra = associativeValues;
+
+        foreach (var value in RawItems)
             value.IncRef();
 
-        _associativeValues?.ForEachValue(static assocValue => assocValue.IncRef());
+        associativeValues?.ForEachValue(static assocValue => assocValue.IncRef());
 
 #if TOOLS
         TracyMemoryId = Profiler.BeginMemoryZone(1, "/list instance");
@@ -404,16 +521,24 @@ public class DreamList : DreamObject, IDreamList {
 
     // Hold on to large lists for reuse later
     protected override void HandleDeletion() {
-        if (_values != null)
-            foreach (var value in _values)
-                value.DecRef();
-        _associativeValues?.ForEachValue(static assocValue => assocValue.DecRef());
+        // Taken out first: Del() of an item can't change what is being let go
+        var items = RawItems;
+        var array = StoredValues;
+        var assoc = Assoc;
+        var shared = SharesStorage;
+        if (_extra is LongExtra { Removed: { } removed })
+            removed.Forget();
+        _extra = null;
+        StoredValues = null;
+        StoredCount = 0;
+        SharesStorage = false;
 
-        if (_values != null && TryPool(_values)) {
-            _valueCounts = null;
-            // The pool owns it now. Do not let this deleted list share it with the next list.
-            _values = null;
-        }
+        foreach (var value in items)
+            value.DecRef();
+        assoc?.ForEachValue(static assocValue => assocValue.DecRef());
+
+        if (array != null && !shared)
+            TryPool(array, items.Length);
 
         base.HandleDeletion();
     }
@@ -425,43 +550,48 @@ public class DreamList : DreamObject, IDreamList {
     /// opendream.list_pool_max_mb in all. A list of more than a quarter of that goes to the GC: on /tg/ the pool
     /// held 80 MB of idle storage, lists of up to 16 MB, as big lists are seldom made with a size.
     /// </summary>
-    private bool TryPool(List<DreamValue> store) {
-        long capacity = store.Capacity;
-        long max = DreamManager.ListPoolMaxItems;
-        if (capacity <= DreamManager.ListPoolThreshold || ListPool.Count >= DreamManager.ListPoolSize ||
-            capacity > max / 4 || _pooledItems + capacity > max)
-            return false;
+    private void TryPool(DreamValue[] array, int used) {
+        long capacity = array.Length;
+        if (capacity <= DreamManager.ListPoolThreshold)
+            return;
 
-        store.Clear();
-        ListPool.Push(store);
+        long max = DreamManager.ListPoolMaxItems;
+        if (ListPool.Count >= DreamManager.ListPoolSize || capacity > max / 4 || _pooledItems + capacity > max)
+            return;
+
+        Array.Clear(array, 0, used);
+        ListPool.Push(array);
         _pooledItems += capacity;
-        return true;
     }
 
     /// <summary>Items of a plain list and the bytes of its storage (MemoryCensus). Reads only: any thread.</summary>
-    internal (int Items, long Bytes) MeasureStorage() {
-        var bytes = _associativeValues?.StorageBytes ?? 0;
-        if (_store == null)
-            return (0, bytes);
-
-        return (_store.Count, bytes + 56 + _store.Capacity * (long)Unsafe.SizeOf<DreamValue>());
+    public (int Items, long Bytes) MeasureStorage() {
+        var bytes = 0L;
+        if (Assoc is { } assoc)
+            bytes += assoc.Shared ? 0 : assoc.StorageBytes;
+        if (StoredValues is { } items && !SharesStorage)
+            bytes += 24 + items.Length * (long)Unsafe.SizeOf<DreamValue>();
+        return (StoredCount, bytes);
     }
 
     /// <summary>For the census of lists: a hash of the content, items, slots, kind. Reads only.</summary>
     internal (ulong Hash, int Items, int Slots, string Kind) ReadContent() {
         ulong hash = 1;
-        if (_store != null)
-            foreach (var value in _store)
-                hash = Memory.MemoryCensus.Mix(hash, (uint)value.SameHash() + 1UL);
+        foreach (var value in RawItems)
+            hash = Memory.MemoryCensus.Mix(hash, (uint)value.SameHash() + 1UL);
 
         var kind = GetType() == typeof(DreamList) ? "plain" : GetType().Name;
-        if (_associativeValues is { Count: > 0 }) {
+        var shared = SharesStorage;
+        if (Assoc is { Count: > 0 } assoc) {
             kind = "assoc";
-            foreach (var (key, value) in _associativeValues)
+            shared = assoc.Shared;
+            foreach (var (key, value) in assoc)
                 hash += Memory.MemoryCensus.Mix((uint)key.SameHash() + 1UL, (uint)value.SameHash());
         }
 
-        return (hash, _store?.Count ?? 0, _store?.Capacity ?? 0, kind);
+        if (shared)
+            kind += ", shared";
+        return (hash, StoredCount, StoredValues?.Length ?? 0, kind);
     }
 
     /// <summary>For tests: items of storage the pool holds</summary>
@@ -470,21 +600,21 @@ public class DreamList : DreamObject, IDreamList {
     public IDreamList CreateCopy(int start = 1, int end = 0) {
         if (start == 0) ++start; //start being 0 and start being 1 are equivalent
 
-        // Subtypes give their values through EnumerateValues(). An empty plain list has none to give.
-        var values = GetType() == typeof(DreamList) ? _values : EnumerateValues().ToList();
-        var count = values?.Count ?? 0;
+        // Subtypes give their values through EnumerateValues()
+        var values = GetType() == typeof(DreamList) ? Items : EnumerateValues().ToArray();
+        var count = values.Length;
         if (end > count + 1 || start > count + 1) throw new DMException("list index out of bounds");
         if (end == 0) end = count + 1;
         if (end <= start)
             return new DreamList(ObjectDefinition, 0);
 
-        List<DreamValue> copyValues = values!.GetRange(start - 1, end - start);
+        var copyValues = values.Slice(start - 1, end - start).ToArray();
 
         AssocTable? associativeValues = null;
-        if (_associativeValues is { Count: > 0 }) {
+        if (Assoc is { Count: > 0 } assoc) {
             foreach (var key in copyValues) {
-                if (_associativeValues.TryGetValue(key, out var value)) {
-                    associativeValues ??= new(Math.Min(_associativeValues.Count, copyValues.Count));
+                if (assoc.TryGetValue(key, out var value)) {
+                    associativeValues ??= new(Math.Min(assoc.Count, copyValues.Length));
                     associativeValues[key] = value;
                 }
             }
@@ -494,30 +624,38 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     /// <summary>
-    /// Returns the list of array values. Doesn't include the associative values indexable by some of these.
+    /// A copy of the array values. Doesn't include the associative values indexable by some of these.
     /// </summary>
     [Obsolete("Deprecated. Use EnumerateValues() instead.")]
     public virtual List<DreamValue> GetValues() {
-        // Callers can keep this and see later changes, so it must be the real list
-        return _values ??= new List<DreamValue>();
+        return new List<DreamValue>(EnumerateValues());
     }
 
     public virtual IEnumerable<DreamValue> EnumerateValues() {
-        return (IEnumerable<DreamValue>?)_values ?? Array.Empty<DreamValue>();
+        var count = Items.Length; // Closes holes
+        return count == 0 ? Array.Empty<DreamValue>() : new ArraySegment<DreamValue>(StoredValues!, 0, count);
+    }
+
+    /// <summary>The items in place where they can be: read them before anything else happens to the list</summary>
+    internal ArraySegment<DreamValue> ItemsToRead() {
+        if (GetType() != typeof(DreamList))
+            return new(CopyToArray());
+
+        var count = Items.Length; // Closes holes
+        return count == 0 ? ArraySegment<DreamValue>.Empty : new(StoredValues!, 0, count);
     }
 
     public virtual DreamValue[] CopyToArray() {
         return GetType() == typeof(DreamList)
-            ? _values?.ToArray() ?? []
+            ? Items.ToArray()
             : EnumerateValues().ToArray();
     }
 
     public IEnumerable<KeyValuePair<DreamValue, DreamValue>> EnumerateAssocValues() {
-        if (_values == null)
-            yield break;
-
-        foreach (var value in _values) {
-            if (_associativeValues?.TryGetValue(value, out var associativeValue) is true) {
+        var count = Items.Length;
+        for (var i = 0; i < count && i < StoredCount; i++) {
+            var value = StoredValues![i];
+            if (Assoc?.TryGetValue(value, out var associativeValue) is true) {
                 yield return new(value, associativeValue);
             } else {
                 yield return new(value, DreamValue.Null);
@@ -541,10 +679,11 @@ public class DreamList : DreamObject, IDreamList {
         if (GetType() != typeof(DreamList))
             return false;
 
-        count = _values?.Count ?? 0;
+        var items = Items;
+        count = items.Length;
         if (count > 0) {
             rented = System.Buffers.ArrayPool<DreamValue>.Shared.Rent(count);
-            _values!.CopyTo(rented);
+            items.CopyTo(rented);
         }
 
         return true;
@@ -552,12 +691,12 @@ public class DreamList : DreamObject, IDreamList {
 
     /// <summary>The same copy as <see cref="CopyAssocValues"/>, into an empty dictionary the caller reuses</summary>
     public void CopyAssocValuesTo(Dictionary<DreamValue, DreamValue> target) {
-        if (_associativeValues is null)
+        if (Assoc is not { } assoc)
             return;
 
-        target.EnsureCapacity(_associativeValues.Count);
+        target.EnsureCapacity(assoc.Count);
         // Deleted keys are all equal to null. Keep the first one; do not throw.
-        foreach (var (key, value) in _associativeValues)
+        foreach (var (key, value) in assoc)
             target.TryAdd(key, value);
     }
 
@@ -565,17 +704,17 @@ public class DreamList : DreamObject, IDreamList {
 
     /// <summary>The associations, read only: change them through the list</summary>
     public IReadOnlyDictionary<DreamValue, DreamValue> GetAssociativeValues() {
-        return (IReadOnlyDictionary<DreamValue, DreamValue>?)_associativeValues ?? NoAssociations;
+        return (IReadOnlyDictionary<DreamValue, DreamValue>?)Assoc ?? NoAssociations;
     }
 
     /// <summary>For tests: null without associations, else if they are in the small form</summary>
-    public bool? AssocIsSmall => _associativeValues?.IsSmall;
+    public bool? AssocIsSmall => Assoc?.IsSmall;
 
     [MustDisposeResource]
     public virtual DreamValue GetValue(DreamValue key) {
         if (key.TryGetValueAsInteger(out int keyInteger)) {
-            var values = _values;
-            if (values == null || keyInteger < 1 || keyInteger > values.Count)
+            var values = Items;
+            if ((uint)(keyInteger - 1) >= (uint)values.Length)
                 throw new DMException("list index out of bounds");
 
             var value = values[keyInteger - 1]; //1-indexed
@@ -584,7 +723,7 @@ public class DreamList : DreamObject, IDreamList {
             return value;
         }
 
-        if (_associativeValues?.TryGetValue(key, out DreamValue assocValue) is true) {
+        if (Assoc?.TryGetValue(key, out DreamValue assocValue) is true) {
             assocValue.IncRef();
             return assocValue;
         }
@@ -594,49 +733,50 @@ public class DreamList : DreamObject, IDreamList {
 
     public virtual void SetValue(DreamValue key, DreamValue value, bool allowGrowth = false) {
         if (key.TryGetValueAsInteger(out int keyInteger)) {
-            if (keyInteger < 1 || (!allowGrowth && keyInteger > (_values?.Count ?? 0)))
+            if (keyInteger < 1 || (!allowGrowth && keyInteger > Items.Length))
                 throw new DMException("list index out of bounds");
 
-            var values = Values;
-            while (keyInteger > values.Count) {
-                values.Add(DreamValue.Null);
+            while (keyInteger > Items.Length) {
+                AddItem(DreamValue.Null);
             }
 
             value.IncRef();
+            var values = ToWrite(StoredCount);
             var replaced = values[keyInteger - 1];
+            values[keyInteger - 1] = value;
 
             // Replacing an item drops its association, even when another copy of it is still in the list. Left behind,
             // L[key] = x would later find the stale association and update it without ever putting key back in the
             // list, which is how TGMC's keys_held lost every held key after enough direction changes.
-            if (_associativeValues?.Remove(replaced, out var replacedAssociation) is true)
+            if (RemoveAssoc(replaced, out var replacedAssociation))
                 replacedAssociation.DecRef();
 
             CountRemove(replaced);
             CountAdd(value);
             replaced.DecRef();
-            values[keyInteger - 1] = value;
         } else {
-            if (_associativeValues?.TryGetValue(key, out var oldValue) is true) {
+            var assoc = AssocToWrite();
+            if (assoc?.TryGetValue(key, out var oldValue) is true) {
                 value.IncRef();
+                assoc[key] = value;
                 oldValue.DecRef();
-                _associativeValues[key] = value;
                 UpdateTracyContentsMemory();
                 return;
             }
 
             var hint = CurrentSizeHint;
-            if (_associativeValues == null) {
+            if (assoc == null) {
                 // An empty list with room was made with a size, as an assoc list literal is.
                 // Make room for all its keys now. The cap keeps a large pooled list from asking too much.
-                var capacity = _values is { Count: 0 } values ? Math.Clamp(values.Capacity, 1, 256) : 1;
+                var capacity = StoredCount == 0 && StoredValues != null ? Math.Clamp(StoredValues.Length, 1, 256) : 1;
                 // A list() filled by a proc whose lists mostly get more than 3 keys: room for the size they reach,
                 // not growth by steps. A proc whose lists stay small never gets the room (its score stays down).
                 // The size goes down a quarter for each new table, so a proc that stops making big lists stops
                 // paying for room it does not use.
                 if (hint != null) {
-                    if (_values == null && hint.Score > 0 && hint.Capacity > 3) {
+                    if (StoredValues == null && hint.Score > 0 && hint.Capacity > 3) {
                         capacity = hint.Capacity;
-                        _values = new List<DreamValue>(capacity);
+                        StoredValues = new DreamValue[capacity];
                         hint.Capacity -= hint.Capacity >> 2;
                     }
 
@@ -644,23 +784,22 @@ public class DreamList : DreamObject, IDreamList {
                         hint.Score--;
                 }
 
-                _associativeValues = new AssocTable(capacity);
+                assoc = new AssocTable(capacity);
+                Assoc = assoc;
             }
 
             // When each item has an association, a key that is not in the table is not in the list: no search
-            bool inList = _associativeValues.Count == (_values?.Count ?? 0) && Countable(key)
-                ? false
-                : ContainsValue(key);
+            bool inList = (assoc.Count != Items.Length || !Countable(key)) && ContainsValue(key);
             if (!inList) {
-                Values.Add(key);
+                AddItem(key);
                 CountAdd(key);
                 key.IncRef();
             }
 
             value.IncRef();
-            _associativeValues[key] = value;
+            assoc[key] = value;
             if (hint != null) {
-                var keys = _associativeValues.Count;
+                var keys = assoc.Count;
                 if (keys == 4 && hint.Score < 8)
                     hint.Score += 2;
                 if (keys > hint.Capacity && keys <= MaxSizeHint)
@@ -672,16 +811,21 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     /// <summary>
-    /// As values.LastIndexOf(value). A live object equals only a reference to itself, so it is found by
-    /// reference and the items' objects are not read (List.LastIndexOf reads each one to see if it is deleted).
+    /// As List.LastIndexOf(value). A live object equals only a reference to itself, so it is found by
+    /// reference and the items' objects are not read (LastIndexOf reads each one to see if it is deleted).
     /// </summary>
-    private static int LastIndexOfValue(List<DreamValue> values, DreamValue value) {
-        if (value.Type != DreamValue.DreamValueType.DreamObject || value.GetRawDreamObject() is not { Deleted: false } obj)
-            return values.LastIndexOf(value);
+    private static int LastIndexOfValue(Span<DreamValue> values, DreamValue value) {
+        if (value.Type != DreamValue.DreamValueType.DreamObject || value.GetRawDreamObject() is not { Deleted: false } obj) {
+            for (int i = values.Length - 1; i >= 0; i--) {
+                if (values[i].Equals(value))
+                    return i;
+            }
 
-        var span = CollectionsMarshal.AsSpan(values);
-        for (int i = span.Length - 1; i >= 0; i--) {
-            if (span[i].IsReferenceTo(obj))
+            return -1;
+        }
+
+        for (int i = values.Length - 1; i >= 0; i--) {
+            if (values[i].IsReferenceTo(obj))
                 return i;
         }
 
@@ -691,7 +835,7 @@ public class DreamList : DreamObject, IDreamList {
     public virtual void RemoveValue(DreamValue value) {
         // The counts, when there are some, tell at once that the value is not in the list
         ref var count = ref Unsafe.NullRef<int>();
-        var counts = _valueCounts;
+        var counts = (_extra as LongExtra)?.Counts;
         if (counts != null && Countable(value)) {
             count = ref CollectionsMarshal.GetValueRefOrNullRef(counts, value);
             if (Unsafe.IsNullRef(ref count)) {
@@ -700,14 +844,12 @@ public class DreamList : DreamObject, IDreamList {
             }
         }
 
-        int valueIndex = _values != null ? LastIndexOfValue(_values, value) : -1;
+        int valueIndex = LastIndexOfValue(Items, value);
         if (valueIndex != -1) {
-            if (_associativeValues?.TryGetValue(value, out var associatedValue) is true)  {
+            if (RemoveAssoc(value, out var associatedValue))
                 associatedValue.DecRef();
-                _associativeValues.Remove(value);
-            }
 
-            _values!.RemoveAt(valueIndex);
+            RemoveItems(valueIndex, 1);
             if (!Unsafe.IsNullRef(ref count)) {
                 if (CountsToChange() != null && --count <= 0)
                     counts!.Remove(value);
@@ -722,36 +864,36 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual void AddValue(DreamValue value) {
-        Values.Add(value);
-        CountAdd(value);
+        AddItem(value);
+        if (_extra != null)
+            CountAdd(value);
         value.IncRef();
         UpdateTracyContentsMemory();
     }
 
     //Does not include associations
     public virtual bool ContainsValue(DreamValue value) {
-        var countable = Countable(value);
-        if (countable && _store is HoledStore holed && holed.TryIndexedContains(value, out var indexed))
-            return indexed;
+        if (_extra is LongExtra extra && Countable(value)) {
+            if (extra.Removed != null && extra.Removed.TryIndexedContains(RawItems, value, out var indexed))
+                return indexed;
 
-        if (_valueCounts is { } counts && countable) {
-            counts.Changes = 0;
-            return counts.ContainsKey(value);
+            if (extra.Counts is { } had) {
+                had.Changes = 0;
+                return had.ContainsKey(value);
+            }
         }
 
-        var values = _values;
-        if (values == null)
-            return false;
-
-        if (values.Count >= 64 && countable) {
-            counts = new ItemCounts(values.Count);
+        var values = Items;
+        if (values.Length >= 64 && Countable(value)) {
+            var counts = new ItemCounts(values.Length);
             foreach (var item in values)
                 CollectionsMarshal.GetValueRefOrAddDefault(counts, item, out _)++;
 
-            _valueCounts = counts;            return counts.ContainsKey(value);
+            Long.Counts = counts;
+            return counts.ContainsKey(value);
         }
 
-        for (int i = 0; i < values.Count; i++) {
+        for (int i = 0; i < values.Length; i++) {
             if (values[i].Equals(value))
                 return true;
         }
@@ -760,18 +902,18 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual bool ContainsKey(DreamValue value) {
-        return _associativeValues != null && _associativeValues.ContainsKey(value);
+        return Assoc?.ContainsKey(value) is true;
     }
 
     /// <summary>The position of value, or 0. A list matches a list with the same items, as in BYOND.</summary>
     public virtual int FindValue(DreamValue value, int start = 1, int end = 0) {
-        if (_values == null)
+        var values = Items;
+        if (values.Length == 0)
             return 0;
-        if (end == 0 || end > _values.Count) end = _values.Count + 1;
+        if (end == 0 || end > values.Length) end = values.Length + 1;
 
         if (start >= 1) {
             // Numbers and text match only by Equals(). Compare in place, without the list and vector checks.
-            var values = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_values);
             if (value.TryGetValueAsFloat(out var number)) {
                 for (int i = start; i < end; i++) {
                     if (values[i - 1].TryGetValueAsFloat(out var item) && item.Equals(number))
@@ -794,10 +936,10 @@ public class DreamList : DreamObject, IDreamList {
         value.TryGetValueAsDreamList(out var valueList);
         value.TryGetValueAsDreamObject<DreamObjectVector>(out var valueVector);
         for (int i = start; i < end; i++) {
-            if (_values[i - 1].Equals(value)) return i;
-            if (valueVector != null && _values[i - 1].TryGetValueAsDreamObject<DreamObjectVector>(out var itemVector) && itemVector.SameAs(valueVector))
+            if (values[i - 1].Equals(value)) return i;
+            if (valueVector != null && values[i - 1].TryGetValueAsDreamObject<DreamObjectVector>(out var itemVector) && itemVector.SameAs(valueVector))
                 return i;
-            if (valueList != null && _values[i - 1].TryGetValueAsDreamList(out var itemList) && SameItems(itemList, valueList))
+            if (valueList != null && values[i - 1].TryGetValueAsDreamList(out var itemList) && SameItems(itemList, valueList))
                 return i;
         }
 
@@ -824,37 +966,45 @@ public class DreamList : DreamObject, IDreamList {
             0 => 1,
             _ => start
         };
-        var count = _values?.Count ?? 0;
+        var count = Items.Length;
         if (end == 0 || end > (count + 1)) end = count + 1;
 
-        // When end > start, the range is in the list, so _values is not null
-        if (_associativeValues != null) {
-            for (int i = start; i < end; i++) {
-                var key = _values![i - 1];
-
-                if (_associativeValues.Remove(key, out var assocValue)) {
-                    assocValue.DecRef();
-                }
-            }
-        }
-
         if (end > start) {
-            if (end - start == count)
-                _valueCounts = null;
+            var cutCount = end - start;
+            if (cutCount == count && _extra is LongExtra extra)
+                extra.Counts = null;
 
-            for (int i = start; i < end; i++) {
-                CountRemove(_values![i - 1]);
-                _values![i - 1].DecRef();
+            // Let go of them once they are out: Del() of one can look at the list
+            if (cutCount == 1) {
+                var value = Items[start - 1];
+                RemoveItems(start - 1, 1);
+                LetGo(value);
+            } else {
+                var cut = System.Buffers.ArrayPool<DreamValue>.Shared.Rent(cutCount);
+                Items.Slice(start - 1, cutCount).CopyTo(cut);
+                RemoveItems(start - 1, cutCount);
+                for (var i = 0; i < cutCount; i++)
+                    LetGo(cut[i]);
+
+                Array.Clear(cut, 0, cutCount);
+                System.Buffers.ArrayPool<DreamValue>.Shared.Return(cut);
             }
-
-            _values!.RemoveRange(start - 1, end - start);
         }
 
         UpdateTracyContentsMemory();
     }
 
+    /// <summary>An item was cut from the list</summary>
+    private void LetGo(DreamValue value) {
+        if (RemoveAssoc(value, out var assocValue))
+            assocValue.DecRef();
+        if (_extra != null)
+            CountRemove(value);
+        value.DecRef();
+    }
+
     public virtual void Insert(int index, DreamValue value) {
-        Values.Insert(index - 1, value);
+        InsertItem(index - 1, value);
         CountAdd(value);
         value.IncRef();
         UpdateTracyContentsMemory();
@@ -863,9 +1013,11 @@ public class DreamList : DreamObject, IDreamList {
     public virtual void Swap(int index1, int index2) {
         // Exchanged in place: associations belong to the keys and move with them. Going through SetValue would drop
         // them, since replacing an item by index discards its association.
-        if (_values != null && index1 >= 1 && index2 >= 1 && index1 <= _values.Count && index2 <= _values.Count) {
+        var count = Items.Length;
+        if (index1 >= 1 && index2 >= 1 && index1 <= count && index2 <= count) {
             // The same items, so the counts stay right
-            (_values[index1 - 1], _values[index2 - 1]) = (_values[index2 - 1], _values[index1 - 1]);
+            var values = ToWrite(count);
+            (values[index1 - 1], values[index2 - 1]) = (values[index2 - 1], values[index1 - 1]);
             return;
         }
 
@@ -876,9 +1028,12 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual void Resize(int size) {
-        var count = _values?.Count ?? 0;
+        var count = Items.Length;
         if (size > count) {
-            (_values ??= new List<DreamValue>(size)).EnsureCapacity(size);
+            if (StoredValues == null)
+                StoredValues = new DreamValue[size];
+            else
+                ToWrite(size);
 
             for (int i = count; i < size; i++) {
                 AddValue(DreamValue.Null);
@@ -896,7 +1051,7 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual int GetLength() {
-        return _values?.Count ?? 0;
+        return Items.Length;
     }
 
     public override string ToString() {
@@ -934,7 +1089,7 @@ public class DreamList : DreamObject, IDreamList {
         if (!Profiler.IsActivated())
             return;
 
-        var valueCount = (_values?.Count ?? 0) + (_associativeValues?.Count ?? 0);
+        var valueCount = StoredCount + (Assoc?.Count ?? 0);
         var totalSize = Unsafe.SizeOf<DreamList>() + valueCount * Unsafe.SizeOf<DreamValue>();
 
         TracyContentsMemoryId?.ReleaseMemory();
@@ -956,7 +1111,7 @@ public class DreamList : DreamObject, IDreamList {
     public static bool TryGetOperandAssoc(IDreamList list, DreamValue key, out DreamValue assoc) {
         if (list is DreamList dreamList) {
             // Read the field, not GetAssociativeValues(), which would add an empty table to a list without one
-            if (dreamList._associativeValues != null && dreamList._associativeValues.TryGetValue(key, out assoc))
+            if (dreamList.Assoc != null && dreamList.Assoc.TryGetValue(key, out assoc))
                 return true;
         } else if (list.GetAssociativeValues().TryGetValue(key, out assoc) && !assoc.IsNull) {
             return true;
@@ -1097,8 +1252,8 @@ public class DreamList : DreamObject, IDreamList {
         var secondValues = secondList.EnumerateValues().ToList();
 
         // Read the fields, not GetAssociativeValues(), which would add an empty table to a list without one
-        var firstListAssoc = _associativeValues;
-        var secondListAssoc = secondList._associativeValues;
+        var firstListAssoc = Assoc;
+        var secondListAssoc = secondList.Assoc;
 
         for (var i = 0; i < firstValues.Count; i++) {
             // Starting with 516, equivalence checks assoc values

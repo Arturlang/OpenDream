@@ -179,7 +179,7 @@ namespace OpenDreamRuntime.Procs.Native {
         /// negative positions count from the end and End past the end clamps. Glue that is not text is "".
         /// </summary>
         public static string Join(IDreamList list, DreamValue glueValue, int start, int end) {
-            List<DreamValue> values = list.GetValues();
+            var values = list is DreamList plain ? plain.ItemsToRead() : new ArraySegment<DreamValue>(list.CopyToArray());
             if (!glueValue.TryGetValueAsString(out var glue))
                 glue = string.Empty;
 

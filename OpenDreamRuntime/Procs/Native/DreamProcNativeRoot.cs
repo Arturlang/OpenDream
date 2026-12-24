@@ -4652,16 +4652,14 @@ internal static class DreamProcNativeRoot {
                 return new DreamValue(cutCount);
             }
 
-            var values = list.GetValues();
+            var values = list.CopyToArray();
             var assocValues = list.GetAssociativeValues();
 
             // Nuke any keys without values
-            if (values.Count != assocValues.Count) {
-                for (var index = 0; index < values.Count; index++) {
-                    var val = values[index];
+            if (values.Length != assocValues.Count) {
+                foreach (var val in values) {
                     if (!assocValues.ContainsKey(val)) {
                         cutCount += 1;
-                        index -= 1;
                         list.RemoveValue(val);
                     }
                 }

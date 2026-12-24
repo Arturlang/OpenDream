@@ -38,7 +38,28 @@ public class DreamObject {
     [Access(typeof(DreamObject))]
     public int RefCount = 1; // Starts at 1 because the code creating us is considered to hold a ref to us now
 
-    private bool _runningDel;
+    [Flags]
+    private enum State : byte {
+        RunningDel = 1,
+        SharesStorage = 2,
+        RefTaken = 4
+    }
+
+    // A byte for all, as the bools above leave room for one
+    private State _state;
+
+    /// <summary>For a list: other lists have the same array of items</summary>
+    private protected bool SharesStorage {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => (_state & State.SharesStorage) != 0;
+        set => _state = value ? _state | State.SharesStorage : _state & ~State.SharesStorage;
+    }
+
+    /// <summary>The game got a ref() of it, and can look it up with that later</summary>
+    internal bool RefTaken {
+        get => (_state & State.RefTaken) != 0;
+        set => _state = value ? _state | State.RefTaken : _state & ~State.RefTaken;
+    }
 
     public virtual bool ShouldCallNew => true;
 
@@ -77,10 +98,12 @@ public class DreamObject {
     /// objects on a full station, a fifth of the heap. The slots are kept sorted so a
     /// lookup is a binary search: an instance holds only a handful of the variables its
     /// type declares, so most reads miss and fall through, and a miss has to be cheap.
+    ///
+    /// A list has no variables of its own: _varSlots stays null and the other two are its items.
     /// </summary>
     private int[]? _varSlots;
-    private DreamValue[]? _varValues;
-    private int _varCount;
+    private protected DreamValue[]? StoredValues;
+    private protected int StoredCount;
 
     /// <summary>
     /// Fields that few objects use. They are kept here, not on the object, to make each object smaller.
@@ -211,16 +234,16 @@ public class DreamObject {
         DreamRefManager.DeleteRef(RefId);
         ObjectDefinition.TreeEntry.LiveCount--;
 
-        ObjectDefinition.NoteWrittenVars(_varCount);
-        for (var i = 0; i < _varCount; i++)
-            _varValues![i].DecRef();
+        ObjectDefinition.NoteWrittenVars(StoredCount);
+        for (var i = 0; i < StoredCount; i++)
+            StoredValues![i].DecRef();
 
         //we release all relevant information, making this a very tiny object
         Tag = null;
         Deleted = true;
         _varSlots = null;
-        _varValues = null;
-        _varCount = 0;
+        StoredValues = null;
+        StoredCount = 0;
         if (_rare?.VarsList is { } varsList) {
             varsList.DecRef();
             varsList.Delete();
@@ -256,7 +279,7 @@ public class DreamObject {
             return;
 
         if (Deleting) {
-            if (_runningDel)
+            if ((_state & State.RunningDel) != 0)
                 return;
 
             HandleDeletion();
@@ -281,10 +304,10 @@ public class DreamObject {
         if (slot < 0)
             return false;
 
-        if (_varCount > 0) {
+        if (_varSlots != null) {
             var index = IndexOfSlot(slot);
             if (index >= 0)
-                return _varValues![index].IsTruthy();
+                return StoredValues![index].IsTruthy();
         }
 
         return defaultTruthy;
@@ -341,11 +364,11 @@ public class DreamObject {
             // Don't bother running Del() if there's no code in it
             var datumBaseProc = delProc is DMProc {Bytecode.Length: 0};
             if (!datumBaseProc) {
-                _runningDel = true;
+                _state |= State.RunningDel;
                 try {
                     DreamThread.Run(delProc, this, null).Dispose();
                 } finally {
-                    _runningDel = false;
+                    _state &= ~State.RunningDel;
                 }
             }
         }
@@ -359,11 +382,11 @@ public class DreamObject {
         }
 
         // Things that leave it let go of it. It must not go before the last one has.
-        _runningDel = true;
+        _state |= State.RunningDel;
         try {
             DeleteContents();
         } finally {
-            _runningDel = false;
+            _state &= ~State.RunningDel;
         }
 
         if (Deleted)
@@ -397,31 +420,31 @@ public class DreamObject {
     }
 
     /// <summary>Bytes of the var arrays, and of the plain lists that only a var of this object holds (MemoryCensus)</summary>
-    internal (long Vars, long Lists) MeasureVars() {
-        if (_varSlots == null || _varValues == null)
+    public (long Vars, long Lists) MeasureVars() {
+        if (_varSlots == null || StoredValues == null)
             return (0, 0);
 
         long lists = 0;
-        for (var i = 0; i < _varCount; i++) {
-            if (_varValues[i].Type == DreamValue.DreamValueType.DreamObject &&
-                _varValues[i].GetRawDreamObject() is DreamList { RefCount: 1 } list)
+        for (var i = 0; i < StoredCount; i++) {
+            if (StoredValues[i].Type == DreamValue.DreamValueType.DreamObject &&
+                StoredValues[i].GetRawDreamObject() is DreamList { RefCount: 1 } list)
                 lists += list.MeasureStorage().Bytes;
         }
 
         // Two arrays, 24 bytes of header each
-        return (48 + _varSlots.Length * sizeof(int) + _varValues.Length * (long)Unsafe.SizeOf<DreamValue>(), lists);
+        return (48 + _varSlots.Length * sizeof(int) + StoredValues.Length * (long)Unsafe.SizeOf<DreamValue>(), lists);
     }
 
     /// <summary>For the census: each var this object set and if it is the type's default; then a hash of all, how many, slots</summary>
     internal (ulong Hash, int Count, int Slots) ReadStoredVars(Action<int, DreamValue, bool> read) {
         var hash = (ulong)ObjectDefinition.TreeEntry.Id;
-        for (var i = 0; i < _varCount; i++) {
-            var value = _varValues![i];
+        for (var i = 0; i < StoredCount; i++) {
+            var value = StoredValues![i];
             hash = Memory.MemoryCensus.Mix(Memory.MemoryCensus.Mix(hash, (uint)_varSlots![i]), (uint)value.SameHash() + 1UL);
-            read(_varSlots[i], value, value.IsSameAs(ObjectDefinition.GetSlotDefault(_varSlots[i])));
+            read(_varSlots[i], value, ObjectDefinition.TryGetSlotDefault(_varSlots[i], out var initial) && value.IsSameAs(initial));
         }
 
-        return (hash, _varCount, _varSlots?.Length ?? 0);
+        return (hash, StoredCount, _varSlots?.Length ?? 0);
     }
 
     /// <summary>
@@ -431,7 +454,7 @@ public class DreamObject {
     private int IndexOfSlot(int slot) {
         var slots = _varSlots;
         var low = 0;
-        var high = _varCount - 1;
+        var high = StoredCount - 1;
 
         while (low <= high) {
             var mid = (low + high) >> 1;
@@ -456,10 +479,10 @@ public class DreamObject {
             return false;
         }
 
-        if (_varCount > 0) {
+        if (_varSlots != null) {
             var index = IndexOfSlot(slot);
             if (index >= 0) {
-                value = _varValues![index];
+                value = StoredValues![index];
                 return true;
             }
         }
@@ -472,18 +495,18 @@ public class DreamObject {
     /// again. Used when a turf changes type in place.
     /// </summary>
     protected void ClearInstanceVariables() {
-        for (var i = 0; i < _varCount; i++)
-            _varValues![i].DecRef();
+        for (var i = 0; i < StoredCount; i++)
+            StoredValues![i].DecRef();
 
         // The arrays are kept: a turf that changed type is given variables again at once.
-        _varCount = 0;
+        StoredCount = 0;
     }
 
     /// <summary>Gives another object of the same definition each var this one set (a turf that moves to a ship)</summary>
     public void CopyInstanceVariablesTo(DreamObject other) {
         DebugTools.Assert(other.ObjectDefinition == ObjectDefinition);
-        for (var i = 0; i < _varCount; i++)
-            other.SetSlotValue(_varSlots![i], _varValues![i]);
+        for (var i = 0; i < StoredCount; i++)
+            other.SetSlotValue(_varSlots![i], StoredValues![i]);
     }
 
     public bool HasVariable(string name) {
@@ -510,8 +533,8 @@ public class DreamObject {
     }
 
     internal IEnumerable<(string Name, DreamValue Value)> EnumerateStoredVariablesForDebug() {
-        for (var i = 0; i < _varCount; i++)
-            yield return (ObjectDefinition.GetVarSlotName(_varSlots![i]), _varValues![i]);
+        for (var i = 0; _varSlots != null && i < StoredCount; i++)
+            yield return (ObjectDefinition.GetVarSlotName(_varSlots![i]), StoredValues![i]);
     }
 
     protected virtual bool TryGetVar(string varName, [MustDisposeResource] out DreamValue value) {
@@ -612,10 +635,10 @@ public class DreamObject {
 
     /// <summary>The value of a declared slot: the instance's own, else the type's initial value</summary>
     private DreamValue GetSlotValue(int slot) {
-        if (_varCount > 0) {
+        if (_varSlots != null) {
             var index = IndexOfSlot(slot);
             if (index >= 0)
-                return _varValues![index];
+                return StoredValues![index];
         }
 
         return ObjectDefinition.GetSlotDefault(slot);
@@ -647,12 +670,18 @@ public class DreamObject {
     }
 
     private void SetSlotValue(int slot, DreamValue value) {
+        DebugTools.Assert(this is not DreamList, "Lists have no vars");
+        if (value.Type == 0)
+            value = DreamValue.Null;
         value.IncRef();
+        StoreSlot(slot, value);
+    }
 
+    private void StoreSlot(int slot, DreamValue value) {
         var index = IndexOfSlot(slot);
         if (index >= 0) {
-            _varValues![index].DecRef();
-            _varValues[index] = value;
+            StoredValues![index].DecRef();
+            StoredValues[index] = value;
             return;
         }
 
@@ -662,22 +691,22 @@ public class DreamObject {
             // while it is set up grew ten times by 4, each time with two new arrays and a copy of all of them.
             var start = Math.Clamp(ObjectDefinition.WrittenVarsHint, 4, 96);
             _varSlots = new int[start];
-            _varValues = new DreamValue[start];
-        } else if (_varCount == _varSlots.Length) {
+            StoredValues = new DreamValue[start];
+        } else if (StoredCount == _varSlots.Length) {
             // By half, not double: this layout exists to keep slack small
-            var grown = _varCount + Math.Max(4, _varCount / 2);
+            var grown = StoredCount + Math.Max(4, StoredCount / 2);
             Array.Resize(ref _varSlots, grown);
-            Array.Resize(ref _varValues, grown);
+            Array.Resize(ref StoredValues, grown);
         }
 
-        if (insertAt < _varCount) {
-            Array.Copy(_varSlots, insertAt, _varSlots, insertAt + 1, _varCount - insertAt);
-            Array.Copy(_varValues!, insertAt, _varValues!, insertAt + 1, _varCount - insertAt);
+        if (insertAt < StoredCount) {
+            Array.Copy(_varSlots, insertAt, _varSlots, insertAt + 1, StoredCount - insertAt);
+            Array.Copy(StoredValues!, insertAt, StoredValues!, insertAt + 1, StoredCount - insertAt);
         }
 
         _varSlots[insertAt] = slot;
-        _varValues![insertAt] = value;
-        _varCount++;
+        StoredValues![insertAt] = value;
+        StoredCount++;
     }
 
     #endregion Variables

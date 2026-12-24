@@ -32,6 +32,44 @@ public sealed class AssocTable : IReadOnlyDictionary<DreamValue, DreamValue> {
             _entries = new Entry[Math.Max(capacity, 1)];
     }
 
+    /// <summary>More than one list has it, so it must not change: a list that is to change takes a <see cref="Clone"/></summary>
+    public bool Shared;
+
+    public AssocTable Clone() {
+        var clone = new AssocTable(1) { _count = _count, _entries = (Entry[]?)_entries?.Clone() };
+        if (_dict != null)
+            clone._dict = new Dictionary<DreamValue, DreamValue>(_dict);
+        return clone;
+    }
+
+    /// <summary>Gives back room for more keys. Only the small form: a Dictionary is sized in big steps anyway.</summary>
+    public void Trim() {
+        if (_dict == null && _entries!.Length > Math.Max(_count, 1))
+            Array.Resize(ref _entries, Math.Max(_count, 1));
+    }
+
+    /// <summary>If the other has the same keys and values in the same order. False when either is a Dictionary.</summary>
+    public bool IsSameAs(AssocTable other) {
+        if (_dict != null || other._dict != null || _count != other._count)
+            return false;
+
+        for (var i = 0; i < _count; i++) {
+            ref var a = ref _entries![i];
+            ref var b = ref other._entries![i];
+            if (a.Hash != b.Hash || !a.Key.IsSameAs(b.Key) || !a.Value.IsSameAs(b.Value))
+                return false;
+        }
+
+        return true;
+    }
+
+    public int SameHash() {
+        var hash = _count;
+        for (var i = 0; i < _count; i++)
+            hash = HashCode.Combine(hash, _entries![i].Hash, _entries[i].Value.SameHash());
+        return hash;
+    }
+
     public int Count => (_dict?.Count ?? 0) + _count;
 
     /// <summary>About how many bytes the table takes</summary>

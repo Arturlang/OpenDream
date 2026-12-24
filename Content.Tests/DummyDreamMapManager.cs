@@ -92,9 +92,7 @@ public sealed partial class DummyDreamMapManager : IDreamMapManager {
 
     public DreamList CreateTurfsBlock(int startX, int startY, int startZ, int endX, int endY, int endZ) {
         int valueCount = (endX - startX + 1) * (endY - startY + 1) * (endZ - startZ + 1);
-        var values = new List<DreamValue>(valueCount);
-        CollectionsMarshal.SetCount(values, valueCount);
-        var valueSpan = CollectionsMarshal.AsSpan(values);
+        var values = new DreamValue[valueCount];
         var valueIndex = 0;
 
         for (int z = startZ; z <= endZ; z++) {
@@ -102,7 +100,7 @@ public sealed partial class DummyDreamMapManager : IDreamMapManager {
 
             for (int y = startY; y <= endY; y++) {
                 for (int x = startX; x <= endX; x++) {
-                    valueSpan[valueIndex++] = new(cells[x - 1, y - 1].Turf);
+                    values[valueIndex++] = new(cells[x - 1, y - 1].Turf);
                 }
             }
         }
