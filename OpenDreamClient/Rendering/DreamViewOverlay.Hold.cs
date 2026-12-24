@@ -144,6 +144,7 @@ internal sealed partial class DreamViewOverlay {
         // (TG-17). The next frame is drawn too (no last view to match).
         if (!NothingMovesByItself()) {
             _drawnView = null;
+            _holdReady = false;
             _lastFullDraw = _gameTiming.RealTime;
             NoPlaneKeys();
             return false;
@@ -156,12 +157,31 @@ internal sealed partial class DreamViewOverlay {
             if (HoldMissWanted)
                 HoldMisses["view (no keys)"] = HoldMisses.GetValueOrDefault("view (no keys)") + 1;
             HoldKeysSkipped++;
+            _holdReady = false;
             _drawnView = null;
             _lastFullDraw = _gameTiming.RealTime;
             NoPlaneKeys();
             return false;
         }
 
+        if (ChangeHoldOn) {
+            foreach (var plane in Planes.Values)
+                holdable &= plane.Enabled;
+            var same = SameAsLastFrame() && _drawnView == view;
+            if (ListVerifyOn)
+                CheckChangeHold(same);
+            if (same && holdable) {
+                ChangeHolds++;
+                return true;
+            }
+
+            _drawnView = view;
+            _lastFullDraw = _gameTiming.RealTime;
+            NoPlaneKeys();
+            return false;
+        }
+
+        _holdReady = false;
         foreach (var sprite in _spriteContainer) {
             var drawPlane = sprite.IsPlaneMaster || string.IsNullOrEmpty(sprite.RenderTarget) ? sprite.Plane : int.MinValue;
             if (!AddKey(sprite, false))
@@ -196,6 +216,25 @@ internal sealed partial class DreamViewOverlay {
         (_drawnKeys, _frameKeys) = (_frameKeys, _drawnKeys);
         _lastFullDraw = _gameTiming.RealTime;
         return false;
+    }
+
+    private uint _checkedFrame;
+
+    /// <summary>Compares every sprite to the last frame too. They all have to be the same if nothing seemed to change.</summary>
+    private void CheckChangeHold(bool same) {
+        _frameKeys.Count = 0;
+        foreach (var sprite in _spriteContainer) {
+            AddKey(sprite, false);
+            if (sprite.KeepTogetherGroup == null)
+                continue;
+            foreach (var member in sprite.KeepTogetherGroup)
+                AddKey(member, true);
+        }
+
+        if (same && _checkedFrame == _changeFrame - 1 && !SameKeys())
+            NoteListDiffer("the last image was kept, but a sprite changed");
+        (_drawnKeys, _frameKeys) = (_frameKeys, _drawnKeys);
+        _checkedFrame = _changeFrame;
     }
 
     /// <summary>Second map controls drawn in full and held, since start (test probe)</summary>
@@ -246,6 +285,8 @@ internal sealed partial class DreamViewOverlay {
 
     private bool NothingMovesByItself() {
         foreach (var sprite in _spriteContainer) {
+            if (sprite.InList) // Those never do
+                continue;
             if (sprite.Particles != null || sprite.Flick != null)
                 return false;
             if (sprite.KeepTogetherGroup == null)

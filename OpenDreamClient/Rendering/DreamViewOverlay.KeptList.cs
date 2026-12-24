@@ -130,6 +130,7 @@ internal sealed partial class DreamViewOverlay {
         // They might still be in use by the last drawn frame
         _drawnMetaData.AddRange(_listAll);
         _listAll.Clear();
+        _listVersion++;
         _listGone = 0;
     }
 
@@ -530,6 +531,7 @@ internal sealed partial class DreamViewOverlay {
         if (_listGone == 0 && _listAdds.Count == 0)
             return;
 
+        _listVersion++;
         ListPutIn += _listAdds.Count;
         ListTakenOut += _listGone;
         _listAdds.Sort();

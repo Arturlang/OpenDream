@@ -1369,6 +1369,7 @@ internal static partial class TestProbeHook {
                         foreach (var source in Enum.GetValues<Rendering.SpriteChanges.Source>())
                             noted[source.ToString()] = Rendering.SpriteChanges.Counts[(int)source];
                         Write(resources, root, id, new() {
+                            ["change_holds"] = DreamViewOverlay.ChangeHolds, ["change_hold_checks"] = DreamViewOverlay.ChangeHoldChecks,
                             ["screen_kept"] = DreamViewOverlay.ScreenFramesKept, ["screen_checked"] = DreamViewOverlay.ScreenChecked,
                             ["screen_differ"] = DreamViewOverlay.ScreenDiffer,
                             ["sort_ms"] = DreamViewOverlay.SortTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency,

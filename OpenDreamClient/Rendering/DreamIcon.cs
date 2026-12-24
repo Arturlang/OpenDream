@@ -2069,6 +2069,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (value)
                 _movementStart = gameTiming.CurTime;
             MovementChanged();
+            TellOwner();
         }
     }
 

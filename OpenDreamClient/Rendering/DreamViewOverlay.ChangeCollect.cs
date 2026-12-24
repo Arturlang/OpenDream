@@ -140,6 +140,7 @@ internal sealed partial class DreamViewOverlay {
 
         ChangeFrames++;
         _changeFrame++;
+        _changeNoted = false;
         if (SpriteChanges.Overflow || map != _changeMap || gridUid != _changeGrid)
             StopChanges();
         var fresh = !_changesStarted;
@@ -272,6 +273,7 @@ internal sealed partial class DreamViewOverlay {
     private void QueueWatchers(WatchKey key) {
         if (_watches.Of(key) is not { } watchers)
             return;
+        _changeNoted = true;
         foreach (var watcher in watchers) {
             if (watcher is Track track)
                 QueueTrack(track);
@@ -307,6 +309,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         if (near) {
+            _changeNoted = true;
             EntitiesInView.Add(uid);
             AddTrack(uid, sprite);
             return;
@@ -554,6 +557,7 @@ internal sealed partial class DreamViewOverlay {
         if (looks == _sharedLooksSeen && areas == _areaVersionSeen)
             return;
 
+        _changeNoted = true;
         var areasChanged = areas != _areaVersionSeen;
         _sharedLooksSeen = looks;
         _areaVersionSeen = areas;
