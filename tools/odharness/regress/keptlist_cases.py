@@ -295,6 +295,7 @@ def run_changedrop(case, golden, odh, Probe, ProbeError, server_log):
         try:
             p.send("keptlist", "drop", "off")
             _use(p, True)
+            p.send("keptlist", "reset")  # KEPT_LIST=1 would count the wrong frames made here
         except Exception:  # noqa: BLE001 - the client may be gone
             pass
     return fails
