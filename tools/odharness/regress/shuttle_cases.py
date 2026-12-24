@@ -1147,9 +1147,10 @@ def run_shuttlebounce(case, golden, odh, Probe, ProbeError):
                 print(f"  {case}: {label}: server after the film: x {r[0]:.3f}, velocity {r[3]:.3f},{r[4]:.3f}, time {r[7]}")
                 if r[0] - 3.5 < 15.5 - 0.01:
                     fails.append(f"{case}: {label}: server pose {r[0]:.3f}: in the wall")
-                # Restitution 0.1, then damping 0.05 a second for up to 3 s
-                if not 0.07 * CRASH_SPEED <= r[3] <= 0.1 * CRASH_SPEED or abs(r[4]) > 0.01:
-                    fails.append(f"{case}: {label}: velocity after the hit {r[3]:.3f},{r[4]:.3f}, want {0.07 * CRASH_SPEED:.2f}-{0.1 * CRASH_SPEED:.2f},0")
+                # Restitution 0.1. Damping of 0.05 a second takes 0.05 off for each tile flown since, however long the film
+                speed = r[3] + 0.05 * (r[0] - 3.5 - 15.5)
+                if not 0.08 * CRASH_SPEED <= speed <= 0.1 * CRASH_SPEED or abs(r[4]) > 0.01:
+                    fails.append(f"{case}: {label}: velocity off the wall {speed:.3f},{r[4]:.3f}, want {0.08 * CRASH_SPEED:.2f}-{0.1 * CRASH_SPEED:.2f},0")
 
         # Slow approach by the door, touch, dock (SS14: docking airlocks are fixtures, ships touch and dock)
         mark = len(fly_log(0))
