@@ -427,33 +427,30 @@ internal partial class DreamViewOverlay {
     /// wall and sees along it, round its corner)</summary>
     public const int NearByondReach = 2;
 
-    /// <summary>The tiles BYOND's rule shows within <see cref="NearByondReach"/> of the eye's tile, bit
-    /// (dy + 2) * 5 + (dx + 2); the eye's tile (for the shading)</summary>
-    private int _nearByondBits;
-    private Vector2i _nearByondEye;
+    /// <summary>The tiles BYOND's rule shows from each of <see cref="RaySight.EyeTiles"/>, for the shading (see
+    /// <see cref="RaySight.ByondRound"/>)</summary>
+    private readonly int[] _nearByondBits = new int[4];
 
-    private void NearByondTiles(ViewAlgorithm.Tile?[,] tiles, int eyeIndex, Vector2i origin, int width, int height) {
-        var (ex, ey) = _raySight.EyeTile;
-        _nearByondEye = new Vector2i(ex, ey);
-        _nearByondBits = 0;
+    private void NearByondTiles(ViewAlgorithm.Tile?[,] tiles, Vector2i origin, int width, int height) {
         const int r = NearByondReach;
-        _raySight.ByondAcross(ex - r, ey - r, ex + r, ey + r);
-        for (var dx = -r; dx <= r; dx++) {
-            for (var dy = -r; dy <= r; dy++) {
-                if (!_raySight.ByondSeen(eyeIndex, ex + dx, ey + dy))
+        for (var t = 0; t < _raySight.EyeTileCount; t++) {
+            var (ex, ey, _) = _raySight.EyeTiles[t];
+            var bits = _raySight.ByondRound(ex, ey, r);
+            for (var at = 0; at < (2 * r + 1) * (2 * r + 1); at++) {
+                if ((bits & 1 << at) == 0)
                     continue;
-                int i = ex + dx - origin.X, j = ey + dy - origin.Y;
+                int x = ex + at % (2 * r + 1) - r, y = ey + at / (2 * r + 1) - r;
+                int i = x - origin.X, j = y - origin.Y;
                 var inside = i >= 0 && j >= 0 && i < width && j < height;
                 // Whole tiles of the eye grid alone: another grid's tiles do not line up with these, so there the
                 // shading's smooth edge
-                if (inside && tiles[i, j] is not { NoTile: false })
-                    continue;
-                if (OtherGridAt(new Vector2(ex + dx, ey + dy)))
-                    continue;
-                _nearByondBits |= 1 << ((dy + r) * (2 * r + 1) + dx + r);
-                if (inside)
+                if ((inside && tiles[i, j] is not { NoTile: false }) || OtherGridAt(new Vector2(x, y)))
+                    bits &= ~(1 << at);
+                else if (inside)
                     _rayPartSeen[i, j] = true;
             }
+
+            _nearByondBits[t] = bits;
         }
     }
 
@@ -567,7 +564,7 @@ internal partial class DreamViewOverlay {
             if (_rayPartSeen.GetLength(0) != width || _rayPartSeen.GetLength(1) != height)
                 _rayPartSeen = new bool[width, height];
             _raySight.PartSeenFill(origin.X, origin.Y, _rayPartSeen);
-            NearByondTiles(tiles, eyeIndex, origin, width, height);
+            NearByondTiles(tiles, origin, width, height);
             for (var i = 0; i < width; i++) {
                 for (var j = 0; j < height; j++) {
                     if (tiles[i, j] is { } tile)

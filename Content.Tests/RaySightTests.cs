@@ -260,6 +260,35 @@ public sealed class RaySightTests {
                 Assert.That(boxed.Seen(0, x, y), Is.EqualTo(plain.Seen(0, x, y)), $"{x},{y}");
     }
 
+    /// <summary>What goes by whole tiles is mixed by how much the eye is over each, with no jump at a tile's edge and
+    /// nothing for a wall</summary>
+    [Test]
+    public void EyeTilesFadeOverAStep() {
+        var sight = new RaySight();
+        sight.AddGrid(0, 0, 0, 0, 0, (x, y) => x == 1);
+
+        double On(double x, double y, int tileX, int tileY) {
+            sight.SetEyePoint(0, x, y);
+            var sum = 0.0;
+            var found = 0.0;
+            for (var i = 0; i < sight.EyeTileCount; i++) {
+                var tile = sight.EyeTiles[i];
+                sum += tile.Weight;
+                if (tile.X == tileX && tile.Y == tileY)
+                    found = tile.Weight;
+            }
+
+            Assert.That(sum, Is.EqualTo(1).Within(1e-9));
+            return found;
+        }
+
+        Assert.That(On(0, 5, 0, 5), Is.EqualTo(1));
+        Assert.That(On(0, 5.25, 0, 5), Is.EqualTo(0.75).Within(1e-9));
+        Assert.That(On(0, 5.51, 0, 5), Is.EqualTo(On(0, 5.49, 0, 5)).Within(0.03));
+        Assert.That(On(0.3, 5, 0, 5), Is.EqualTo(1));
+        Assert.That(On(0.3, 5, 1, 5), Is.EqualTo(0));
+    }
+
     /// <summary>
     /// BYOND's rule across grids (ByondAcross) on a host and a ship on whole tiles at a quarter turn, eye on the host
     /// and on board: each tile as BYOND's algorithm (ViewAlgorithm) gives on the two grids' walls merged. Random

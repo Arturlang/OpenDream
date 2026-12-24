@@ -8,42 +8,50 @@ uniform highp vec2 eye; // the eye as drawn now, view tiles
 uniform highp vec4 area; // the quad: first corner and size, view tiles
 uniform highp float maskOut; // 1: what is seen as grey, white seen (for the feather passes)
 uniform highp float hiddenShow; // the share of the lit picture left where nothing is seen (SIGHT-25)
-// Beside a wall's corner the eye also looks from just past it (RaySight.LeanDirs): up to 4 points, view tiles
+// Beside a wall's corner the eye also looks from just past it (RaySight.LeanPoints): up to 4 points, view tiles
 uniform highp vec4 lean01;
 uniform highp vec4 lean23;
-uniform highp float leanCount;
-// Tiles BYOND's rule shows within 2 of the eye's tile (nearEye): bit (dy + 2) * 5 + dx + 2, bits 0-14 in x, 15-24 in y
-uniform highp vec2 nearBits;
-uniform highp vec2 nearEye;
+uniform highp vec4 leanWeight;
+// Tiles BYOND's rule shows within 2 of each tile the eye is over (zw): bit (dy + 2) * 5 + dx + 2, bits 0-14 in x, 15-24
+// in y. As the eye glides from tile to tile their weights change, so these fade over the step.
+uniform highp vec4 near0;
+uniform highp vec4 near1;
+uniform highp vec4 near2;
+uniform highp vec4 near3;
+uniform highp vec4 nearWeight;
 #include "/Shaders/engine_walls.swsl"
 
-bool nearByond(highp vec2 p) {
-    highp vec2 d = floor(p + 0.5) - nearEye;
+highp float nearByond(highp vec2 p, highp vec4 near) {
+    highp vec2 d = floor(p + 0.5) - near.zw;
     if (abs(d.x) > 2.0 || abs(d.y) > 2.0)
-        return false;
+        return 0.0;
     highp float bit = (d.y + 2.0) * 5.0 + d.x + 2.0;
-    highp float word = bit < 15.0 ? nearBits.x : nearBits.y;
+    highp float word = bit < 15.0 ? near.x : near.y;
     highp float shift = bit < 15.0 ? bit : bit - 15.0;
-    return mod(floor(word / exp2(shift)), 2.0) > 0.5;
+    return mod(floor(word / exp2(shift)), 2.0) > 0.5 ? 1.0 : 0.0;
 }
 
 void fragment() {
     // UV.y goes up the map here (the quad is drawn into a flipped render target)
     highp vec2 p = area.xy + UV * area.zw;
-    if (nearByond(p))
+    highp float nearSeen = dot(nearWeight, vec4(nearByond(p, near0), nearByond(p, near1), nearByond(p, near2), nearByond(p, near3)));
+    if (nearSeen >= 0.999)
         discard;
     // The eye as a small square, then each lean point as one line (one seenAreaSized call: engine_walls.swsl)
     highp float seen = 0.0;
-    bool leans = false;
+    highp float leanSeen = 0.0;
     for (int j = 0; j < 5; j++) {
-        if (j == 1)
-            leans = seen < 0.999 && leanCount > 0.5;
-        if (j > 0 && !(leans && leanCount > float(j) - 0.5))
+        highp float weight = j == 0 ? 1.0 : (j == 1 ? leanWeight.x : (j == 2 ? leanWeight.y : (j == 3 ? leanWeight.z : leanWeight.w)));
+        if (weight < 0.001 || seen >= 0.999 || leanSeen >= 0.999)
             break;
         highp vec2 from = j == 0 ? eye : (j == 1 ? lean01.xy : (j == 2 ? lean01.zw : (j == 3 ? lean23.xy : lean23.zw)));
         highp float v = seenAreaSized(from, p, j == 0 ? softEdge : 0.0);
-        seen = j == 0 ? v : max(seen, v);
+        if (j == 0)
+            seen = v;
+        else
+            leanSeen += weight * v;
     }
+    seen = max(max(seen, nearSeen), min(leanSeen, 1.0));
     if (seen >= 0.999)
         discard;
     if (maskOut > 0.5)

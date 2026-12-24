@@ -164,7 +164,7 @@ public sealed partial class RaySight {
         _clearSeen.Clear();
         _clearPartSeen.Clear();
         _eyeSamples = 0;
-        LeanDirs = 0;
+        LeanCount = 0;
         _eyeX = x;
         _eyeY = y;
         _eyeGridX = x;
@@ -198,24 +198,56 @@ public sealed partial class RaySight {
         }
 
         // Beside the corner of a wall the eye looks past it, as BYOND's rule sees the tiles round a wall one stands by
-        LeanDirs = 0;
-        for (var i = 0; i < 4; i++) {
-            int dx = (i & 1) == 0 ? -1 : 1, dy = (i & 2) == 0 ? -1 : 1;
-            if (!LeanCorner(g, _eyeX, _eyeY, dx, dy))
-                continue;
-            LeanDirs |= 1 << i;
-            (_sampleGridX[_eyeSamples], _sampleGridY[_eyeSamples]) = (_eyeX + dx * LeanReach, _eyeY + dy * LeanReach);
-            (_sampleWX[_eyeSamples], _sampleWY[_eyeSamples]) = ToWorld(g, _eyeX + dx * LeanReach, _eyeY + dy * LeanReach);
-            _eyeSamples++;
+        SetEyeTiles(g, x, y);
+        LeanCount = 0;
+        for (var t = 0; t < EyeTileCount; t++) {
+            var (tileX, tileY, weight) = EyeTiles[t];
+            for (var i = 0; i < 4 && LeanCount < LeanPoints.Length; i++) {
+                int dx = (i & 1) == 0 ? -1 : 1, dy = (i & 2) == 0 ? -1 : 1;
+                if (!LeanCorner(g, tileX, tileY, dx, dy))
+                    continue;
+                double px = tileX + dx * LeanReach, py = tileY + dy * LeanReach;
+                LeanPoints[LeanCount++] = (px, py, weight);
+                (_sampleGridX[_eyeSamples], _sampleGridY[_eyeSamples]) = (px, py);
+                (_sampleWX[_eyeSamples], _sampleWY[_eyeSamples]) = ToWorld(g, px, py);
+                _eyeSamples++;
+            }
         }
     }
+
+    /// <summary>The clear tiles the eye is over, the one it's most over first, and how much it's over each (1 in
+    /// all). What goes by whole tiles is mixed by these, so that it fades from tile to tile as the eye glides.</summary>
+    public readonly (int X, int Y, double Weight)[] EyeTiles = new (int, int, double)[4];
+    public int EyeTileCount { get; private set; }
+
+    private void SetEyeTiles(Grid g, double x, double y) {
+        EyeTileCount = 0;
+        int lowX = (int)Math.Floor(x), lowY = (int)Math.Floor(y);
+        var sum = 0.0;
+        for (var i = 0; i < 4; i++) {
+            int tileX = lowX + (i & 1), tileY = lowY + (i >> 1);
+            var weight = (1 - Math.Abs(x - tileX)) * (1 - Math.Abs(y - tileY));
+            var own = tileX == _eyeX && tileY == _eyeY;
+            if (!own && (weight < 0.01 || Opaque(g, tileX, tileY, int.MinValue, 0)))
+                continue;
+            sum += weight;
+            EyeTiles[EyeTileCount++] = (tileX, tileY, weight);
+        }
+
+        for (var i = 0; i < EyeTileCount; i++)
+            EyeTiles[i].Weight /= sum;
+        Array.Sort(EyeTiles, 0, EyeTileCount, HeaviestFirst);
+    }
+
+    private static readonly Comparer<(int X, int Y, double Weight)> HeaviestFirst =
+        Comparer<(int X, int Y, double Weight)>.Create((a, b) => b.Weight.CompareTo(a.Weight));
 
     /// <summary>How far from the eye tile's centre the eye looks past a wall's corner (just into the diagonal tile)</summary>
     public const double LeanReach = 0.55;
 
-    /// <summary>Diagonals the eye looks past a wall corner to, bit i: dx = i &amp; 1 ? 1 : -1, dy = i &amp; 2 ? 1 : -1
-    /// (the vision shader's lean points)</summary>
-    public int LeanDirs { get; private set; }
+    /// <summary>The points the eye looks past a wall corner from, in its grid's tiles (the vision shader's lean points)</summary>
+    public readonly (double X, double Y, double Weight)[] LeanPoints = new (double, double, double)[4];
+    public int LeanCount { get; private set; }
 
     /// <summary>The eye's tile (of the eye's grid)</summary>
     public (int X, int Y) EyeTile => (_eyeX, _eyeY);

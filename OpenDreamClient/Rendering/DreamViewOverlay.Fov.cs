@@ -83,31 +83,28 @@ internal sealed partial class DreamViewOverlay {
         _probeFovTile = eyeTile.GridIndices;
         var low = eyeTile.GridIndices - _tileInfoEyeIndex;
         _fovArea = Box2.FromDimensions(new Vector2(low.X - 0.5f, low.Y - 0.5f), new Vector2(_tileInfo.GetLength(0), _tileInfo.GetLength(1)));
-        // The lean points of the tiles' eye (RaySight.SetEyePoint), so the shading and the tiles drawn agree
-        _fovLeanCount = 0;
-        _fovNear = Vector2.Zero;
+        // The lean points and near tiles of the tiles' eye (RaySight.SetEyePoint), so the shading and the tiles drawn agree
+        _fovLeanWeight = _fovNearWeight = Vector4.Zero;
         if (_raySightReady && _tileInfoRays && _rayPart) {
-            _fovNear = new Vector2(_nearByondBits & 0x7FFF, _nearByondBits >> 15);
-            _fovNearEye = _nearByondEye;
-        }
+            for (var i = 0; i < _raySight.LeanCount; i++) {
+                var (x, y, weight) = _raySight.LeanPoints[i];
+                _fovLean[i] = new Vector2((float)x, (float)y);
+                _fovLeanWeight[i] = (float)weight;
+            }
 
-        if (_raySightReady && _tileInfoRays) {
-            var (ex, ey) = _raySight.EyeTile;
-            for (var i = 0; i < 4; i++) {
-                if ((_raySight.LeanDirs & (1 << i)) == 0)
-                    continue;
-                _fovLean[_fovLeanCount++] = new Vector2(ex + ((i & 1) == 0 ? -1 : 1) * (float)RaySight.LeanReach,
-                    ey + ((i & 2) == 0 ? -1 : 1) * (float)RaySight.LeanReach);
+            for (var i = 0; i < _raySight.EyeTileCount; i++) {
+                var (x, y, weight) = _raySight.EyeTiles[i];
+                _fovNear[i] = new Vector4(_nearByondBits[i] & 0x7FFF, _nearByondBits[i] >> 15, x, y);
+                _fovNearWeight[i] = (float)weight;
             }
         }
 
         _fovReady = true;
     }
 
-    private Vector2 _fovNear;
-    private Vector2i _fovNearEye;
+    private readonly Vector4[] _fovNear = new Vector4[4];
     private readonly Vector2[] _fovLean = new Vector2[4];
-    private int _fovLeanCount;
+    private Vector4 _fovLeanWeight, _fovNearWeight;
 
     /// <summary>The eye level's own light plane (tg: each level of a stack has its plane offset); 0: none</summary>
     private int FovPlane(EntityUid eyeGrid) {
@@ -437,9 +434,12 @@ internal sealed partial class DreamViewOverlay {
         _fovShader.SetParameter("hiddenShow", HiddenShow);
         _fovShader.SetParameter("softSamples", _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f);
         _fovShader.SetParameter("eye", _fovEye);
-        _fovShader.SetParameter("leanCount", (float)_fovLeanCount);
-        _fovShader.SetParameter("nearBits", _fovNear);
-        _fovShader.SetParameter("nearEye", (Vector2)_fovNearEye);
+        _fovShader.SetParameter("leanWeight", _fovLeanWeight);
+        _fovShader.SetParameter("nearWeight", _fovNearWeight);
+        _fovShader.SetParameter("near0", _fovNear[0]);
+        _fovShader.SetParameter("near1", _fovNear[1]);
+        _fovShader.SetParameter("near2", _fovNear[2]);
+        _fovShader.SetParameter("near3", _fovNear[3]);
         _fovShader.SetParameter("lean01", new Vector4(_fovLean[0].X, _fovLean[0].Y, _fovLean[1].X, _fovLean[1].Y));
         _fovShader.SetParameter("lean23", new Vector4(_fovLean[2].X, _fovLean[2].Y, _fovLean[3].X, _fovLean[3].Y));
         _fovShader.SetParameter("area", new Vector4(_fovArea.Left, _fovArea.Bottom, _fovArea.Width, _fovArea.Height));
