@@ -5,6 +5,8 @@
 take: exit 0 when taken, 1 when another owner still holds it after WAIT_S. free: exit 1 when another owner holds it.
 The lock is a folder with owner.txt (NAME) and info.json: the owner's PID and start time, the PIDs above it, and the
 game server the round started. It is stale only when the owner process and that server are both gone.
+Waiters stand in a queue (one file each beside the lock): the lock goes to the one that has waited longest. A waiter
+whose process is gone loses its place. Wait with WAIT_S, not in a loop of takes: each take starts at the end.
 
 A take from the command line ends at once, so its owner is the program that ran the shell (the agent's or the
 terminal's process). A harness run in the same script as the take counts as the same owner; from another shell, set
@@ -17,6 +19,7 @@ from pathlib import Path
 _COPIES = Path("E:/GithubRepos/_agent-copies")
 LOCK = Path(os.environ.get("ODH_ROUND_LOCK_DIR")
             or (_COPIES if _COPIES.is_dir() else Path(tempfile.gettempdir())) / ".tg-round.lock")
+QUEUE = LOCK.with_name(LOCK.name + ".queue")
 NO_INFO_STALE_S = 45 * 60  # a lock made by an older copy of this file, which wrote no PID
 SHELLS = {"bash.exe", "sh.exe", "python.exe", "python3.exe", "pythonw.exe", "py.exe", "cmd.exe", "pwsh.exe",
           "powershell.exe", "timeout.exe", "env.exe", "nohup.exe", "time.exe", "tee.exe"}
@@ -116,16 +119,33 @@ def age():
         return 0.0
 
 
+def waiters():
+    """[(ticket file, name)] of the live waiters, the longest wait first"""
+    got = []
+    for f in sorted(QUEUE.glob("*.json")):
+        try:
+            t = json.loads(f.read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        if running(t["proc"]):
+            got.append((f, t["name"]))
+        else:
+            f.unlink(missing_ok=True)
+    return got
+
+
 def describe():
+    line = [n for _, n in waiters()]
+    tail = f"; waiting: {', '.join(line)}" if line else ""
     if not LOCK.exists():
-        return "free"
+        return "free" + tail
     i = info()
     text = f"held by '{owner()}' for {age() / 60:.1f} min"
     if i:
         text += f", PID {i['owner'][0]} {'runs' if running(i['owner']) else 'is gone'}"
         if i.get("game"):
             text += f", server {i['game'][0]} {'runs' if running(i['game']) else 'is gone'}"
-    return text
+    return text + tail
 
 
 def stale():
@@ -158,8 +178,11 @@ def _write(name, i):
     (LOCK / "info.json").write_text(json.dumps(i), "utf-8")
 
 
-def _take(name, record):
+def _take(name, record, ticket):
     with _Mutex():
+        first = waiters()[:1]
+        if first and first[0][0] != ticket:
+            return False
         if LOCK.exists():
             if not stale():
                 return False
@@ -173,15 +196,24 @@ def _take(name, record):
 def take(name, wait_s=0.0, record=None, every=5.0):
     """True when taken. Waits up to wait_s for another owner"""
     record = record or {"owner": [os.getpid(), started(os.getpid())]}
-    end, said = time.time() + wait_s, 0.0
-    while not _take(name, record):
-        if time.time() >= end:
-            return False
-        if time.time() - said > 60:
-            said = time.time()
-            print(f"round lock: waits, {describe()}", flush=True)
-        time.sleep(min(every, max(0.1, end - time.time())))
-    return True
+    end, said, ticket = time.time() + wait_s, 0.0, None
+    try:
+        while not _take(name, record, ticket):
+            if time.time() >= end:
+                return False
+            if not ticket:
+                with _Mutex():
+                    QUEUE.mkdir(parents=True, exist_ok=True)
+                    ticket = QUEUE / f"{time.time_ns():020d}_{os.getpid()}.json"
+                    ticket.write_text(json.dumps({"name": name, "proc": [os.getpid(), started(os.getpid())]}), "utf-8")
+            if time.time() - said > 60:
+                said = time.time()
+                print(f"round lock: waits, {describe()}", flush=True)
+            time.sleep(min(every, max(0.1, end - time.time())))
+        return True
+    finally:
+        if ticket:
+            ticket.unlink(missing_ok=True)
 
 
 def set_game(pid):
