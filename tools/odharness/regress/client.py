@@ -10403,21 +10403,52 @@ def _cap_quick(case, golden):
     return []
 
 
-# Only for harness_check capcut, never in the suite
-if os.environ.get("ODH_CAP_SELFTEST") == "1":
+def _cap_tree(case, golden):
+    """harness_check killrun: a child, a detached child, and that one's child; their PIDs into ODH_CAP_TREE"""
+    import safestart
+    safestart.take_lock("captree")
+    nap = [sys.executable, "-I", "-c", "import time; time.sleep(600)"]
+    more = ("import os, subprocess, sys, time\n"
+            f"p = subprocess.Popen({nap!r})\n"
+            "open(os.environ['ODH_CAP_TREE'], 'a').write(f'{os.getpid()} {p.pid} ')\ntime.sleep(600)")
+    p = subprocess.Popen(nap)
+    with open(os.environ["ODH_CAP_TREE"], "a") as f:
+        f.write(f"{p.pid} ")
+    subprocess.Popen([sys.executable, "-I", "-c", more],
+                     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS)
+    time.sleep(600)
+
+
+def _cap_bad(case, golden):
+    return [f"{case}: always"]
+
+
+def _cap_flaky(case, golden):
+    """Fails the first time, passes after"""
+    mark = Path(os.environ["ODH_CAP_TREE"] + f".{case}")
+    if mark.exists():
+        return []
+    mark.write_text("", "utf-8")
+    return [f"{case}: first run"]
+
+
+# Only for harness_check capcut, killrun and suitecount, never in the suite
+SELFTEST = os.environ.get("ODH_CAP_SELFTEST") == "1"
+if SELFTEST:
     CASES.clear()
-    CASES.update(capquick=_cap_quick, capsleep=_cap_sleep, capafter=_cap_quick)
+    CASES.update(capquick=_cap_quick, capsleep=_cap_sleep, capafter=_cap_quick, captree=_cap_tree, capbad=_cap_bad,
+                 capflaky=_cap_flaky, caplimit=_cap_flaky)
 
 
-# --shards: run after the parallel phase, one at a time (films, frame times, wall-clock limits): SOLO and the drift and
-# walk films
-TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "diagwalk", "restpush", "shuttlewalk",
-                # a worst-frame limit of 3 ms (3.37 ms beside two shards)
-                "glideburst",
-                # live tiles a frame, a mean over 1 s of sleeps: the frame rate changes the mix (87.4, limit 87)
-                "turfbakecount",
-                # the display's FPS against a 1 s probe count, frame under 200 ms (a 652 ms frame beside two shards)
-                "perfdisplay"}
+# --shards: cases with a limit on time, frames or frame rate. One that fails beside the other shards and passes alone is
+# no failure (it is counted and named)
+TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "diagwalk", "restpush", "shuttlewalk", "glideburst",
+                "turfbakecount", "perfdisplay", "soundburst", "lookchurn", "outlinelag", "agentswap"}
+# --shards: run after the parallel phase, one at a time
+QUIET = {"glideburst", "soundburst",  # start one busy process per core, which slows every other shard
+         "turfbakecount", "perfdisplay", "fpscap", "soundcheck", "movelag"}  # limits close to what a loaded PC gives
+if SELFTEST:
+    TIMED, QUIET = {"caplimit"}, {"capafter", "capsleep"}
 # --shards: kept in one shard. The mobswap cases write and delete the same 16 files in the shared RscCache
 # (screendel loads them there too: iconwait in another shard found them warm).
 SHARD_GROUPS = [{"coldrsc", "iconwait", "preload", "preloadbusy", "preloadtotal", "preloadslow", "preloadresume",

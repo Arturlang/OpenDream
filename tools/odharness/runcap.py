@@ -12,15 +12,22 @@ this runner started (subprocess calls are recorded here) and the slot's harness 
 files at the start (scene processes too: the suite stops those at its end anyway), prints the report and exits
 with CAP_EXIT. A runner started under a capped runner (gate -> client.py, shards) gets the parent's deadline
 less a margin (ODH_CAP_DEADLINE), so the inner report comes first.
+
+The runner puts itself in a Windows job (procjob.py): every process it starts, at any depth and detached too, is in
+it. At the cap all of them are stopped before the report; when the runner itself is killed, Windows ends them. A run
+with --keep leaves them only after a normal end. A runner whose shell was killed (a stopped background task) ends too.
 """
-import os, re, subprocess, sys, threading, time
+import atexit, os, re, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import procjob  # noqa: E402
+import roundlock  # noqa: E402
 from probe import read_state, state_file  # noqa: E402
 
 CAP_EXIT = 124
+STOPPED_EXIT = 125
 DEFAULT_MIN = 30.0
 MARGIN_S = 20  # an inner runner stops this much before its parent
 PID_KEY = re.compile(r"(^|_)(client2?|server)$")
@@ -31,6 +38,7 @@ _Popen = subprocess.Popen
 
 
 _fired = threading.Event()
+_above = roundlock.ancestors()[:1]  # read at once: a run can wait long for the round lock first
 
 
 class _RecordingPopen(_Popen):
@@ -121,16 +129,29 @@ class Cap:
         self.extra_stop = []  # callables run at the cap (a runner's own cleanup)
         self.start_pids = _state_pids()
         subprocess.Popen = _RecordingPopen
+        self.job = procjob.Job()
+        if "--keep" in sys.argv:
+            atexit.register(self.job.keep)
+        # A program that starts a runner and ends is no reason to stop; a shell waits for its command
+        self.shell = _above[0] if _above and _above[0][2] in ("bash.exe", "sh.exe", "python.exe") else None
         self._stop = threading.Event()
+        atexit.register(self._hold)
         threading.Thread(target=self._watch, daemon=True, name="runcap").start()
 
     def remaining(self):
         return self.deadline - time.time()
 
+    def _hold(self):
+        """The runner's own thread goes no further once the cap was reached: the report and the exit code come from
+        fire()"""
+        if self.fired.is_set():
+            time.sleep(120)
+
     def plan(self, cases):
         self.cases = list(cases)
 
     def case(self, name):
+        self._hold()
         self.current = name
         if not self.quiet:
             el = time.time() - self.t0
@@ -138,6 +159,7 @@ class Cap:
                   flush=True)
 
     def done(self, name, ok, secs=None):
+        self._hold()
         self.results[name] = (ok, secs)
         if self.current == name:
             self.current = None
@@ -150,8 +172,11 @@ class Cap:
             if time.time() >= self.deadline:
                 self.fire()
                 return
+            if self.shell and not roundlock.running(self.shell):
+                self.fire("the shell that started this run is gone")
+                return
 
-    def fire(self):
+    def fire(self, why=None):
         if self.fired.is_set():
             return
         self.fired.set()
@@ -172,29 +197,33 @@ class Cap:
             if (self.start_pids.get((f, k)) != pid or k.startswith("scene")) and _alive(pid):
                 _kill(pid)
                 stopped.append(pid)
+        more, left = self.job.stop_others()
+        stopped += [pid for pid in more if pid not in stopped]
         for fn in self.extra_stop:
             try:
                 fn()
             except Exception as e:  # noqa: BLE001 - the report must still come
                 print(f"[cap] cleanup failed: {e}")
+        roundlock.free()
         el = time.time() - self.t0
         eff = round((self.deadline - self.t0) / 60, 2)
-        out = [f"[cap] {self.name}: wall-clock cap reached after {_fmt(el)} (cap {eff:g} min)"]
+        out = [f"[cap] {self.name}: {why or 'wall-clock cap reached'} after {_fmt(el)} (cap {eff:g} min)"]
         out.append(f"[cap] running: {current or '(between cases)'}")
         for n, (ok, s) in results.items():
             out.append(f"[cap] done: {'PASS' if ok else 'FAIL'} {n}" + (f" ({s:.0f}s)" if s is not None else ""))
         rest = [c for c in self.cases if c not in results and c != current]
         out.append(f"[cap] not run ({len(rest)}): {' '.join(rest)}")
         out.append(f"[cap] stopped PIDs: {' '.join(map(str, stopped)) or 'none'}")
+        out.append(f"[cap] still running: {' '.join(map(str, left)) or 'none'}")
         out.append("[cap] split the run (client.py --shards N, a case list, tgboard --budget/--resume); a run that "
                    "needs more than 30 min is reported to the main session, which asks the user")
-        out.append(f"CAPPED after {eff:g} min")
+        out.append(f"STOPPED: {why}" if why else f"CAPPED after {eff:g} min")
         try:
             real_out.write("\n".join(out) + "\n")
             real_out.flush()
         except Exception:  # noqa: BLE001
             pass
-        os._exit(CAP_EXIT)
+        os._exit(STOPPED_EXIT if why else CAP_EXIT)
 
 
 def start(name, cases=None, quiet=False):
