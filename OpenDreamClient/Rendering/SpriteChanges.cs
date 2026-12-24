@@ -21,8 +21,8 @@ internal static class SpriteChanges {
     /// <summary>Changes noted since start, by source (test probe)</summary>
     public static readonly long[] Counts = new long[10];
 
-    /// <summary>Ignore the changes from one source, to test that the verify pass catches it (test probe)</summary>
-    public static Source? Drop;
+    /// <summary>One bit for each source to ignore, to test that the verify pass catches it (test probe)</summary>
+    public static int Dropped;
 
     public static void Entity(EntityUid uid, Source source) {
         if (!Note(source) || !uid.IsValid())
@@ -45,7 +45,7 @@ internal static class SpriteChanges {
 
     private static bool Note(Source source) {
         Counts[(int)source]++;
-        return Drop != source;
+        return (Dropped & 1 << (int)source) == 0;
     }
 
     // Nobody reads them while the map isn't drawn

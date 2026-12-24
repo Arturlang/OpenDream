@@ -1337,7 +1337,11 @@ internal static partial class TestProbeHook {
                         if (parts.Length > 3 && parts[2] == "break")
                             SetSwitch("DreamViewOverlay.ListBreak", DreamViewOverlay.ListBreak, v => DreamViewOverlay.ListBreak = v, parts[3] == "on");
                         if (parts.Length > 3 && parts[2] == "drop") {
-                            Rendering.SpriteChanges.Drop = Enum.TryParse<Rendering.SpriteChanges.Source>(parts[3], true, out var dropped) ? dropped : null;
+                            Rendering.SpriteChanges.Dropped = 0;
+                            foreach (var name in parts[3].Split(',')) {
+                                if (Enum.TryParse<Rendering.SpriteChanges.Source>(name, true, out var dropped))
+                                    Rendering.SpriteChanges.Dropped |= 1 << (int)dropped;
+                            }
                         }
 
                         if (parts.Length > 2 && parts[2] == "reset") {

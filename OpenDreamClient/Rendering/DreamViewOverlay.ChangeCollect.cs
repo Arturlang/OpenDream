@@ -462,7 +462,7 @@ internal sealed partial class DreamViewOverlay {
         if (looks == _sharedLooksSeen && areas == _areaVersionSeen)
             return;
 
-        var areasChanged = areas != _areaVersionSeen && SpriteChanges.Drop != SpriteChanges.Source.Tile;
+        var areasChanged = areas != _areaVersionSeen;
         _sharedLooksSeen = looks;
         _areaVersionSeen = areas;
         foreach (var watch in _tileWatches.Values)
