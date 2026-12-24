@@ -1701,6 +1701,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>The movables on a tile of another level (on the level's grid itself, not screen objects); one lookup per level and frame</summary>
     private List<EntityUid> VisTurfContents(EntityUid gridUid, Vector2i tile) {
         var map = _xformQuery.GetComponent(gridUid).MapID;
+        if (!_levelSystem.IsHosted(gridUid) && TryIndexedContents(gridUid, map, tile, out var indexed))
+            return indexed;
         if (!_visTurfContents.TryGetValue(gridUid, out var byTile) || !_visTurfGridsLooked.Contains(gridUid)) {
             if (byTile == null) {
                 byTile = new();
@@ -2745,6 +2747,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (tile == null)
                 continue;
             if (tile.NoTile)
+                continue;
+            if (_plainCollect && _changesStarted && !TurfInReach(eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY)))
                 continue;
             if (!tile.IsVisible && (sight & SightFlags.SeeTurfs) == 0) {
                 if (_dimPlane != 0 && !(_listOn && ListTileSame(eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY), true)))

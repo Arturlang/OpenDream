@@ -1357,7 +1357,7 @@ internal static partial class TestProbeHook {
                         }
 
                         var loose = new Dictionary<string, object?>();
-                        foreach (var (k, v) in System.Linq.Enumerable.Take(System.Linq.Enumerable.OrderByDescending(DreamViewOverlay.ListWhy, x => x.Value), 40))
+                        foreach (var (k, v) in System.Linq.Enumerable.Take(System.Linq.Enumerable.OrderByDescending(DreamViewOverlay.ListWhy, x => x.Value), 80))
                             loose[k] = v;
                         var fallback = new Dictionary<string, object?>();
                         foreach (var (k, v) in DreamViewOverlay.ListFallback)

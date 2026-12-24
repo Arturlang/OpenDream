@@ -262,7 +262,8 @@ internal sealed partial class DreamViewOverlay {
                 return false;
             }
 
-            _watchUnsure |= !memberSprite.Icon.TreeReadIsPure();
+            if (!memberSprite.Icon.TreeReadIsPure())
+                _watchUnsure = "item animates";
             var visFlags = memberSprite.Icon.Appearance?.VisFlags ?? VisFlags.None;
             if (!_spriteSystem.IsVisible(memberSprite, null, seeVis, null)) {
                 tree.Add((memberSprite.Icon, memberSprite.Icon.Appearance, -2, (int)visFlags));
@@ -285,14 +286,14 @@ internal sealed partial class DreamViewOverlay {
         List<(DreamIcon, ImmutableAppearance?, int, int)> tree, sbyte seeVis, int depth) {
         WatchPlace(tile, z);
         if (!_levelSystem.TryGetTurfGrid(tile.X, tile.Y, z, out var gridUid, out var grid)) {
-            _watchUnsure = true;
+            _watchUnsure = "no level";
             tree.Add((holder, null, -5, 0));
             return true;
         }
 
         // As ProcessVisTurf: a shuttle's hull over the place shows instead; which tile of which ship is in the tree
         if (ShipTileAt(gridUid, tile, out var shipUid, out var shipGrid, out var shipTile)) {
-            _watchUnsure = true;
+            _watchUnsure = "ship";
             gridUid = shipUid;
             grid = shipGrid;
             tile = shipTile;
@@ -308,8 +309,9 @@ internal sealed partial class DreamViewOverlay {
         }
 
         var turfIcon = TurfIconToDraw(tile, z, (uint)tileRef.Tile.TypeId);
-        _watchUnsure |= turfIcon.Appearance == null || !turfIcon.TreeReadIsPure() ||
-                        !ReferenceEquals(turfIcon, _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId));
+        if (turfIcon.Appearance == null || !turfIcon.TreeReadIsPure() ||
+            !ReferenceEquals(turfIcon, _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId)))
+            _watchUnsure = "turf below";
         var visFlags = turfIcon.Appearance?.VisFlags ?? VisFlags.None;
         tree.Add((turfIcon, null, -7, place.X * 65536 + place.Y));
         tree.Add((turfIcon, null, -8, (int)visFlags));
@@ -324,7 +326,8 @@ internal sealed partial class DreamViewOverlay {
             WatchEntity(entity);
             if (!_spriteQuery.TryGetComponent(entity, out var sprite))
                 continue;
-            _watchUnsure |= !sprite.Icon.TreeReadIsPure();
+            if (!sprite.Icon.TreeReadIsPure())
+                _watchUnsure = "atom below animates";
             if (!_spriteSystem.IsVisible(sprite, null, seeVis, null))
                 continue;
             if (_imagesSystem.TryGetClientImages(entity, null, out _) || _particlesManager.TryGetParticleSystem(entity, out _)) {

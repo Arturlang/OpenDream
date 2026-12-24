@@ -156,6 +156,11 @@ internal partial class DreamViewOverlay {
             var glideY = GlidePad(eyeTile.GridIndices.Y - viewRange.CenterY - 1 - padY, viewRange.Height + 2 + padY * 2, viewBox.Bottom, viewBox.Top);
             if (glideX > 0 || glideY > 0)
                 GlidePadFrames++;
+            if (_changesOn) {
+                glideX = HoldPad(glideX, ref _padX);
+                glideY = HoldPad(glideY, ref _padY);
+            }
+
             padX += glideX;
             padY += glideY;
         }
@@ -245,6 +250,19 @@ internal partial class DreamViewOverlay {
         _tileInfoDirty = false;
         _tileInfoKey = key;
         return _tileInfo;
+    }
+
+    private (int Pad, TimeSpan Used) _padX, _padY;
+
+    /// <summary>
+    /// Keeps the pad for a while. A walking eye needs it for a part of each step, and a new size means working out the
+    /// sight again.
+    /// </summary>
+    private int HoldPad(int need, ref (int Pad, TimeSpan Used) held) {
+        var now = _gameTiming.RealTime;
+        if (need >= held.Pad || now - held.Used > TimeSpan.FromSeconds(0.5))
+            held = (need, now);
+        return held.Pad;
     }
 
     private (EntityUid, Vector2i, int) _tileInfoKey;

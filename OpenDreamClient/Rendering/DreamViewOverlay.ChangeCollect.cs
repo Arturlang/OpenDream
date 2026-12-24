@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
 using Robust.Shared.Map;
@@ -35,7 +36,41 @@ internal sealed partial class DreamViewOverlay {
         public Vector2i Tile;
     }
 
+    /// <summary>The atoms on a level that we see through the floor, by tile. Kept up to date by the changes.</summary>
+    private sealed class LevelIndex {
+        public Box2 Box;
+        public readonly Dictionary<Vector2i, List<EntityUid>> ByTile = new();
+        public readonly Dictionary<EntityUid, Vector2i> TileOf = new();
+
+        public void Put(EntityUid uid, Vector2i tile) {
+            if (TileOf.TryGetValue(uid, out var last)) {
+                if (last == tile)
+                    return;
+                Remove(uid);
+            }
+
+            TileOf.Add(uid, tile);
+            if (!ByTile.TryGetValue(tile, out var list)) {
+                list = new List<EntityUid>();
+                ByTile.Add(tile, list);
+            }
+
+            AddInOrder(list, uid);
+        }
+
+        public void Remove(EntityUid uid) {
+            if (!TileOf.Remove(uid, out var tile))
+                return;
+            var list = ByTile[tile];
+            list.Remove(uid);
+            if (list.Count == 0)
+                ByTile.Remove(tile);
+        }
+    }
+
     private const byte TileNone = 0, TileSeen = 1, TileHidden = 2, TileSeenHidden = 3;
+    /// <summary>Flag of a tile whose atoms may be in view, but whose turf is past the edge of it</summary>
+    private const byte TileFar = 4;
 
     // How far past the lookup box atoms are tracked, so that a walking eye doesn't need a new lookup at each step
     private const float TrackMargin = 3;
@@ -45,6 +80,7 @@ internal sealed partial class DreamViewOverlay {
     private readonly Dictionary<EntityUid, Track> _tracks = new();
     private readonly Dictionary<Vector2i, List<Track>> _tracksOn = new();
     private readonly Stack<List<Track>> _trackLists = new();
+    private readonly Dictionary<EntityUid, LevelIndex> _levelIndexes = new();
     private readonly List<Track> _changedTracks = new(), _busyTracks = new(), _tracksGone = new();
     private readonly HashSet<Vector2i> _changedTiles = new();
     private readonly List<Vector2i> _busyTiles = new();
@@ -69,7 +105,7 @@ internal sealed partial class DreamViewOverlay {
 
     // Set while the sprites of something are made, to note what they depend on
     private Watched? _watching;
-    private bool _watchUnsure;
+    private string? _watchUnsure;
 
     // Totals of what's in the list, for the counters
     private long _listVisTurfs;
@@ -172,6 +208,7 @@ internal sealed partial class DreamViewOverlay {
         _changedTiles.Clear();
         _busyTiles.Clear();
         _maybeOpaque.Clear();
+        _levelIndexes.Clear();
         Array.Clear(_shown);
         _shownVersion = -1;
         _collectBox = default;
@@ -241,6 +278,8 @@ internal sealed partial class DreamViewOverlay {
 
     private void NoteEntityChange(EntityUid uid) {
         QueueWatchers(new WatchKey(uid, default, 0));
+        foreach (var (level, index) in _levelIndexes)
+            IndexEntity(level, index, uid);
         if (!_spriteQuery.TryGetComponent(uid, out var sprite) || !_xformQuery.TryGetComponent(uid, out var xform) ||
             xform.ParentUid != xform.GridUid) {
             EntitiesInView.Remove(uid);
@@ -272,6 +311,40 @@ internal sealed partial class DreamViewOverlay {
         EntitiesInView.Remove(uid);
         if (_tracks.TryGetValue(uid, out var left))
             DropTrack(left);
+    }
+
+    private void IndexEntity(EntityUid level, LevelIndex index, EntityUid uid) {
+        if (_xformQuery.TryGetComponent(uid, out var xform) && xform.ParentUid == level &&
+            _spriteQuery.TryGetComponent(uid, out var sprite) && sprite.ScreenLocation == null) {
+            var place = xform.LocalPosition; // In the grid's tiles
+            var tile = new Vector2i((int)MathF.Floor(place.X + 0.5f), (int)MathF.Floor(place.Y + 0.5f));
+            if (index.Box.Contains((Vector2)tile)) {
+                index.Put(uid, tile);
+                return;
+            }
+        }
+
+        index.Remove(uid);
+    }
+
+    /// <summary>The atoms on a tile of a level that isn't moved or turned, or false if it's too far from the view</summary>
+    private bool TryIndexedContents(EntityUid level, MapId map, Vector2i tile, [NotNullWhen(true)] out List<EntityUid>? found) {
+        found = null;
+        if (!_changesOn || !_trackBox.Contains((Vector2)tile) || !_transformSystem.GetWorldMatrix(level).IsIdentity)
+            return false;
+
+        if (!_levelIndexes.TryGetValue(level, out var index) || index.Box != _trackBox) {
+            index = new LevelIndex { Box = _trackBox };
+            _levelIndexes[level] = index;
+            _visTurfLookup.Clear();
+            // Some are drawn far from their tile
+            _lookupSystem.GetEntitiesIntersecting(map, _trackBox.Enlarged(2), _visTurfLookup, MapLookupFlags);
+            foreach (var uid in _visTurfLookup)
+                IndexEntity(level, index, uid);
+        }
+
+        found = index.ByTile.GetValueOrDefault(tile) ?? NoEntities;
+        return true;
     }
 
     private void LeaveTile(Track track) {
@@ -318,13 +391,13 @@ internal sealed partial class DreamViewOverlay {
     private void StartWatching(Watched watched) {
         ForgetWatched(watched);
         _watching = watched;
-        _watchUnsure = false;
+        _watchUnsure = null;
     }
 
     /// <returns>Whether everything the sprites depend on tells us when it changes</returns>
     private bool EndWatching() {
         _watching = null;
-        return !_watchUnsure;
+        return _watchUnsure == null;
     }
 
     private void WatchEntity(EntityUid uid) {
@@ -333,7 +406,7 @@ internal sealed partial class DreamViewOverlay {
         if (uid.IsValid())
             _watches.Watch(_watching, new WatchKey(uid, default, 0));
         else
-            _watchUnsure = true; // It hasn't arrived yet
+            _watchUnsure = "not arrived";
     }
 
     private void WatchPlace(Vector2i tile, int z) {
@@ -352,7 +425,7 @@ internal sealed partial class DreamViewOverlay {
         if (_watching == null)
             return;
         if (z is < 0 or > 63) {
-            _watchUnsure = true;
+            _watchUnsure = "level";
             return;
         }
 
@@ -365,8 +438,10 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Queues the tiles whose visibility changed, and the atoms on them</summary>
     private void FindShownTiles(ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile, SightFlags sight) {
         var low = eyeTile.GridIndices - _tileInfoEyeIndex;
-        if (_shownVersion == _tileVersion && low == _shownLow && sight == _changeSight)
+        if (_shownVersion == _tileVersion && low == _shownLow && sight == _changeSight && _shownBox == _collectBox)
             return;
+
+        _shownBox = _collectBox;
 
         if (sight != _changeSight) {
             _changeSight = sight;
@@ -394,12 +469,20 @@ internal sealed partial class DreamViewOverlay {
                         state = seeTurfs ? TileSeenHidden : TileHidden;
                 }
 
-                _shown[x, y] = state;
-                if (state != TileNone)
-                    _shownCount++;
                 var at = low + (x, y);
-                if (state != StateIn(_shownLast, _shownLowLast, at))
+                if (state != TileNone) {
+                    if (TurfInReach(at))
+                        _shownCount++;
+                    else
+                        state |= TileFar;
+                }
+
+                _shown[x, y] = state;
+                var last = StateIn(_shownLast, _shownLowLast, at);
+                if ((state & ~TileFar) != (last & ~TileFar))
                     FlipTile(at);
+                else if (state != last)
+                    _changedTiles.Add(at);
             }
         }
 
@@ -411,6 +494,11 @@ internal sealed partial class DreamViewOverlay {
             }
         }
     }
+
+    /// <summary>The sight's tiles reach further past the view than turfs need to be drawn</summary>
+    private bool TurfInReach(Vector2i tile) => _collectBox.Enlarged(0.75f).Contains((Vector2)tile);
+
+    private Box2 _shownBox;
 
     private void FlipTile(Vector2i tile) {
         _changedTiles.Add(tile);
@@ -531,9 +619,8 @@ internal sealed partial class DreamViewOverlay {
 
         FindChangedLooks();
         FindVisShips();
-        // One lookup of a whole level below costs more than those of a few chunks
-        if (_changedTiles.Count < 24)
-            _visTurfArea = new Box2(-1e6f, -1e6f, -1e6f, -1e6f);
+        // Only for the tiles that aren't in the indexes
+        _visTurfArea = new Box2(-1e6f, -1e6f, -1e6f, -1e6f);
         ChangedTilesSeen += _changedTiles.Count;
         ListTilesSkipped += Math.Max(0, _shownCount - _changedTiles.Count);
         foreach (var tile in _changedTiles)
@@ -543,6 +630,8 @@ internal sealed partial class DreamViewOverlay {
 
     private void CollectChangedTile(Vector2i tile, EntityUid gridUid, MapGridComponent grid, int eyeZ, sbyte seeVis) {
         var state = StateIn(_shown, _shownLow, tile);
+        if ((state & TileFar) != 0)
+            state = TileNone;
         var chunk = ListChunkOf(tile);
         var at = TileMarks.IndexOf(tile);
         var turf = chunk.Turfs[at];
@@ -570,6 +659,8 @@ internal sealed partial class DreamViewOverlay {
         var still = state == TileNone || (state == TileHidden && _dimPlane == 0) || plain || (kept && sure);
         if (!still)
             _busyTiles.Add(tile);
+        if (!still && ListWhyOn)
+            NoteBusy("tile", _watchUnsure);
         if (still && !plain && kept) {
             _tileWatches[tile] = watch;
         } else {
@@ -631,8 +722,37 @@ internal sealed partial class DreamViewOverlay {
 
         var still = pre.Kind is PreKind.Hidden or PreKind.Skip || (track.Entry != null && !pre.ImagesOnly);
 
-        if (!still || !sure)
-            _busyTracks.Add(track);
+        if (still && sure)
+            return;
+        _busyTracks.Add(track);
+        if (ListWhyOn)
+            NoteBusy(sprite.Icon.Appearance?.Name + "|" + sprite.Icon.IconState, BusyWhy(track, sprite, pure, kept));
+    }
+
+    private string? BusyWhy(Track track, DMISpriteComponent sprite, bool pure, KeptSprites? kept) {
+        if (!pure)
+            return "animates";
+        if (_watchUnsure != null)
+            return _watchUnsure;
+        if (track.Entry != null)
+            return "list";
+        if (kept == null)
+            return _pre[0].Flick != null ? "flick" : "not kept";
+        if (kept.DrawnTargets.Count > 0)
+            return "drawn target";
+        foreach (var item in kept.Items) {
+            if (item.KeepTogetherGroup != null)
+                return "group";
+            if (!string.IsNullOrEmpty(item.RenderTarget))
+                return "render target";
+        }
+
+        return "moved";
+    }
+
+    private static void NoteBusy(string what, string? why) {
+        var key = $"busy {what}: {why}";
+        ListWhy[key] = ListWhy.GetValueOrDefault(key) + 1;
     }
 
     /// <summary>Applies the pending changes to the list, which still has everything that wasn't looked at</summary>
