@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace OpenDreamRuntime.Objects.Types;
 
@@ -11,7 +13,7 @@ namespace OpenDreamRuntime.Objects.Types;
 /// later matches nothing, not even null.
 /// </summary>
 public sealed class AssocTable : IReadOnlyDictionary<DreamValue, DreamValue> {
-    public const int MaxSmall = 8;
+    public const int MaxSmall = 16;
 
     private struct Entry {
         public DreamValue Key;
@@ -142,14 +144,39 @@ public sealed class AssocTable : IReadOnlyDictionary<DreamValue, DreamValue> {
 
     /// <summary>As dict[key] = value</summary>
     public void Set(DreamValue key, DreamValue value) {
+        if (!TryReplace(key, value, out _))
+            Add(key, value);
+    }
+
+    /// <summary>Sets the value of a key that is here</summary>
+    public bool TryReplace(DreamValue key, DreamValue value, out DreamValue old) {
         if (_dict != null) {
-            _dict[key] = value;
-            return;
+            ref var stored = ref CollectionsMarshal.GetValueRefOrNullRef(_dict, key);
+            if (Unsafe.IsNullRef(ref stored)) {
+                old = default;
+                return false;
+            }
+
+            old = stored;
+            stored = value;
+            return true;
         }
 
         var index = IndexOf(key);
-        if (index >= 0) {
-            _entries![index].Value = value;
+        if (index < 0) {
+            old = default;
+            return false;
+        }
+
+        old = _entries![index].Value;
+        _entries[index].Value = value;
+        return true;
+    }
+
+    /// <summary>For a key that is not here</summary>
+    public void Add(DreamValue key, DreamValue value) {
+        if (_dict != null) {
+            _dict[key] = value;
             return;
         }
 

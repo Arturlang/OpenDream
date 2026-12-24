@@ -823,9 +823,8 @@ public partial class DreamList : DreamObject, IDreamList {
             replaced.DecRef();
         } else {
             var assoc = AssocToWrite();
-            if (assoc?.TryGetValue(key, out var oldValue) is true) {
-                value.IncRef();
-                assoc[key] = value;
+            value.IncRef();
+            if (assoc != null && assoc.TryReplace(key, value, out var oldValue)) {
                 oldValue.DecRef();
                 UpdateTracyContentsMemory();
                 return;
@@ -863,8 +862,7 @@ public partial class DreamList : DreamObject, IDreamList {
                 key.IncRef();
             }
 
-            value.IncRef();
-            assoc[key] = value;
+            assoc.Add(key, value);
             if (hint != null) {
                 var keys = assoc.Count;
                 if (keys == 4 && hint.Score < 8)

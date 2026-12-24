@@ -38,12 +38,12 @@ public sealed partial class DMTests {
     public void AssocListKeepsKeysPastSmallForm() {
         TestFiles(System.IO.Path.Join("Sleeping", "New.dm"), DMTestFlags.NoError, -1);
         var list = _objectTree.CreateList();
-        for (int i = 0; i < 12; i++)
+        for (int i = 0; i < 20; i++)
             list.SetValue(new DreamValue("k" + i), new DreamValue(i));
 
         Assert.That(list.AssocIsSmall, Is.False);
-        Assert.That(list.GetAssociativeValues().Count, Is.EqualTo(12));
-        for (int i = 0; i < 12; i++) {
+        Assert.That(list.GetAssociativeValues().Count, Is.EqualTo(20));
+        for (int i = 0; i < 20; i++) {
             using var value = list.GetValue(new DreamValue("k" + i));
             Assert.That(value, Is.EqualTo(new DreamValue(i)));
         }
@@ -51,7 +51,7 @@ public sealed partial class DMTests {
         list.RemoveValue(new DreamValue("k3"));
         using (var gone = list.GetValue(new DreamValue("k3")))
             Assert.That(gone.IsNull, Is.True);
-        Assert.That(list.GetLength(), Is.EqualTo(11));
+        Assert.That(list.GetLength(), Is.EqualTo(19));
     }
 
     [Test]
@@ -74,7 +74,7 @@ public sealed partial class DMTests {
     [Test]
     public void DeletedObjectKeyMatchesNothing() {
         TestFiles(System.IO.Path.Join("Sleeping", "New.dm"), DMTestFlags.NoError, -1);
-        foreach (var extraKeys in new[] { 2, 12 }) {
+        foreach (var extraKeys in new[] { 2, 20 }) {
             var list = _objectTree.CreateList();
             var obj = _objectTree.CreateObject(_objectTree.Datum);
             list.SetValue(new DreamValue(obj), new DreamValue(7));
