@@ -363,6 +363,7 @@ public sealed partial class DreamMapManager {
         key.Add(ship.Pivot.Y);
         key.Add(ship.SightMotion.Moving ? 1 : 0);
         key.Add(ship.InAir ? 1 : 0);
+        key.Add(ship.Height.Value > 0 ? 1 : 0);
         key.Add(ship.HostZ);
         key.Add(ship.Bounds.Left);
         key.Add(ship.Bounds.Bottom);
@@ -427,9 +428,15 @@ public sealed partial class DreamMapManager {
         }
     }
 
+    private static readonly RaySight.OpaqueAt NoWalls = (_, _) => false;
+
     private int AddRayShip(RaySight sight, DreamObjectGrid ship) {
         var b = ship.Bounds;
         var z = ship.ShipZ;
+        // Up from the ground its walls stand over what's around it. The walls down there still hide what's behind them.
+        if (!SightRays && ship.Height.Value > 0)
+            return sight.AddGrid(ship.State.Position.X, ship.State.Position.Y, ship.State.Angle, ship.Pivot.X, ship.Pivot.Y, NoWalls);
+
         var index = sight.AddGrid(ship.State.Position.X, ship.State.Position.Y, ship.State.Angle, ship.Pivot.X, ship.Pivot.Y,
             (x, y) => InBounds(b, new Vector2i(x, y)) && TryGetCellAt(new Vector2i(x, y), z, out var cell) && ViewCache.IsOpaque(_atomManager, cell));
         if (SeesThrough(ship))

@@ -511,7 +511,8 @@ internal partial class DreamViewOverlay {
         _rayDrawn = lag > DrawnPoseLag;
         RaySightPoseLag = _rayDrawn ? 0 : lag;
         // The eye's grid: the opacity just worked out (turfs and opaque atoms on them)
-        var eyeIndex = AddRayGrid(gridUid, (x, y) => {
+        var eyeUp = !rays && IsOffGround(gridUid);
+        var eyeIndex = AddRayGrid(gridUid, eyeUp ? (_, _) => false : (x, y) => {
             int i = x - origin.X, j = y - origin.Y;
             return i >= 0 && j >= 0 && i < width && j < height && tiles[i, j] is { Opaque: true, NoTile: false };
         });
@@ -538,8 +539,8 @@ internal partial class DreamViewOverlay {
                 return opaque;
             });
             _rayGridIndex[owner] = index;
-            if (!rays && _levelSystem.IsHosted(owner) && _levelSystem.IsSightMoving(owner)) {
-                // BYOND's mode: a moving ship's walls hide nothing
+            if (!rays && _levelSystem.IsHosted(owner) && (_levelSystem.IsSightMoving(owner) || IsOffGround(owner))) {
+                // BYOND's mode: the walls of a ship that moves or is up from the ground hide nothing
                 _raySight.SetOpaqueBox(index, 1, 1, 0, 0);
             } else if (_levelSystem.IsHosted(owner)) {
                 var b = comp.LocalAABB;
@@ -613,6 +614,9 @@ internal partial class DreamViewOverlay {
         var (x, y, angle, px, py) = _levelSystem.GetSightPose(uid);
         return _raySight.AddGrid(x, y, angle, px, py, opaque, HeightLook(uid).Scale);
     }
+
+    /// <summary>A ship over the ground, by the server's height (its sight rule is the same)</summary>
+    private bool IsOffGround(EntityUid grid) => _levelSystem.TryGetLevel(grid, out var level) && level.HostZ != 0 && level.Height.Value > 0;
 
     /// <summary>The most a tile of another grid is away from where it is drawn, in the poses the last ray sight used
     /// (test probe)</summary>
