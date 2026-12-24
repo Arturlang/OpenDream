@@ -301,7 +301,7 @@ internal sealed partial class DreamViewOverlay {
             return;
         }
 
-        var boxSeen = !k.HasBox || _preLookupBox.Intersects(k.Box);
+        var boxSeen = k.HasBox ? _preLookupBox.Intersects(k.Box) : BoxlessInReach(k.WorldPos);
         if (!(k.InvisOk && boxSeen)) {
             // Over see_invisible: its client images are still drawn (TG-29)
             if (!boxSeen || !k.Images) {
@@ -444,6 +444,15 @@ internal sealed partial class DreamViewOverlay {
         }
 
         var worldPos = _transformSystem.GetWorldPosition(transform);
+        if (_changesStarted) {
+            Box2? box = null;
+            sprite.Icon.GetWorldAABB(worldPos, ref box);
+            if (!box.HasValue && !BoxlessInReach(worldPos)) {
+                pre.Kind = PreKind.Skip;
+                return;
+            }
+        }
+
         pre.WorldPos = worldPos;
         // On a hidden tile a mob needs SEE_MOBS, any other movable SEE_OBJS (TG-7: thermals drew objs too)
         if ((_preSight & SeeFlagFor(entity)) == 0 && _tileInfo != null) {

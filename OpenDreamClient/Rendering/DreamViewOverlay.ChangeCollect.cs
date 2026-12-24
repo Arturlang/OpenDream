@@ -27,6 +27,7 @@ internal sealed partial class DreamViewOverlay {
         public bool InBox;
         public bool Placed;
         public Box2? Box;
+        public Vector2 Place;
         public ListEntry? Entry;
         /// <summary>The last frame it was queued in</summary>
         public uint Queued;
@@ -536,6 +537,12 @@ internal sealed partial class DreamViewOverlay {
             QueueTrack(track);
     }
 
+    /// <summary>
+    /// An atom without a size, like one that only has maptext, is always in view if it was looked up. Tracked ones can
+    /// be much further away.
+    /// </summary>
+    private bool BoxlessInReach(Vector2 place) => !_changesStarted || _collectBox.Scale(1.2f).Contains(place);
+
     /// <summary>Makes sure the kept view box holds the one of this frame, without following each step of a glide</summary>
     private Box2 KeepCollectBox(Box2 box) {
         if (_collectBox.Contains(box) && box.Enlarged(2 * BoxSlack + 0.01f).Contains(_collectBox))
@@ -543,7 +550,7 @@ internal sealed partial class DreamViewOverlay {
 
         _collectBox = box.Enlarged(BoxSlack);
         foreach (var track in _tracks.Values) {
-            if (track.Placed && (track.Box is not { } b || _collectBox.Intersects(b)) != track.InBox)
+            if (track.Placed && (track.Box is { } b ? _collectBox.Intersects(b) : BoxlessInReach(track.Place)) != track.InBox)
                 QueueTrack(track);
         }
 
@@ -724,7 +731,8 @@ internal sealed partial class DreamViewOverlay {
         if (pure && sprite.KeptLook is { World: WorldKind.Placed } look && look.Frame == _lookFrame) {
             track.Placed = true;
             track.Box = look.HasBox ? look.Box : null;
-            track.InBox = !look.HasBox || _preLookupBox.Intersects(look.Box);
+            track.Place = look.WorldPos;
+            track.InBox = look.HasBox ? _preLookupBox.Intersects(look.Box) : BoxlessInReach(look.WorldPos);
             EnterTile(track, ViewTile(gridUid, grid, look.WorldPos));
         }
 

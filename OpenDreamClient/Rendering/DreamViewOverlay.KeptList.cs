@@ -628,7 +628,7 @@ internal sealed partial class DreamViewOverlay {
             _verifyInView.Clear();
             _verifyInView.UnionWith(EntitiesInView);
             EntitiesInView.Clear();
-            _lookupSystem.GetEntitiesIntersecting(_changeMap, viewBox.Scale(1.2f), EntitiesInView, MapLookupFlags);
+            _lookupSystem.GetEntitiesIntersecting(_changeMap, viewBox.Scale(1.2f).Enlarged(2), EntitiesInView, MapLookupFlags);
             _visTurfArea = viewBox.Scale(1.2f).Enlarged(2);
             ClearVisTurfContents();
             _visTurfAdded.Clear();
