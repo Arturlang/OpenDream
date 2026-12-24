@@ -8406,6 +8406,7 @@ def run_slowball(case, golden):
     start look, and the client started the step from the end look (nothing to animate)."""
     p = Probe("odprobe")
     odh("scene", case, 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar, "--server-cvar", "net.fakelagrand=0.02")
+    p.set_cvar("display.vsync", "false")  # a 60 Hz monitor would be the cap at fps 300
     fails = []
     # (client.fps, ms filmed, map frames a second: least, most)
     for fps, ms, (lo, hi) in ((60, 3500, (50, 70)), (0, 1500, (16, 24)), (40, 1500, (33, 47)), (300, 1500, (100, 1e9))):
