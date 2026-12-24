@@ -26,11 +26,13 @@ ACTS = [
     ("group", 0, False), ("target", 0, False), ("maptext", 0, False), ("many", 0, True),
     ("buttonlook", 0, False), ("buttonmove", 0, False), ("buttonanim", 0.4, True), ("buttonhide", 0, False),
     ("buttonshow", 0, True), ("buttonimage", 0, True), ("buttonimageoff", 0, False), ("buttonwide", 0, True),
+    ("eyeoff", 0, None), ("buttonoff", 0, None), ("eyeback", 0, True),
     ("ungroup", 0, False), ("particles", 0, False), ("particlesoff", 0, True),
     ("visadd", 0, False), ("vislook", 0, False), ("visanim", 0.4, False), ("visimage", 0, False), ("visimageoff", 0, True),
     ("viscut", 0, False), ("belowanim", 0.4, False), ("belowobjanim", 0.4, True), ("belownew", 0, False),
     ("belowdel", 0, False), ("crossout", 0.4, False), ("crossin", 0.4, True), ("faraway", 0, False), ("animstop", 0.2, True),
-    ("eyeeast", 0.4, True), ("eyewest", 0.4, False), ("rays", 0, True), ("dimturf", 0, False), ("dimarea", 0, True), ("dimopen", 0, False), ("dimeast", 0.4, True),
+    ("eyeeast", 0.4, True), ("eyewest", 0.4, False),
+    ("edgeholes", 0.2, False), ("eyeeast", 0.6, False), ("eyewest", 0.6, True), ("rays", 0, True), ("dimturf", 0, False), ("dimarea", 0, True), ("dimopen", 0, False), ("dimeast", 0.4, True),
     ("raysoff", 0, False), ("down", 0, False), ("up", 0, True),
 ]
 
@@ -171,9 +173,10 @@ def run_keptlist(case, golden, odh, Probe, ProbeError, server_log, side=False):
                 fails.append(f"{case}: {name}: no turf drawn dim")
             if now["differ"] > last["differ"]:
                 fails.append(f"{case}: {name}: {now['differ'] - last['differ']} of {frames} frames differ: {now['last']}")
-            if frames < 5:
+            # None: the eye is off the map, where nothing is checked but the picture
+            if frames < 5 and picture is not None:
                 fails.append(f"{case}: {name}: only {frames} frames checked")
-            if picture:
+            if picture or picture is None:
                 _picture(p, case, name, fails)
                 _use(p, True, True)
                 p.framewatch(6)

@@ -299,6 +299,13 @@ var/image/onobj
 			client.images -= onobj
 		if("buttonwide") // Makes the map larger than the view
 			button.screen_loc = "WEST-2,2"
+		if("eyeoff")
+			loc = null
+		if("buttonoff") // While the eye is nowhere
+			button.icon_state = "green"
+			button.screen_loc = "4,4"
+		if("eyeback")
+			loc = locate(16, 16, 2)
 		if("belowanim")
 			animate(locate(18, 12, 1), color = "#00FFFF", time = 3)
 		if("belowobjanim")
@@ -307,6 +314,13 @@ var/image/onobj
 			crate(18, 13, 1)
 		if("belowdel")
 			del(at(18, 13, 1))
+		if("edgeholes") // Things below that are drawn far from their tile, along the view's edges
+			for(var/turf/T in block(locate(3, 13, 2), locate(29, 13, 2)))
+				if(!istype(T, /turf/hole))
+					new /turf/hole(T)
+			for(var/x in 3 to 29)
+				var/obj/crate/C = new(locate(x, 13, 1))
+				C.pixel_x = x % 2 ? -29 : 29
 		if("ungroup")
 			at(21, 15).appearance_flags = 0
 		if("crossout") // Out of the view and back, over chunk borders
