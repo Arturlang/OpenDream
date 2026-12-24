@@ -40,6 +40,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
 
     // Set in Initialize
     private MapObjectJson _defaultArea = default!;
+    /// <summary>Only while a map loads</summary>
+    private readonly Dictionary<MapObjectJson, DreamObjectDefinition> _editedDefinitions = new();
     private MapObjectJson _defaultTurf = default!;
 
     private List<DreamMapJson>? _jsonMaps = new();
@@ -57,6 +59,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         }, true);
 
         DreamObjectDefinition worldDefinition = _objectTree.World.ObjectDefinition;
+
+        _editedDefinitions.Clear();
 
         // Default area
         var defaultArea = worldDefinition.Variables["area"];
@@ -190,6 +194,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
             _jsonMaps = null;
         }
 
+        _editedDefinitions.Clear();
         _atomsInitialized = true;
     }
 
@@ -511,7 +516,12 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     private DreamObjectDefinition CreateMapObjectDefinition(MapObjectJson mapObject) {
         DreamObjectDefinition definition = _objectTree.GetObjectDefinition(mapObject.Type);
         if (mapObject.VarOverrides?.Count > 0) {
+            // Each thing the map places with these edits gets the same one
+            if (_editedDefinitions.TryGetValue(mapObject, out var made))
+                return made;
+
             definition = new DreamObjectDefinition(definition);
+            _editedDefinitions.Add(mapObject, definition);
 
             foreach (KeyValuePair<string, object?> varOverride in mapObject.VarOverrides) {
                 if (definition.HasVariable(varOverride.Key)) {
