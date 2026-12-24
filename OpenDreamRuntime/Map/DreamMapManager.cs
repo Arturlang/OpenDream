@@ -315,6 +315,31 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         return area;
     }
 
+    /// <summary>The map got smaller: the turf goes, then what was on it, at no loc by then (BYOND)</summary>
+    private void DeleteCell(Level level, Cell cell, Vector2i pos) {
+        cell.Turf.HardDelete();
+        cell.Area.Turfs.Remove(cell.Turf);
+        cell.Area.ResetCoordinateCache();
+        _mapSystem.SetTile(level.Grid, pos, Tile.Empty);
+        foreach (var movable in cell.Movables.ToArray()) {
+            // A Del() before it can have deleted or moved it
+            if (!movable.Deleted && movable.Loc == cell.Turf)
+                DeleteWithContents(movable);
+        }
+    }
+
+    private static void DeleteWithContents(DreamObjectMovable movable) {
+        var inside = movable.Inside?.ToArray() ?? [];
+        movable.IncRef();
+        movable.SetLoc(null);
+        movable.Delete();
+        movable.DecRef();
+        foreach (var held in inside) {
+            if (!held.Deleted && (held.Loc == null || held.Loc == movable))
+                DeleteWithContents(held);
+        }
+    }
+
     public void SetWorldSize(Vector2i size) {
         ViewCache.OpacityChanged(); // Tiles that exist change
         Vector2i oldSize = Size;
@@ -362,20 +387,16 @@ public sealed partial class DreamMapManager : IDreamMapManager {
 
                 existingLevel.Cells = new Cell[size.X, size.Y];
                 existingLevel.Window = new Box2i(1, 1, size.X, size.Y);
-                for (var x = 1; x <= oldSize.X; x++) {
-                    for (var y = 1; y <= oldSize.Y; y++) {
-                        if (x > size.X || y > size.Y) {
-                            var deleteCell = oldCells[x - 1, y - 1];
-                            deleteCell.Turf.DecRef();
-                            deleteCell.Turf.HardDelete();
-                            _mapSystem.SetTile(existingLevel.Grid, new Vector2i(x, y), Tile.Empty);
-                            foreach (var movableToDelete in deleteCell.Movables) {
-                                movableToDelete.DecRef();
-                                movableToDelete.Delete();
-                            }
-                        } else {
-                            existingLevel.Cells[x - 1, y - 1] = oldCells[x - 1, y - 1];
-                        }
+                // All kept cells first: Del() of what goes can look at any turf
+                for (var x = 1; x <= size.X; x++) {
+                    for (var y = 1; y <= size.Y; y++)
+                        existingLevel.Cells[x - 1, y - 1] = oldCells[x - 1, y - 1];
+                }
+
+                for (var y = 1; y <= oldSize.Y; y++) {
+                    for (var x = 1; x <= oldSize.X; x++) {
+                        if (x > size.X || y > size.Y)
+                            DeleteCell(existingLevel, oldCells[x - 1, y - 1], new Vector2i(x, y));
                     }
                 }
             }
