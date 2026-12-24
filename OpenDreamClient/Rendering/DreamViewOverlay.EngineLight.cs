@@ -365,7 +365,8 @@ internal sealed partial class DreamViewOverlay {
         _lightGrids = _configManager.GetCVar(OpenDreamCVars.EngineLightGrids);
         _lightVerifyCache = _configManager.GetCVar(OpenDreamCVars.EngineLightVerifyCache);
         StartLightFade(gridUid, mapId, viewBox);
-        UpdateLayer(gridUid, grid, mapId, Matrix3x2.Identity, _viewGridRank, viewBox);
+        var fieldBox = HoldFieldBox(viewBox, gridUid);
+        UpdateLayer(gridUid, grid, mapId, Matrix3x2.Identity, _viewGridRank, fieldBox);
         foreach (var other in _otherGrids) {
             if (!_lightGrids)
                 break;
@@ -390,7 +391,7 @@ internal sealed partial class DreamViewOverlay {
             if (z == eyeZ || !_levelSystem.TryGetTurfGrid(eyeTile.GridIndices.X, eyeTile.GridIndices.Y, z, out var levelUid, out var levelGrid))
                 continue;
             var levelMap = _xformQuery.GetComponent(levelUid).MapID;
-            UpdateLayer(levelUid, levelGrid, levelMap, Matrix3x2.Identity, 0, viewBox);
+            UpdateLayer(levelUid, levelGrid, levelMap, Matrix3x2.Identity, 0, fieldBox);
         }
 
         _lightVisLevels.Clear();
@@ -425,6 +426,32 @@ internal sealed partial class DreamViewOverlay {
 
     private readonly HashSet<EntityUid> _lightInView = new();
     private Box2 _viewLookupBox;
+
+    private Box2i _heldFieldBox;
+    private EntityUid _heldFieldGrid;
+    private const int FieldMargin = 2;
+
+    /// <summary>
+    /// The tiles to work the light out for. A few more than needed, so that a walk doesn't work it all out again at
+    /// each step.
+    /// </summary>
+    private Box2i HoldFieldBox(Box2i viewBox, EntityUid gridUid) {
+        if (!_configManager.GetCVar(OpenDreamCVars.EngineLightHoldField) || _otherGrids.Count > 0) {
+            _heldFieldGrid = EntityUid.Invalid;
+            return viewBox;
+        }
+
+        var held = _heldFieldBox;
+        if (_heldFieldGrid == gridUid && held.Left <= viewBox.Left && held.Bottom <= viewBox.Bottom &&
+            held.Right >= viewBox.Right && held.Top >= viewBox.Top && held.Width <= viewBox.Width + 3 * FieldMargin &&
+            held.Height <= viewBox.Height + 3 * FieldMargin)
+            return held;
+
+        _heldFieldGrid = gridUid;
+        _heldFieldBox = new Box2i(viewBox.Left - FieldMargin, viewBox.Bottom - FieldMargin, viewBox.Right + FieldMargin,
+            viewBox.Top + FieldMargin);
+        return _heldFieldBox;
+    }
 
     /// <summary>Tiles of opaque movables in view, by grid (seen or not: opacity blocks light either way)</summary>
     private void CollectOpaqueMovables() {

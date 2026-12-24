@@ -131,6 +131,12 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> LazyMouseMap =
         CVarDef.Create("opendream.lazy_mouse_map", true, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Work out the engine's light for a few more tiles than are in view, so that it can be reused for the next steps
+    /// </summary>
+    public static readonly CVarDef<bool> EngineLightHoldField =
+        CVarDef.Create("opendream.engine_light_hold_field", true, CVar.CLIENTONLY);
+
     /// <summary>For testing: rebuild all the map's sprites every frame and compare them to the kept list. Slow.</summary>
     public static readonly CVarDef<bool> KeptListVerify =
         CVarDef.Create("opendream.kept_list_verify", false, CVar.CLIENTONLY);
