@@ -159,14 +159,14 @@ def below_part(case, p):
     # In the building, the ship over its roof: the west half of the shadow is on the roof, the east half on the grass
     eye, pose = (28, 41), (30, 41, 0)
     p.command(f"watch {eye[0]} {eye[1]} 1")
-    p.command("markonly 27 41")
+    p.command("markonly 28 38")
     p.command("mark 32 41")
     pose_ship(p, pose, 0)
 
     def check_roof(shot):
         f = [f"{n} of the ship drawn" for n, c in (("nose", NOSE), ("tail", TAIL)) if shot.find(c)]
-        if not near(shot.colour(eye, (27, 41)), MARK):
-            f.append(f"shadow under the roof: {shot.colour(eye, (27, 41))}")
+        if not near(shot.colour(eye, (28, 38)), MARK):
+            f.append(f"shadow under the roof: {shot.colour(eye, (28, 38))}")
         if not near(shot.colour(eye, (32, 41)), shaded(1), 12):
             f.append(f"no shadow beside the building: {shot.colour(eye, (32, 41))}")
         return f
@@ -226,6 +226,19 @@ def roof_part(case, p):
     _, f = wait_pic(p, lambda s: ["the room is seen over the walls"] if s.find(MARK) else [])
     print(f"  {case}: on board beside a building: {'ok' if not f else f}")
     fails += [f"{case}: on board beside a building: {x}" for x in f]
+
+    # From the ground a ship that is up hides no ground with its walls: nothing black round it
+    p.command("watch 34 25 1")
+    pose_ship(p, (33, 30.5, 20), 0.75)
+    time.sleep(1.5)
+
+    def check_black(shot):
+        n = sum(1 for y in range(0, shot.size[1], 4) for x in range(0, shot.size[0], 4) if shot.px[x, y] == (0, 0, 0))
+        return [f"{n} black points round the ship"] if n > 20 else []
+
+    _, f = wait_pic(p, check_black)
+    print(f"  {case}: from the ground, plain sight, ship up: {'ok' if not f else f}")
+    fails += [f"{case}: from the ground, plain sight, ship up: {x}" for x in f]
     p.command("seeall 1")
     return fails
 
