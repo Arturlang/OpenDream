@@ -168,6 +168,7 @@ internal sealed partial class DreamViewOverlay {
             foreach (var plane in Planes.Values)
                 holdable &= plane.Enabled;
             var same = SameAsLastFrame() && _drawnView == view;
+            _drawnKeys.Count = -1; // From an older frame, so nothing may be compared to them
             if (ListVerifyOn)
                 CheckChangeHold(same);
             if (same && holdable) {
@@ -219,6 +220,7 @@ internal sealed partial class DreamViewOverlay {
     }
 
     private uint _checkedFrame;
+    private KeyBuffer _checkedKeys = new();
 
     /// <summary>Compares every sprite to the last frame too. They all have to be the same if nothing seemed to change.</summary>
     private void CheckChangeHold(bool same) {
@@ -231,9 +233,9 @@ internal sealed partial class DreamViewOverlay {
                 AddKey(member, true);
         }
 
-        if (same && _checkedFrame == _changeFrame - 1 && !SameKeys())
+        if (same && _checkedFrame == _changeFrame - 1 && !SameKeys(_frameKeys, _checkedKeys))
             NoteListDiffer("the last image was kept, but a sprite changed");
-        (_drawnKeys, _frameKeys) = (_frameKeys, _drawnKeys);
+        (_checkedKeys, _frameKeys) = (_frameKeys, _checkedKeys);
         _checkedFrame = _changeFrame;
     }
 
