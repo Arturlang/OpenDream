@@ -10260,6 +10260,7 @@ CASES["keptlightcount"] = lambda case, golden: keptlight_cases.run_keptlightcoun
 CASES["holdwalk"] = lambda case, golden: keptlight_cases.run_holdwalk(case, golden, odh, Probe, ProbeError, server_log)
 import holdanim_cases  # noqa: E402
 CASES["holdanim"] = lambda case, golden: holdanim_cases.run_holdanim(case, golden, odh, Probe, ProbeError, server_log)
+CASES["stepanim"] = lambda case, golden: holdanim_cases.run_stepanim(case, golden, odh, Probe, ProbeError, server_log)
 CASES["shaderboxes"] = lambda case, golden: cache_cases.run_shaderboxes(case, golden, odh, Probe, ProbeError)
 CASES["alloccuts"] = lambda case, golden: cache_cases.run_alloccuts(case, golden, odh, Probe, ProbeError)
 CASES["lookmarks"] = lambda case, golden: cache_cases.run_lookmarks(case, golden, odh, Probe, ProbeError)
