@@ -55,6 +55,16 @@ if os.environ.get("PLANE_VERIFY"):
 if os.environ.get("PARALLEL_COLLECT"):
     SCENE_CVARS += ["--cvar", "opendream.parallel_collect=true", "--cvar", "opendream.parallel_collect_verify=true"]
 
+# STEP_ANIMATIONS=1 runs the cases with animate() in steps of 1/60 s
+if os.environ.get("STEP_ANIMATIONS"):
+    SCENE_CVARS += ["--cvar", "opendream.step_animations=true"]
+
+# ATOM_TARGETS=1 draws each kept atom render target again and compares them; a difference is a client log warning ("Kept
+# render target changed"). zholes and zcover fail with it:
+# their own check then compares images of two different frames
+if os.environ.get("ATOM_TARGETS"):
+    SCENE_CVARS += ["--cvar", "opendream.keep_atom_targets_verify=true"]
+
 # KEPT_LIST=1 runs the cases with the kept sprite list on, verifying it every frame
 if os.environ.get("KEPT_LIST"):
     SCENE_CVARS += ["--cvar", "opendream.kept_list=true", "--cvar", "opendream.kept_list_verify=true"]
