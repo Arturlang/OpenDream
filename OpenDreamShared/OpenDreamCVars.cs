@@ -732,8 +732,8 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.list_pool_max_mb", 8, CVar.SERVERONLY);
 
     /// <summary>
-    /// Microseconds a tick the server spends on giving back memory that lists don't use, in ticks with time to spare
-    /// (ten times that while nobody is on). 0 is off.
+    /// Microseconds a tick the server spends on giving back memory that lists and vars don't use: a quarter of it in
+    /// ticks more than half full, none in full ones, ten times it while nobody is on. 0 is off.
     /// </summary>
     public static readonly CVarDef<int> MemoryPackTime =
         CVarDef.Create("opendream.memory_pack_us", 1000, CVar.SERVERONLY);

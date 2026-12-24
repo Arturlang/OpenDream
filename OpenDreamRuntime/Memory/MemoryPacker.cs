@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Numerics;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 
@@ -7,8 +6,8 @@ namespace OpenDreamRuntime.Memory;
 
 /// <summary>
 /// Goes over all objects a little each tick and gives back what they don't use: room for more items in lists, lists
-/// that are empty and only in one var, contents and overlays lists nobody holds, and the storage of lists with the same content and of objects with the same vars
-/// (they share it until one is changed). Nothing a game can see changes.
+/// that are empty and only in one var, contents and overlays lists nobody holds. Lists with the same content, and
+/// objects with the same vars, share their storage until one is changed. Nothing a game can see changes.
 /// </summary>
 public sealed class MemoryPacker(DreamRefManager refs) {
     /// <summary>The last list, assoc table and object seen by hash. Of fixed size: a twin that has been pushed out is missed.</summary>
@@ -16,7 +15,6 @@ public sealed class MemoryPacker(DreamRefManager refs) {
         private const int Bits = 17;
         private readonly DreamList?[] _items = new DreamList?[1 << Bits];
         private readonly AssocTable?[] _assocs = new AssocTable?[1 << Bits];
-
         private readonly DreamObject?[] _vars = new DreamObject?[1 << Bits];
 
         public int SharedItems, SharedAssocs, DroppedLists, SharedVars;

@@ -416,6 +416,7 @@ public sealed partial class DreamManager {
 
             WorldInstance.RecordTickUsage(WorldInstance.TickUsage);
             PackMemory();
+            _tickLog.Part("pack");
             LastTickEnd = System.Diagnostics.Stopwatch.GetTimestamp();
         }
 
@@ -428,13 +429,15 @@ public sealed partial class DreamManager {
         Profiler.EmitFrameMark();
     }
 
-    /// <summary>Only in ticks that were less than half full</summary>
+    /// <summary>Not in full ticks, and less in ticks more than half full</summary>
     private void PackMemory() {
         var time = _config.GetCVar(OpenDreamCVars.MemoryPackTime);
-        if (time <= 0 || WorldInstance.TickUsage > 50)
+        if (time <= 0 || WorldInstance.TickUsage > 90)
             return;
 
-        if (_connections.Count == 0)
+        if (WorldInstance.TickUsage > 50)
+            time /= 4;
+        else if (_connections.Count == 0)
             time *= 10;
         MemoryPacker.Work(TimeSpan.FromMicroseconds(time));
     }
