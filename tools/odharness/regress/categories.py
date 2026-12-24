@@ -81,6 +81,7 @@ CASE_CATS = {
     # shuttle_cases.py, shipsee_cases.py, camera_cases.py, walk_cases.py, smooth_cases.py
     "shuttleout": "shuttle render", "shuttlehole": "shuttle render", "shuttleboard": "shuttle render sight",
     "shuttlefly": "shuttle movement", "shuttledock": "shuttle render sight", "shuttleheld": "shuttle render sight",
+    "shuttleheight": "shuttle render sight",
     "shuttlebounce": "shuttle movement", "shuttlecorner": "shuttle render", "shuttlesee": "shuttle sight render",
     "shuttlelabel": "shuttle text render", "shuttleseam": "shuttle render", "shuttlez": "shuttle render sight",
     "shuttlez2": "shuttle render sight", "shuttlecam": "shuttle movement", "shuttlewalk": "shuttle movement",
@@ -145,6 +146,7 @@ PATH_CATS = [
     ("OpenDreamClient/Rendering/*TileVisibility*", "sight light"),
     ("OpenDreamClient/Rendering/OpacityMarks.cs", "sight light perf"),
     ("OpenDreamClient/Rendering/*Camera*", "shuttle movement"),
+    ("OpenDreamClient/Rendering/*Height*", "shuttle"),
     ("OpenDreamClient/Rendering/GridGlideSystem.cs", "shuttle movement"),
     ("OpenDreamClient/Rendering/*SmoothRotate*", "shuttle render"),
     ("OpenDreamClient/Rendering/*Glide*", "movement"),
@@ -169,6 +171,7 @@ PATH_CATS = [
     ("OpenDreamClient/Rendering/*", "render"),
     ("Resources/Shaders/*light*", "light"),
     ("Resources/Shaders/engine_*", "light sight"),
+    ("Resources/Shaders/ship*", "shuttle"),
     ("Resources/Shaders/*", "render light sight"),
     ("OpenDreamClient/Audio/*", "sound"),
     ("OpenDreamClient/Interface/Controls/ControlBrowser*", "browser"),
