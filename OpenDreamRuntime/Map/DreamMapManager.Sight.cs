@@ -401,8 +401,8 @@ public sealed partial class DreamMapManager {
             TryGetCellAt(new Vector2i(x, y), hostZ, out var cell) && ViewCache.IsOpaque(_atomManager, cell));
         var first = sight.GridCount;
         foreach (var (ship, _, _) in _sightShips)
-            AddRayShip(sight, ship);
-        var eyeIndex = eyeShip != null ? AddRayShip(sight, eyeShip) : hostIndex;
+            AddRayShip(sight, ship, false);
+        var eyeIndex = eyeShip != null ? AddRayShip(sight, eyeShip, true) : hostIndex;
         sight.SetEye(eyeIndex, eye.X, eye.Y);
 
         if (!SightRays)
@@ -430,11 +430,12 @@ public sealed partial class DreamMapManager {
 
     private static readonly RaySight.OpaqueAt NoWalls = (_, _) => false;
 
-    private int AddRayShip(RaySight sight, DreamObjectGrid ship) {
+    private int AddRayShip(RaySight sight, DreamObjectGrid ship, bool onBoard) {
         var b = ship.Bounds;
         var z = ship.ShipZ;
-        // Up from the ground its walls stand over what's around it. The walls down there still hide what's behind them.
-        if (!SightRays && ship.Height.Value > 0)
+        // Up from the ground its walls stand over what's around it. The walls down there still hide what's behind them,
+        // and in the SS14 mode those on board only see out where it has no wall.
+        if (ship.Height.Value > 0 && !(SightRays && onBoard))
             return sight.AddGrid(ship.State.Position.X, ship.State.Position.Y, ship.State.Angle, ship.Pivot.X, ship.Pivot.Y, NoWalls);
 
         var index = sight.AddGrid(ship.State.Position.X, ship.State.Position.Y, ship.State.Angle, ship.Pivot.X, ship.Pivot.Y,

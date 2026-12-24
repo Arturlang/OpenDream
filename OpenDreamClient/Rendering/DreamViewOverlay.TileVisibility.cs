@@ -539,8 +539,8 @@ internal partial class DreamViewOverlay {
                 return opaque;
             });
             _rayGridIndex[owner] = index;
-            if (!rays && _levelSystem.IsHosted(owner) && (_levelSystem.IsSightMoving(owner) || IsOffGround(owner))) {
-                // BYOND's mode: the walls of a ship that moves or is up from the ground hide nothing
+            if (IsOffGround(owner) || (!rays && _levelSystem.IsHosted(owner) && _levelSystem.IsSightMoving(owner))) {
+                // The walls of a ship that's up from the ground hide nothing, nor in BYOND's mode those of one that moves
                 _raySight.SetOpaqueBox(index, 1, 1, 0, 0);
             } else if (_levelSystem.IsHosted(owner)) {
                 var b = comp.LocalAABB;
