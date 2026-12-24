@@ -59,6 +59,10 @@ if os.environ.get("PARALLEL_COLLECT"):
 if os.environ.get("KEPT_LIST"):
     SCENE_CVARS += ["--cvar", "opendream.kept_list=true", "--cvar", "opendream.kept_list_verify=true"]
 
+# KEPT_LIGHT=1 compares the kept static lights to a full redraw every frame
+if os.environ.get("KEPT_LIGHT"):
+    SCENE_CVARS += ["--cvar", "opendream.light_keep=true", "--cvar", "opendream.light_keep_verify=true"]
+
 
 def kept_list_result(case):
     """With KEPT_LIST=1, fails the case if any frame had a wrong kept list. Resets the counters."""
@@ -72,6 +76,20 @@ def kept_list_result(case):
     print(f"  {case}: kept list: {v['verified']} frames checked ({v['verified_sprites']} sprites), {v['differ']} differ, "
           f"fallback {v['fallback']}")
     return [f"{case}: {v['differ']} kept list frames differ, last: {v['last']}"] if v["differ"] else []
+
+
+def kept_light_result(case):
+    """With KEPT_LIGHT=1, fails the case if any frame's kept lights were off by more than 1 of 255. Resets the counters."""
+    try:
+        p = Probe("odprobe", timeout=5)
+        v = p.send("keptlight")
+        p.send("keptlight", "reset")
+    except ProbeError as e:
+        print(f"  {case}: kept light check not read ({e})")
+        return []
+    print(f"  {case}: kept light: {v['verified']} frames checked, {v['differ']} differ, worst {v['worst']}, "
+          f"fallback {v['fallback']}")
+    return [f"{case}: {v['differ']} kept light frames differ, last: {v['last']}"] if v["differ"] else []
 
 
 def parallel_verify_result(case):
@@ -10234,6 +10252,9 @@ CASES["keptlistside"] = lambda case, golden: keptlist_cases.run_keptlist(case, g
                                                                          side=True)
 CASES["keptlistcount"] = lambda case, golden: keptlist_cases.run_keptlistcount(case, golden, odh, Probe, ProbeError)
 CASES["drawcuts"] = lambda case, golden: keptlist_cases.run_drawcuts(case, golden, odh, Probe, ProbeError, server_log)
+import keptlight_cases  # noqa: E402
+CASES["keptlight"] = lambda case, golden: keptlight_cases.run_keptlight(case, golden, odh, Probe, ProbeError, server_log)
+CASES["keptlightcount"] = lambda case, golden: keptlight_cases.run_keptlightcount(case, golden, odh, Probe, ProbeError)
 CASES["shaderboxes"] = lambda case, golden: cache_cases.run_shaderboxes(case, golden, odh, Probe, ProbeError)
 CASES["alloccuts"] = lambda case, golden: cache_cases.run_alloccuts(case, golden, odh, Probe, ProbeError)
 CASES["lookmarks"] = lambda case, golden: cache_cases.run_lookmarks(case, golden, odh, Probe, ProbeError)
@@ -10578,6 +10599,8 @@ def main(a):
                 fails += parallel_verify_result(name)
             if os.environ.get("KEPT_LIST"):
                 fails += kept_list_result(name)
+            if os.environ.get("KEPT_LIGHT"):
+                fails += kept_light_result(name)
             dt = time.time() - t0
             print(f"{'FAIL' if fails else 'PASS'} {name} ({dt:.0f}s)")
             for f in fails:
