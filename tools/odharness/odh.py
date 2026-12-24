@@ -1074,7 +1074,7 @@ def cmd_scene_prestart(a):
     """scene-prestart <the args of a scene --od-only command>: start that scene's server now, on the scene port the
     running scene does not use. It loads the json and waits (opendream.test_start_file): no DM code runs until
     odh.py scene with the same scene takes it. Only for a scene compiled already with these defines."""
-    if "--od-only" not in a:
+    if "--od-only" not in a or safestart.free_gb() < safestart.FLOOR_GB["scene"]:
         return
     name = a[0]
     defs = [x for i, x in enumerate(a) if i > 0 and a[i - 1] == "-D"]
@@ -1117,6 +1117,8 @@ def reuse_client(a):
     through the test probe (its cvars must set opendream.test_probe_dir). A client start costs about 4 s a scene.
     Gives the probe, or None for a new client."""
     if "--reuse" not in a or "--od-only" not in a:
+        return None
+    if safestart.free_gb() < safestart.FLOOR_GB["scene"]:  # its memory back first: other shards wait for theirs too
         return None
     s = load()
     name = next((v.split("=", 1)[1] for v in cvars(a)[1::2] if v.startswith("opendream.test_probe_dir=")), None)
