@@ -483,6 +483,9 @@ var/list/caves = list(list(43, 12, 54, 25, 43, 18), list(8, 12, 14, 19, 14, 15))
 	else
 		client.screen -= status_text
 
+/mob/verb/rays(on as num)
+	od_sight_rays(on)
+
 /mob/verb/seeall(on as num)
 	sight = on ? SEE_TURFS : 0
 

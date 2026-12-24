@@ -236,9 +236,13 @@ def roof_part(case, p):
         n = sum(1 for y in range(0, shot.size[1], 4) for x in range(0, shot.size[0], 4) if shot.px[x, y] == (0, 0, 0))
         return [f"{n} black points round the ship"] if n > 20 else []
 
-    _, f = wait_pic(p, check_black)
-    print(f"  {case}: from the ground, plain sight, ship up: {'ok' if not f else f}")
-    fails += [f"{case}: from the ground, plain sight, ship up: {x}" for x in f]
+    for rays, sight in ((0, "plain sight"), (1, "Line of sight")):
+        p.command(f"rays {rays}")
+        time.sleep(0.5)
+        _, f = wait_pic(p, check_black)
+        print(f"  {case}: from the ground, {sight}, ship up: {'ok' if not f else f}")
+        fails += [f"{case}: from the ground, {sight}, ship up: {x}" for x in f]
+    p.command("rays 0")
     p.command("seeall 1")
     return fails
 
