@@ -43,6 +43,9 @@ public sealed partial class MemoryCensus {
             kinds.Add(kind, sum.Count, sum.Empty, sum.Items, sum.Slots, sum.Bytes / Kb, sum.Repeats, sum.RepeatBytes / Kb);
         text.Append("\n== lists by kind (repeats: the same content as another one)\n");
         kinds.AppendText(text);
+        var pass = _dream.MemoryPacker.LastPass;
+        text.Append($"last pass of the packer: {pass.SharedItems} lists and {pass.SharedAssocs} tables of associations shared, " +
+                    $"{pass.DroppedLists} empty lists dropped, {pass.Ms:0} ms of work, {_dream.MemoryPacker.Passes} passes\n");
 
         var owners = new MemoryTable("var", "lists", "empty", "items", "slots", "kb", "inside", "inside_empty", "inside_kb");
         var rows = census.Owners.OrderByDescending(row => row.Value.Own.Bytes + row.Value.Inside.Bytes);

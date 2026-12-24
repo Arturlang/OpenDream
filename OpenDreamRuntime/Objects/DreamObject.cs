@@ -700,6 +700,24 @@ public class DreamObject {
         return true;
     }
 
+    /// <summary>Takes empty lists that only a var of this object holds out of the vars again; how many</summary>
+    internal int PackVars() {
+        var dropped = 0;
+        for (var i = 0; _varSlots != null && i < StoredCount; i++) {
+            var value = StoredValues![i];
+            if (value.Type != DreamValue.DreamValueType.DreamObject || value.GetRawDreamObject() is not DreamList { IsPlainEmpty: true })
+                continue;
+
+            StoredValues[i] = default;
+            value.DecRef();
+            dropped++;
+        }
+
+        return dropped;
+    }
+
+    private protected bool HasRareFields => _rare != null;
+
     private void SetSlotValue(int slot, DreamValue value) {
         DebugTools.Assert(this is not DreamList, "Lists have no vars");
         if (value.Type == 0)

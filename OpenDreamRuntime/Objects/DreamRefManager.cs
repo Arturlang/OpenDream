@@ -115,8 +115,12 @@ public sealed partial class DreamRefManager {
     /// </remarks>
     /// <param name="value">The DreamValue to get the ref of</param>
     public uint GetRef(DreamValue value) {
-        if (value.TryGetValueAsDreamObject(out var refObject))
+        if (value.TryGetValueAsDreamObject(out var refObject)) {
+            if (refObject is { Deleted: false })
+                refObject.RefTaken = true;
             return GetRef(refObject);
+        }
+
         if (value.TryGetValueAsString(out var refStr))
             return GetRef(refStr);
         if (value.TryGetValueAsType(out var type))
@@ -326,6 +330,20 @@ public sealed partial class DreamRefManager {
         return _buckets.TryGetValue(refType, out var bucket)
             ? bucket.Enumerate()
             : [];
+    }
+
+    /// <summary>Every alive object, lists last. Objects can come and go meanwhile.</summary>
+    public IEnumerable<DreamObject> EnumerateAll() {
+        var buckets = _buckets.ToArray();
+        foreach (var lists in new[] { false, true }) {
+            foreach (var (type, bucket) in buckets) {
+                if (type == RefType.DreamObjectList != lists)
+                    continue;
+
+                foreach (var value in bucket.Enumerate())
+                    yield return value;
+            }
+        }
     }
 
     /// <summary>

@@ -732,6 +732,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.list_pool_max_mb", 8, CVar.SERVERONLY);
 
     /// <summary>
+    /// Microseconds a tick the server spends on giving back memory that lists don't use, in ticks with time to spare
+    /// (ten times that while nobody is on). 0 is off.
+    /// </summary>
+    public static readonly CVarDef<int> MemoryPackTime =
+        CVarDef.Create("opendream.memory_pack_us", 1000, CVar.SERVERONLY);
+
+    /// <summary>
     /// MB of decoded icon pixels the server keeps for icons it can decode again from their PNG (least recently used
     /// dropped first). Icons with no PNG yet keep theirs. Read at start.
     /// </summary>

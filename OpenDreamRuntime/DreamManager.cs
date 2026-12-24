@@ -5,6 +5,7 @@ using DMCompiler.Bytecode;
 using DMCompiler.Json;
 using DMCompiler.Compiler;
 using OpenDreamRuntime.Map;
+using OpenDreamRuntime.Memory;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Procs;
@@ -44,6 +45,7 @@ public sealed partial class DreamManager {
     /// <summary>opendream.list_pool_max_mb in list items (16 bytes each)</summary>
     public long ListPoolMaxItems;
     public Dictionary<WarningCode, ErrorLevel> OptionalErrors { get; private set; } = new();
+    public MemoryPacker MemoryPacker { get; private set; } = default!;
     public bool Initialized { get; private set; }
     public GameTick InitializedTick { get; private set; }
     public bool IsShutDown { get; private set; }
@@ -413,6 +415,7 @@ public sealed partial class DreamManager {
             _tickLog.Part("flush");
 
             WorldInstance.RecordTickUsage(WorldInstance.TickUsage);
+            PackMemory();
             LastTickEnd = System.Diagnostics.Stopwatch.GetTimestamp();
         }
 
@@ -423,6 +426,17 @@ public sealed partial class DreamManager {
 
         _stallSampler.TickEnd();
         Profiler.EmitFrameMark();
+    }
+
+    /// <summary>Only in ticks that were less than half full</summary>
+    private void PackMemory() {
+        var time = _config.GetCVar(OpenDreamCVars.MemoryPackTime);
+        if (time <= 0 || WorldInstance.TickUsage > 50)
+            return;
+
+        if (_connections.Count == 0)
+            time *= 10;
+        MemoryPacker.Work(TimeSpan.FromMicroseconds(time));
     }
 
     public bool TryGetGlobalProc(string name, [NotNullWhen(true)] out DreamProc? proc) {
@@ -514,6 +528,7 @@ public sealed partial class DreamManager {
         _dreamResourceManager.Initialize(rootPath, resources, json.Interface);
 
         _refManager.Initialize();
+        MemoryPacker = new(_refManager);
         _objectTree.LoadJson(json);
         try {
             DreamProcNative.SetupNativeProcs(_objectTree);

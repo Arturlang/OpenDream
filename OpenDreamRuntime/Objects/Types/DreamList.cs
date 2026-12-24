@@ -574,6 +574,73 @@ public partial class DreamList : DreamObject, IDreamList {
         return (StoredCount, bytes);
     }
 
+    /// <summary>Nothing would be lost if a new list took its place: it's empty, and only its one holder can find it</summary>
+    internal bool IsPlainEmpty => GetType() == typeof(DreamList) && StoredCount == 0 && RefCount == 1 && !RefTaken && !HasRareFields &&
+                                  Assoc is not { Count: > 0 };
+
+    /// <summary>
+    /// Gives back what storage it doesn't use, and takes the storage of a list with the same content if one of the
+    /// lists seen lately has it. Both then copy theirs before the first change.
+    /// </summary>
+    internal void Pack(Memory.MemoryPacker.Seen seen) {
+        if (_extra is LongExtra extra) {
+            if (extra.Removed is { Holes: not 0 })
+                return;
+            // Only there to make "in" and removals fast; made again when needed
+            _extra = extra.Assoc;
+        }
+
+        if (_extra is AssocTable { Count: 0 })
+            _extra = null;
+        if (StoredCount == 0) {
+            StoredValues = null;
+            SharesStorage = false;
+        } else {
+            ref var twin = ref seen.FindItems(RawItems);
+            if (twin == null || twin.Deleted || ReferenceEquals(twin, this) || !SameValues(twin.RawItems, RawItems)) {
+                TrimItems();
+                twin = this;
+            } else if (!ReferenceEquals(twin.StoredValues, StoredValues)) {
+                twin.TrimItems();
+                twin.SharesStorage = true;
+                StoredValues = twin.StoredValues;
+                SharesStorage = true;
+                seen.SharedItems++;
+            }
+        }
+
+        if (_extra is not AssocTable { IsSmall: true } assoc)
+            return;
+
+        ref var table = ref seen.FindAssoc(assoc);
+        if (table == null || !table.IsSameAs(assoc)) {
+            if (!assoc.Shared)
+                assoc.Trim();
+            table = assoc;
+        } else if (!ReferenceEquals(table, assoc)) {
+            table.Shared = true;
+            _extra = table;
+            seen.SharedAssocs++;
+        }
+    }
+
+    private void TrimItems() {
+        if (StoredValues!.Length > StoredCount && !SharesStorage)
+            StoredValues = RawItems.ToArray();
+    }
+
+    private static bool SameValues(ReadOnlySpan<DreamValue> a, ReadOnlySpan<DreamValue> b) {
+        if (a.Length != b.Length)
+            return false;
+
+        for (var i = 0; i < a.Length; i++) {
+            if (!a[i].IsSameAs(b[i]))
+                return false;
+        }
+
+        return true;
+    }
+
     /// <summary>For the census of lists: a hash of the content, items, slots, kind. Reads only.</summary>
     internal (ulong Hash, int Items, int Slots, string Kind) ReadContent() {
         ulong hash = 1;
