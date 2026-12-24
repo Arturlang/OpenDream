@@ -150,6 +150,7 @@
 	// see it change smoothly.
 	// Higher than low_height the hull is over what stands on the ground: it meets no objects (collide_objs), bumps
 	// nothing out, and nobody steps on board from the ground. Dense turfs still stop it.
+	// Off the ground its own walls hide nothing round it; walls down there still hide what's behind them.
 	// On a level over another one (below_z) sight goes by that level's turfs: a roof there hides the room under it, a
 	// turf with the one below in its vis_contents shows it.
 	var/height = 0 // Setting it is a jump, see climb()
