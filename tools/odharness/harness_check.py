@@ -1056,6 +1056,18 @@ def case_suitecount():
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
         return r.returncode, r.stdout + r.stderr
     try:
+        queue = tmp / "queue"
+        queue.mkdir()
+        for i in range(300):
+            (queue / f"{i:04d}.todo").write_text(f"c{i}", "utf-8")
+        taker = tmp / "taker.py"
+        taker.write_text(f"import sys\nsys.path[:0] = [{str(HERE / 'regress')!r}, {str(HERE)!r}]\nimport shards\n"
+                         f"print(*shards.take_cases({str(queue)!r}, sys.argv[1]))\n", "utf-8")
+        takers = [subprocess.Popen([sys.executable, "-I", str(taker), str(i)], stdout=subprocess.PIPE, text=True)
+                  for i in range(6)]
+        took = [c for p in takers for c in p.communicate()[0].split()]
+        if sorted(took) != sorted(f"c{i}" for i in range(300)):
+            errs.append(f"queue of 300 cases and 6 shards: {len(took)} taken, {len(set(took))} different")
         for names, mark, more, code, words in (
                 (["capquick", "capbad", "capflaky", "caplimit", "capafter"], "a", {}, 1,
                  ["5 cases: 2 pass, 2 pass alone only (capflaky caplimit), 1 fail (capbad)", "4/5 pass (",

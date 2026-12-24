@@ -108,6 +108,20 @@ def units_of(names, times, groups):
     return sorted(units, key=lambda u: (-sum(times.get(c, DEFAULT_SECS) for c in u), order[u[0]]))
 
 
+def share_plan(trees):
+    """Each tree's prestart plan (out/scene_plan.json: the first scene of each case it ran) into all of them: any shard
+    can get any case"""
+    plan = {}
+    for t in trees:
+        try:
+            plan.update(json.loads((t / "out" / "scene_plan.json").read_text("utf-8")))
+        except (OSError, ValueError):
+            pass
+    for t in trees:
+        (t / "out").mkdir(exist_ok=True)
+        (t / "out" / "scene_plan.json").write_text(json.dumps(plan, indent=0), "utf-8")
+
+
 def fill_queue(units):
     shutil.rmtree(QUEUE, ignore_errors=True)
     QUEUE.mkdir(parents=True)
@@ -116,18 +130,15 @@ def fill_queue(units):
 
 
 def take_cases(queue, slot):
-    """The cases of the queue for this shard, one after the other. A unit is taken by renaming its file, which only
-    one shard can do"""
-    while True:
-        for f in sorted(Path(queue).glob("*.todo")):
-            try:
-                mine = f.rename(f.with_suffix(f".s{slot}"))
-            except OSError:
-                continue
-            yield from mine.read_text("utf-8").split()
-            break
-        else:
-            return
+    """The cases of the queue for this shard, one after the other. A shard takes a unit by making its .taken file: only
+    one can (two shards could both rename the unit's own file)"""
+    for f in sorted(Path(queue).glob("*.todo")):
+        try:
+            with open(f.with_suffix(".taken"), "x") as mark:
+                mark.write(str(slot))
+        except FileExistsError:
+            continue
+        yield from f.read_text("utf-8").split()
 
 
 def mirror(dst):
@@ -150,11 +161,6 @@ def mirror(dst):
                 n += 1
             except OSError as e:
                 print(f"shards: copy {s} failed: {e}")
-    # The prestart plan (next case's server ahead) and case times, so a copy is as fast as this tree
-    (dst / "out").mkdir(exist_ok=True)
-    for f in ("scene_plan.json",):
-        if (OUT / f).exists():
-            shutil.copy2(OUT / f, dst / "out" / f)
     return n
 
 
@@ -234,6 +240,7 @@ def run(a, names, quiet, timed, groups):
         trees[s] = SHARDS / f"s{s}"
         k = mirror(trees[s])
         print(f"shards: harness copy for slot {s}: {k} files new ({time.time() - t0:.1f}s)", flush=True)
+    share_plan(trees.values())
     low, seen, changes = [free_gb()], [screens()], []
 
     def start(s, args, out):
@@ -291,6 +298,7 @@ def run(a, names, quiet, timed, groups):
     if beside:
         runs = [(*start(s, ["--queue", str(QUEUE)], SHARDS / f"run_s{s}.txt"), f"s{s}") for s in slots]
         watch(runs)
+        share_plan(trees.values())
         for _, _, out, _ in runs:
             got.update(blocks(out.read_text("utf-8", "replace")))
     t_par = time.time() - t_all
