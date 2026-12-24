@@ -1,0 +1,6 @@
+// Launcher build (official engine): packaged as engine_light14_sub.swsl. Its 'subtract' scales by the source's alpha, so
+// that has to be 1.
+blend_mode subtract;
+light_mode unshaded;
+const highp float outAlpha = 1.0;
+#include "/Shaders/engine_light14_body.swsl"

@@ -1,0 +1,6 @@
+// Launcher build (official engine, no 'inset' blend_mode): packaged as engine_light14.swsl.
+// Its 'add' scales by the source's alpha, so that has to be 1.
+blend_mode add;
+light_mode unshaded;
+const highp float outAlpha = 1.0;
+#include "/Shaders/engine_light14_body.swsl"

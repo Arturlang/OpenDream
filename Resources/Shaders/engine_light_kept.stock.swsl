@@ -1,0 +1,8 @@
+// Launcher build (official engine, no 'inset' blend_mode): packaged as engine_light_kept.swsl.
+// Its 'add' scales by the source's alpha, so that has to be 1.
+light_mode unshaded;
+blend_mode add;
+
+void fragment() {
+    COLOR = vec4(texture(TEXTURE, UV).rgb, 1.0);
+}
