@@ -20,12 +20,8 @@ internal sealed partial class DreamViewOverlay {
         _animSeen = 0;
     }
 
-    /// <summary>A frame with an animated light in it is drawn (no held frame)</summary>
-    private void EndLightAnim() {
-        AnimatedLights = _animSeen;
-        if (_animSeen > 0 && AnimOn)
-            RequestRedraw("animated lights");
-    }
+    // No redraw here: everything that uses AnimFactor asks for one when its lights changed
+    private void EndLightAnim() => AnimatedLights = _animSeen;
 
     /// <summary>The factor on the light's power now; 1 with no animation or Animated lights off</summary>
     private float AnimFactor(DreamLightComponent light, EntityUid uid) {
