@@ -194,6 +194,55 @@ def run_keptlist(case, golden, odh, Probe, ProbeError, server_log, side=False):
     return fails
 
 
+def run_lazymouse(case, golden, odh, Probe, ProbeError, server_log):
+    """The mouse map is left out of frames while nobody asks for it, and is right when somebody does.
+    LAZYMOUSE_BREAK=1 answers from the old map and should fail."""
+    p = Probe("odprobe", timeout=15)
+    odh("scene", "keptlist", 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    acts = ["jump", "plane", "group", "target", "maptext", "many", "eyeeast", "overlayadd", "new", "eyewest", "wall"]
+    try:
+        p.wait_ready()
+        settled(p)
+        _use(p, True, True)
+        p.send("lazymouse", "break", "on" if os.environ.get("LAZYMOUSE_BREAK") == "1" else "off")
+        p.send("lazymouse", "reset")
+        for act in acts:
+            time.sleep(0.4)  # The mouse was last used over 0.25 s ago
+            a = p.send("lazymouse")
+            p.command(f"act {act}")
+            _wait_done(server_log, act)
+            time.sleep(0.3)
+            p.framewatch(5)
+            b = p.send("lazymouse")
+            if b["drawn"] > a["drawn"] or b["left"] - a["left"] < 5:
+                fails.append(f"{case}: {act}: {b['drawn'] - a['drawn']} mouse maps drawn, {b['left'] - a['left']} left out with the mouse still")
+            late = p.pickgrid(8, 8, 472, 472, 24)
+            c = p.send("lazymouse")
+            if c["late"] - b["late"] < 1:
+                fails.append(f"{case}: {act}: the question drew no mouse map")
+            p.set_cvar("opendream.lazy_mouse_map", "false")
+            p.framewatch(3)
+            eager = p.pickgrid(8, 8, 472, 472, 24)
+            p.set_cvar("opendream.lazy_mouse_map", "true")
+            wrong = sum(x != y for x, y in zip(late, eager))
+            if wrong or len(late) != len(eager) or len(set(late)) < 3:
+                fails.append(f"{case}: {act}: {wrong} of {len(late)} points give another atom, {len(set(late))} names")
+        now = p.send("lazymouse")
+        print(f"  {case}: {now['left']} left out, {now['late']} drawn late, {now['checks']} compared, {now['differ']} differ")
+        if now["differ"] or now["checks"] < len(acts):
+            fails.append(f"{case}: {now['differ']} of {now['checks']} late mouse maps differ: {now['last']}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.send("lazymouse", "break", "off")
+            _use(p, True)
+        except Exception:  # noqa: BLE001 - the client may be gone
+            pass
+    return fails
+
+
 # Which changes go unnoticed when a source's notices are dropped. A state also tells about its new look, and a deleted
 # atom is moved away first, so those are dropped together.
 DROPS = [
