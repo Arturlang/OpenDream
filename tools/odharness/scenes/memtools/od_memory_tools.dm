@@ -85,7 +85,7 @@ var/global/datum/od_memory_tools/od_memory_tools = new
 /datum/od_memory_tools/proc/mark(client/user)
 	if(!allowed(user))
 		return
-	var/name = input(user, "Name of the mark. Memory Growth shows what changed since then.", "Mark Memory", time2text(world.realtime, "hh:mm")) as text|null
+	var/name = input(user, "Name of the mark. Memory Growth shows what changed since then.", "Mark Memory", time2text(world.timeofday, "hh:mm")) as text|null
 	if(!name || !allowed(user))
 		return
 	name = copytext(name, 1, 41)
@@ -107,7 +107,7 @@ var/global/datum/od_memory_tools/od_memory_tools = new
 	var/list/growth = od_memory_growth(name, filter, top)
 	var/list/totals = list()
 	for(var/list/row in growth["totals"])
-		if(row["change"])
+		if(row["change"] && row["name"] != "uptime")
 			row["name"] = names[row["name"]] || row["name"]
 			totals += list(row)
 	present(user, "od_memory_growth", "Memory Growth", links, list(
@@ -172,6 +172,8 @@ var/global/datum/od_memory_tools/od_memory_tools = new
 	return "<a href='[href]'>[html_encode(text)]</a>"
 
 /datum/od_memory_tools/proc/number(value)
+	if(abs(value) < 1)
+		return "[round(value, 0.001)]"
 	if(abs(value) < 1000)
 		return "[round(value, 0.01)]"
 	return num2text(round(value), 12)
@@ -200,7 +202,7 @@ var/global/datum/od_memory_tools/od_memory_tools = new
 			cell.setAttribute('data-down', down ? '1' : '0');
 		}
 		</script><div class='od_memory'><p>[links.Join(" | ")]</p>[form]"})
-	var/list/log = list("==== [time2text(world.realtime, "YYYY-MM-DD hh:mm:ss")] [title]")
+	var/list/log = list("==== [time2text(world.timeofday, "YYYY-MM-DD hh:mm:ss")] [title]")
 	for(var/heading in tables)
 		var/list/rows = tables[heading]
 		if(heading)
@@ -233,5 +235,5 @@ var/global/datum/od_memory_tools/od_memory_tools = new
 		html += "</tbody></table>"
 	html += "</div>"
 	text2file(log.Join("\n"), log_path())
-	show_window(user, id, title, html.Join(), 700, 600)
+	show_window(user, id, title, html.Join(), 900, 600)
 #endif

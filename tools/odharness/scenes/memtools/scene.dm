@@ -33,6 +33,9 @@ var/global/list/scene_leaks = list()
 /mob/verb/memory_by_type()
 	od_memory_tools.show_types(client)
 
+/mob/verb/mark_memory()
+	od_memory_tools.mark(client)
+
 /mob/verb/memory_growth()
 	od_memory_tools.show_growth(client)
 

@@ -48,13 +48,18 @@ def rows(p, window, secs=20):
     return -1
 
 
-def shot(p, title, name):
+def shot(p, window, name):
+    """A picture of a browse() window, cut out of the client"""
+    from PIL import Image
     time.sleep(0.7)
     try:
-        res = p.send("winshot", "=" + title)
-        shutil.copy(p.dir / res["file"], OUT / f"{name}.png")
-    except (ProbeError, KeyError, OSError) as e:
-        print(f"  no picture of {title}: {e}")
+        res = p.send("winshot")
+        with Image.open(p.dir / res["file"]) as image:
+            place = next(w for w in p.popups() if w["name"] == window)
+            image = image.crop((place["x"], place["y"], place["x"] + place["w"], place["y"] + place["h"]))
+            image.convert("RGB").save(OUT / f"{name}.png")
+    except (ProbeError, StopIteration, OSError) as e:
+        print(f"  no picture {name}: {e}")
 
 
 def click(p, window, text):
@@ -94,18 +99,17 @@ def main(a):
         time.sleep(2)
 
         p.command("Mark-Memory")
-        time.sleep(1.5)
-        shot(p, "Mark Memory", "mark_memory")
+        time.sleep(2)
         p.keys("{ENTER}")
         time.sleep(30)
         for verb, (window, title) in WINDOWS.items():
             p.command(verb)
             count = rows(p, window)
             if verb == "Memory-By-Type":
-                shot(p, title, window)
+                shot(p, window, window)
                 click(p, window, "Measure Sizes")
                 time.sleep(3)
-                shot(p, title, window + "_sizes")
+                shot(p, window, window + "_sizes")
                 continue
             if verb == "Memory-Growth" and int(p.js_eval(window, "document.links.length")) < 2:
                 fails.append("the mark made with Mark Memory is not in Memory Growth")
@@ -118,7 +122,7 @@ def main(a):
             print(f"  {title}: {count} rows", flush=True)
             if count < 1:
                 fails.append(f"{title} has no rows")
-            shot(p, title, window)
+            shot(p, window, window)
 
         text = (odh.OUT / "od_server.log").read_text("utf-8", "replace")
         for line in re.findall(r"ODMEM (.*)", text):

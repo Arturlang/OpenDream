@@ -58,7 +58,7 @@ def run_memtools(case, golden, odh, Probe, ProbeError, server_log):
         p.command("leak")
         time.sleep(0.2)
         p.command("memory-growth")
-        page("od_memory_growth", ROW % "/obj/leaky", r"/obj/leaky 25 2[56] [01]")
+        page("od_memory_growth", ROW % "/obj/leaky", r"/obj/leaky 25 26 1")
         p.command("proc-times")
         page("od_memory_procs", "document.links.length", "3")
         p.js_eval("od_memory_procs", "document.links[0].click()")

@@ -1,6 +1,7 @@
-// tgmemory.py: times the od_memory procs in a running round and gives the player their admin rank back.
+// tgmemory.py: times the od_memory procs in a running round and takes the player's admin rank away and gives it back.
 // Lines start with "ODMEM ".
 /datum/odround_extra/memory/run(client/C)
+	C.holder?.deactivate()
 	world.log << "ODMEM player rights=[check_rights_for(C, R_DEBUG) ? 1 : 0]"
 	// The driver tries a verb as a player here
 	sleep(50)
@@ -26,4 +27,5 @@
 		kinds += "[path]=[num2text(od_memory_types(path, 1)["objects"], 12)]"
 	world.log << "ODMEM kinds [kinds.Join(" ")] turfs=[num2text(totals["turfs"], 12)] mobs=[totals["mobs"]] areas=[totals["areas"]] cells=[num2text(world.maxx * world.maxy * world.maxz, 12)]"
 	world.log << "ODMEM report ms=[od_memory_report("[GLOB.log_directory]/memory_full.log", 1)]"
+	winset(C, "mainwindow", "is-maximized=false;size=1500x900")
 	world.log << "ODMEM ready"
