@@ -141,6 +141,26 @@ public sealed partial class DMTests {
         Assert.That(Lists() - before, Is.Zero);
     }
 
+    /// <summary>676,000 of 845,000 turfs on a /tg/ map had nothing but one var set to its default</summary>
+    [Test]
+    public void VarSetToItsDefaultIsNotStored() {
+        TestFiles(System.IO.Path.Join("List", "LazyEmptyList.dm"), DMTestFlags.NoError, -1);
+        Assert.That(_objectTree.TryGetTreeEntry("/datum/holder", out var type));
+        var obj = _objectTree.CreateObject(type!);
+        long Bytes() => obj.MeasureVars().Vars;
+
+        obj.SetVariable("e", DreamValue.Null);
+        Assert.That(Bytes(), Is.Zero);
+        obj.SetVariable("e", new DreamValue(0)); // Not null for DM
+        Assert.That(Bytes(), Is.GreaterThan(0));
+        using (var zero = obj.GetVariable("e"))
+            Assert.That(zero, Is.EqualTo(new DreamValue(0)));
+        obj.SetVariable("e", DreamValue.Null);
+        using (var none = obj.GetVariable("e"))
+            Assert.That(none.IsNull);
+        obj.Delete();
+    }
+
     private sealed class ListModel {
         public readonly List<DreamValue> Items = new();
         public readonly List<(DreamValue Key, DreamValue Value)> Assoc = new();

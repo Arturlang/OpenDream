@@ -665,8 +665,11 @@ public class DreamObject {
 
     /// <summary>A hot reload changes the type's default: this object keeps the old one unless it set its own</summary>
     public void HotReloadKeepDefault(int slot, DreamValue oldDefault) {
-        if (IndexOfSlot(slot) < 0)
-            SetSlotValue(slot, oldDefault);
+        var index = IndexOfSlot(slot);
+        if (index < 0) {
+            oldDefault.IncRef();
+            StoreSlot(slot, index, oldDefault);
+        }
     }
 
     /// <summary>
@@ -696,11 +699,15 @@ public class DreamObject {
         if ((access & DreamObjectDefinition.VarWritable) == 0)
             return false;
 
-        StoreSlot(DreamObjectDefinition.VarAccessSlot(access), default);
+        var slot = DreamObjectDefinition.VarAccessSlot(access);
+        StoreSlot(slot, IndexOfSlot(slot), default);
         return true;
     }
 
-    /// <summary>Takes empty lists that only a var of this object holds out of the vars again; how many</summary>
+    /// <summary>
+    /// Takes empty lists that only a var of this object holds out of the vars again, and gives back room for more vars.
+    /// </summary>
+    /// <returns>How many lists</returns>
     internal int PackVars() {
         var dropped = 0;
         for (var i = 0; _varSlots != null && i < StoredCount; i++) {
@@ -713,6 +720,16 @@ public class DreamObject {
             dropped++;
         }
 
+        // Room for one more var isn't worth the copy
+        if (_varSlots != null && _varSlots.Length > StoredCount + 1) {
+            Array.Resize(ref _varSlots, StoredCount);
+            Array.Resize(ref StoredValues, StoredCount);
+            if (StoredCount == 0) {
+                _varSlots = null;
+                StoredValues = null;
+            }
+        }
+
         return dropped;
     }
 
@@ -722,12 +739,18 @@ public class DreamObject {
         DebugTools.Assert(this is not DreamList, "Lists have no vars");
         if (value.Type == 0)
             value = DreamValue.Null;
+
+        var index = IndexOfSlot(slot);
+        // Not set yet, and the type's default is what a read gives anyway
+        if (index < 0 && ObjectDefinition.TryGetSlotDefault(slot, out var initial) && value.IsSameAs(initial))
+            return;
+
         value.IncRef();
-        StoreSlot(slot, value);
+        StoreSlot(slot, index, value);
     }
 
-    private void StoreSlot(int slot, DreamValue value) {
-        var index = IndexOfSlot(slot);
+    /// <summary>index is from IndexOfSlot(). Takes over the reference that value is.</summary>
+    private void StoreSlot(int slot, int index, DreamValue value) {
         if (index >= 0) {
             StoredValues![index].DecRef();
             StoredValues[index] = value;
