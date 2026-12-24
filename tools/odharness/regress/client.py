@@ -10316,6 +10316,8 @@ import beam_cases  # noqa: E402
 CASES["beamdupes"] = lambda case, golden: beam_cases.run_beamdupes(case, golden, odh, Probe, ProbeError, server_log)
 import area_cases  # noqa: E402
 CASES["areaweather"] = lambda case, golden: area_cases.run_areaweather(case, golden, odh, Probe, ProbeError)
+import panelpaint_cases  # noqa: E402
+CASES["panelpaint"] = lambda case, golden: panelpaint_cases.run_panelpaint(case, golden, odh, Probe, ProbeError)
 import cefthread_cases  # noqa: E402
 CASES["cefthread"] = lambda case, golden: cefthread_cases.run_cefthread(case, golden, odh, Probe, ProbeError,
                                                                         server_log, scene_state)

@@ -108,7 +108,7 @@ CASE_CATS = {
     "shuttlesight": "sight shuttle", "raysight": "sight shuttle", "driftsight": "sight movement",
     "driftdash": "sight movement", "sightpicture": "sight shuttle", "sightwobble": "sight shuttle",
     "shuttlelines": "shuttle sight", "remotelate": "net movement", "beamdupes": "net render", "areaweather": "render",
-    "cefthread": "browser", "cefquit": "browser", "windpi": "window browser", "listresize": "window input",
+    "cefthread": "browser", "cefquit": "browser", "panelpaint": "browser", "windpi": "window browser", "listresize": "window input",
     "hslleak": "render",
     # light_cases.py, flash_cases.py, drift_cases.py, lightfx_cases.py
     "enginelight": "light", "lightship": "light shuttle", "shiplaunch": "light shuttle sight",

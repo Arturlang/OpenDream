@@ -34,3 +34,9 @@ function burst(n, last) {
 
 /mob/verb/panelsize(size as text)
 	winset(src, "panel", "size=[size]")
+
+/mob/verb/popplace(pos as text)
+	winset(src, "paintpop", "pos=[pos]")
+
+/mob/verb/popsize(size as text)
+	winset(src, "paintpop", "size=[size]")

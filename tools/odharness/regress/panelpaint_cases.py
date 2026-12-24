@@ -20,14 +20,18 @@ STEPS = (("part", "box('#20c040')", (0x20, 0xc0, 0x40)),
 
 def run_panelpaint(case, golden, odh, Probe, ProbeError):
     p = Probe("odprobe", timeout=15)
-    odh("scene", case, 640, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    odh("scene", case, 900, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
     fails = []
 
     def shot(name):
-        p.send("winshot", "" if name == "panel" else "=paintpop")
+        x = y = 0
+        if name == "paintpop":
+            pop = next(q for q in p.popups() if q["name"] == name)
+            # The page is under the title bar
+            x, y = round(pop["x"]), round(pop["y"] + pop["h"]) - size[name][1]
+        p.send("winshot", "")
         im = np.asarray(Image.open(p.dir / "winshot.bmp").convert("RGB")).astype(int)
-        # The popup's page is at the bottom of its window, under the title bar
-        return im if name == "panel" else im[im.shape[0] - size[name][1]:]
+        return im[y:y + size[name][1], x:x + size[name][0]]
 
     def page_ok(im, wh, back, box):
         w, h = wh
@@ -45,13 +49,20 @@ def run_panelpaint(case, golden, odh, Probe, ProbeError):
             im = shot(name)
             why = page_ok(im, size[name], back, box)
             if not why:
-                return im[:size[name][1], :size[name][0]], ""
+                return im, ""
             time.sleep(0.05)
         return im, why
 
     size = {}
     try:
         p.wait_ready()
+        # Popups are drawn in the main window, keep this one off the panel
+        end = time.time() + 10
+        while not any(q["name"] == "paintpop" and q["visible"] and q["x"] > 420 for q in p.popups()):
+            if time.time() > end:
+                return [f"{case}: the popup didn't move beside the panel: {p.popups()}"]
+            p.command('popplace "480,40"')
+            time.sleep(0.1)
         shots = {}
         for state in ("true", "false"):
             p.set_cvar(CVAR, state)
@@ -73,7 +84,7 @@ def run_panelpaint(case, golden, odh, Probe, ProbeError):
                     if name == "panel":
                         p.command(f'panelsize "{wh[0]}x{wh[1]}"')
                     else:
-                        p.command(f".winset \"paintpop.size={wh[0]}x{wh[1]}\"")
+                        p.command(f'popsize "{wh[0]}x{wh[1]}"')
                     shots[state, name, step], why = wait_page(name, back, (0xc0, 0x20, 0xc0))
                     if why:
                         fails.append(f"{case}: {name} {step}, buffer {state}: {why}")
