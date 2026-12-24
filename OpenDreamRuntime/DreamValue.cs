@@ -515,6 +515,29 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
         }
     }
 
+    /// <summary>
+    /// If nothing can tell the two apart: the bits of a number (0 and -0 differ), text by its characters, all else by
+    /// reference. Unlike <see cref="Equals(DreamValue)"/> it changes neither.
+    /// </summary>
+    public readonly bool IsSameAs(in DreamValue other) {
+        if (Type != other.Type)
+            return false;
+        if (Type == DreamValueType.Float)
+            return BitConverter.SingleToInt32Bits(_floatValue) == BitConverter.SingleToInt32Bits(other._floatValue);
+        if (ReferenceEquals(_refValue, other._refValue))
+            return true;
+
+        return Type == DreamValueType.String &&
+               string.Equals(Unsafe.As<string>(_refValue), Unsafe.As<string>(other._refValue), StringComparison.Ordinal);
+    }
+
+    /// <summary>Goes with <see cref="IsSameAs"/></summary>
+    public readonly int SameHash() => Type switch {
+        DreamValueType.Float => BitConverter.SingleToInt32Bits(_floatValue),
+        DreamValueType.String => Unsafe.As<string>(_refValue)!.GetHashCode(),
+        _ => RuntimeHelpers.GetHashCode(_refValue) + (int)Type
+    };
+
     public override bool Equals(object? other) => other is DreamValue otherValue && Equals(otherValue);
 
     public bool Equals(DreamValue other) {

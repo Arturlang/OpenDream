@@ -447,6 +447,23 @@ public class DreamList : DreamObject, IDreamList {
         return (_store.Count, bytes + 56 + _store.Capacity * (long)Unsafe.SizeOf<DreamValue>());
     }
 
+    /// <summary>For the census of lists: a hash of the content, items, slots, kind. Reads only.</summary>
+    internal (ulong Hash, int Items, int Slots, string Kind) ReadContent() {
+        ulong hash = 1;
+        if (_store != null)
+            foreach (var value in _store)
+                hash = Memory.MemoryCensus.Mix(hash, (uint)value.SameHash() + 1UL);
+
+        var kind = GetType() == typeof(DreamList) ? "plain" : GetType().Name;
+        if (_associativeValues is { Count: > 0 }) {
+            kind = "assoc";
+            foreach (var (key, value) in _associativeValues)
+                hash += Memory.MemoryCensus.Mix((uint)key.SameHash() + 1UL, (uint)value.SameHash());
+        }
+
+        return (hash, _store?.Count ?? 0, _store?.Capacity ?? 0, kind);
+    }
+
     /// <summary>For tests: items of storage the pool holds</summary>
     public static long PooledItems => _pooledItems;
 

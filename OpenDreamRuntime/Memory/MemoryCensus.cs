@@ -295,7 +295,6 @@ public sealed partial class MemoryCensus {
 
     /// <summary>The numbers of <see cref="DMProc.StartProfile"/></summary>
     public MemoryTable ProcTimes(int top, out double totalMs) {
-        
         var table = new MemoryTable("proc", "self_ms", "calls", "average_ms");
         totalMs = 0;
         foreach (var proc in DMProc.ProfiledProcs.OrderByDescending(proc => proc.ProfileTicks)) {
@@ -323,6 +322,8 @@ public sealed partial class MemoryCensus {
         Part("memory", Now());
         Part("totals", Totals());
         Part($"types ({types.Objects} objects of {types.Types} types)", types.Rows);
+        if (sizes)
+            AppendLists(text, top);
         Part("sleeping procs", SleepingProcs(top, out _, out _));
         if (DMProc.ProfiledProcs.Count > 0)
             Part($"proc times ({DMProc.ProfileElapsed.TotalSeconds:0} s)", ProcTimes(top, out _));

@@ -49,5 +49,6 @@ proc/od_proc_times(Cmd = "get", Top = 50)
 proc/od_client_stats()
 
 // Adds all of the above and the growth since each mark to a text file, tab separated. File is a path as in text2file().
+// With Sizes also what lists there are: by kind, those with the same content, and the vars that hold the most.
 // Gives "ms", or null if the file can't be written.
 proc/od_memory_report(File, Sizes = 0, Top = 0)

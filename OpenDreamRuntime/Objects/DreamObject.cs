@@ -412,6 +412,18 @@ public class DreamObject {
         return (48 + _varSlots.Length * sizeof(int) + _varValues.Length * (long)Unsafe.SizeOf<DreamValue>(), lists);
     }
 
+    /// <summary>For the census: each var this object set and if it is the type's default; then a hash of all, how many, slots</summary>
+    internal (ulong Hash, int Count, int Slots) ReadStoredVars(Action<int, DreamValue, bool> read) {
+        var hash = (ulong)ObjectDefinition.TreeEntry.Id;
+        for (var i = 0; i < _varCount; i++) {
+            var value = _varValues![i];
+            hash = Memory.MemoryCensus.Mix(Memory.MemoryCensus.Mix(hash, (uint)_varSlots![i]), (uint)value.SameHash() + 1UL);
+            read(_varSlots[i], value, value.IsSameAs(ObjectDefinition.GetSlotDefault(_varSlots[i])));
+        }
+
+        return (hash, _varCount, _varSlots?.Length ?? 0);
+    }
+
     /// <summary>
     /// Index of a slot in <see cref="_varSlots"/>, or the bitwise complement of where it
     /// would be inserted, matching Array.BinarySearch's convention.

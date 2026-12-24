@@ -19,6 +19,14 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
     /// <summary>Keys, and about how many bytes the table takes (MemoryCensus)</summary>
     internal (int Items, long Bytes) MeasureStorage() => (_values.Count, AssocTable.DictionaryBytes(_values));
 
+    /// <summary>For the census of lists: a hash of the content, keys, slots, kind</summary>
+    internal (ulong Hash, int Items, int Slots, string Kind) ReadContent() {
+        ulong hash = 0;
+        foreach (var (key, value) in _values)
+            hash += Memory.MemoryCensus.Mix((uint)key.SameHash() + 1UL, (uint)value.SameHash());
+        return (hash, _values.Count, _values.Capacity, "alist");
+    }
+
     protected override void HandleDeletion() {
         foreach (var pair in _values) {
             pair.Key.DecRef();
