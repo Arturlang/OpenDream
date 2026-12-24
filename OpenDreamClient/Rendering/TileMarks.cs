@@ -15,6 +15,7 @@ public sealed class TileMarks {
     public static int IndexOf(Vector2i tile) => (tile.Y & (ChunkSize - 1)) << ChunkBits | (tile.X & (ChunkSize - 1));
 
     public void Mark(Vector2i tile, int z) {
+        SpriteChanges.Tile(tile, z);
         var key = (ChunkOf(tile), z);
         _counts[key] = _counts.GetValueOrDefault(key) + 1;
     }

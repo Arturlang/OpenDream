@@ -344,7 +344,8 @@ internal partial class DreamViewOverlay {
         // Apply entities' opacity
         if (probe)
             ProbeOpaqueEntities.Clear();
-        foreach (EntityUid entity in EntitiesInView) {
+        var mayBlock = _changesOn && probe ? _maybeOpaque : EntitiesInView;
+        foreach (EntityUid entity in mayBlock) {
             // TODO use a sprite tree.
             if (!_spriteQuery.TryGetComponent(entity, out var sprite))
                 continue;

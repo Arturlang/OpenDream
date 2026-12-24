@@ -16,6 +16,9 @@ internal sealed partial class DreamViewOverlay {
         /// <summary>Index into the chunk's movables, or the tile's index for turfs and areas</summary>
         public int Index;
         public uint Seen;
+        /// <summary>No longer in the list</summary>
+        public bool Out;
+        public long VisTurfs;
         public Vector2 DrawPos, SortPos;
         // Turfs and movables
         public KeptSprites? Kept;
@@ -57,7 +60,7 @@ internal sealed partial class DreamViewOverlay {
     private readonly List<Vector2i> _listChunksOld = new();
     private ListKey _listKey;
     private ListChunk? _listLastChunk;
-    private bool _listOn;
+    private bool _listOn, _listWasReset;
     private uint _listFrame;
     private int _listGone, _listAreaSprites;
     private EntityUid _listGrid;
@@ -105,6 +108,7 @@ internal sealed partial class DreamViewOverlay {
         if (key != _listKey) {
             ResetList();
             _listKey = key;
+            _listWasReset = true;
         }
 
         ListFrames++;
@@ -155,6 +159,11 @@ internal sealed partial class DreamViewOverlay {
         chunk.Frame = _listFrame;
         chunk.TurfSeen = chunk.AreaSeen = 0;
         chunk.MovablesSeen = 0;
+        if (_changesOn) {
+            chunk.Skip = 0;
+            return;
+        }
+
         var marks = TileMarks.Shared.Count(chunk.Index, _listZ);
         var same = chunk.Marks == marks && chunk.AreaVersion == _areaSystem.Version;
         for (var i = 0; same && i < chunk.Icons.Count; i++) {
@@ -197,17 +206,22 @@ internal sealed partial class DreamViewOverlay {
     /// Adds the area of a tile, and lets the next frames skip the tile if nothing on it changes by itself
     /// </summary>
     /// <param name="kept">Whether the turf is in the list</param>
-    private void ListTileRest(Vector2i tile, uint typeId, DreamIcon turfIcon, bool kept, Vector2 position, sbyte seeVis) {
+    /// <returns>Whether the list has all of the tile's sprites, and nothing on it changes by itself</returns>
+    private bool ListTileRest(Vector2i tile, uint typeId, DreamIcon turfIcon, bool kept, Vector2 position, sbyte seeVis) {
         var chunk = ListChunkOf(tile);
         var at = TileMarks.IndexOf(tile);
         var bit = 1UL << at;
         var areaPlain = ListArea(chunk, at, bit, tile, position, seeVis, kept);
-        if (!kept || !areaPlain || turfIcon.Appearance == null || !turfIcon.TreeReadIsPure() || ShowsVisContents(turfIcon) ||
+        if (!kept || !areaPlain || turfIcon.Appearance == null || !turfIcon.TreeReadIsPure() ||
             !ReferenceEquals(turfIcon, _appearanceSystem.GetTurfIcon(typeId)))
-            return;
+            return false;
 
-        chunk.Dim &= ~bit;
-        WatchTile(chunk, bit, tile, turfIcon);
+        if (!ShowsVisContents(turfIcon)) {
+            chunk.Dim &= ~bit;
+            WatchTile(chunk, bit, tile, turfIcon);
+        }
+
+        return true;
     }
 
     private void WatchTile(ListChunk chunk, ulong bit, Vector2i tile, DreamIcon turfIcon) {
@@ -240,6 +254,11 @@ internal sealed partial class DreamViewOverlay {
             PutIn(entry, _spriteContainer[i], Vector2.Zero, Vector2.Zero, -sortFirst);
         _spriteContainer.RemoveRange(first, _spriteContainer.Count - first);
         AddEntry(entry, chunk, at);
+        if (_changesOn) { // Counted with the rest of the list
+            DimTurfs--;
+            ProbeAreaSprites -= areaSprites;
+        }
+
         chunk.Dim |= 1UL << at;
         WatchTile(chunk, 1UL << at, tile, turfIcon);
     }
@@ -281,6 +300,7 @@ internal sealed partial class DreamViewOverlay {
         if (entry != null && turfKept && pure && ReferenceEquals(entry.Icon, icon) &&
             ReferenceEquals(entry.Look, icon.Appearance) && entry.Version == icon.TreeVersion) {
             chunk.AreaSeen |= bit;
+            entry.Seen = _listFrame;
             return true;
         }
 
@@ -315,7 +335,8 @@ internal sealed partial class DreamViewOverlay {
         if (entry != null) {
             if (ListBreak || (entry.Version == kept.Version && entry.DrawPos == drawPos && entry.SortPos == sortPos)) {
                 SeeEntry(entry);
-                VisTurfsDrawn += kept.VisTurfs;
+                if (!_changesOn)
+                    VisTurfsDrawn += kept.VisTurfs;
                 return true;
             }
 
@@ -339,8 +360,10 @@ internal sealed partial class DreamViewOverlay {
             PutIn(entry, item, drawPos - kept.DrawPos, sortPos - kept.SortPos, -kept.SortIndexFirst);
         // Turfs are positioned by their corner, movables by their center
         var tile = kind == ListKind.Turf ? _listTurf : new Vector2i((int)MathF.Floor(sortPos.X), (int)MathF.Floor(sortPos.Y));
+        entry.VisTurfs = kept.VisTurfs;
         AddEntry(entry, ListChunkOf(tile), kind == ListKind.Turf ? TileMarks.IndexOf(tile) : 0);
-        VisTurfsDrawn += kept.VisTurfs;
+        if (!_changesOn)
+            VisTurfsDrawn += kept.VisTurfs;
         return true;
     }
 
@@ -376,6 +399,7 @@ internal sealed partial class DreamViewOverlay {
 
     private void AddEntry(ListEntry entry, ListChunk chunk, int at) {
         entry.Chunk = chunk;
+        CountEntry(entry, 1);
         switch (entry.Kind) {
             case ListKind.Turf:
                 if (chunk.Turfs[at] is { } oldTurf)
@@ -412,7 +436,17 @@ internal sealed partial class DreamViewOverlay {
             chunk.AreaSeen |= 1UL << entry.Index;
     }
 
+    private void CountEntry(ListEntry entry, int sign) {
+        _listVisTurfs += sign * entry.VisTurfs;
+        if (entry.Kind != ListKind.Turf || entry.Kept != null)
+            return;
+        _listDim += sign;
+        _listDimAreas += sign * entry.Version;
+    }
+
     private void TakeOut(ListEntry entry) {
+        entry.Out = true;
+        CountEntry(entry, -1);
         foreach (var sprite in entry.Sprites)
             sprite.Gone = true;
         _listGone += entry.Sprites.Count;
@@ -459,6 +493,16 @@ internal sealed partial class DreamViewOverlay {
         if (!_listOn)
             return;
 
+        if (_changesOn)
+            EndChanges();
+        else
+            TakeOutUnseen();
+
+        ProbeAreaSprites += _listAreaSprites;
+        PatchList();
+    }
+
+    private void TakeOutUnseen() {
         _listChunksOld.Clear();
         foreach (var chunk in _listChunks.Values) {
             if (chunk.Frame != _listFrame) {
@@ -480,8 +524,9 @@ internal sealed partial class DreamViewOverlay {
         foreach (var index in _listChunksOld)
             _listChunks.Remove(index);
         _listLastChunk = null;
+    }
 
-        ProbeAreaSprites += _listAreaSprites;
+    private void PatchList() {
         if (_listGone == 0 && _listAdds.Count == 0)
             return;
 
@@ -554,10 +599,11 @@ internal sealed partial class DreamViewOverlay {
     public static bool ListBreak;
 
     private readonly List<RendererMetaData> _listCheck = new();
+    private readonly HashSet<EntityUid> _verifyInView = new();
     private Dictionary<string, (int NetId, RendererMetaData Sprite, RendererMetaData Placeholder)> _drawnTargetOwnersCheck = new();
 
     private void VerifyList(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, Robust.Shared.Map.Components.MapGridComponent grid,
-        TileRef eyeTile, int eyeZ, sbyte seeVis, SightFlags sight, Box2 lookupBox) {
+        TileRef eyeTile, int eyeZ, sbyte seeVis, SightFlags sight, Box2 lookupBox, Box2 viewBox) {
         if (!_listOn || !ListVerifyOn)
             return;
 
@@ -573,8 +619,20 @@ internal sealed partial class DreamViewOverlay {
         (_drawnTargetOwners, _drawnTargetOwnersCheck) = (_drawnTargetOwnersCheck, _drawnTargetOwners);
         ClearDrawnTargetOwners();
         _spriteContainer.Clear();
-        _listOn = false;
+        var changesOn = _changesOn;
+        _listOn = _changesOn = false;
         _plainCollect = true;
+        if (changesOn) {
+            _verifyInView.Clear();
+            _verifyInView.UnionWith(EntitiesInView);
+            EntitiesInView.Clear();
+            _lookupSystem.GetEntitiesIntersecting(_changeMap, viewBox.Scale(1.2f), EntitiesInView, MapLookupFlags);
+            _visTurfArea = viewBox.Scale(1.2f);
+            ClearVisTurfContents();
+            _visTurfAdded.Clear();
+            _visTurfChunks.Clear();
+        }
+
         try {
             CollectMapTurfs(tiles, gridUid, grid, eyeTile, eyeZ, seeVis, sight);
             CollectMapEntities(tiles, gridUid, grid, eyeTile, seeVis, sight, lookupBox, true);
@@ -583,6 +641,12 @@ internal sealed partial class DreamViewOverlay {
         } finally {
             _plainCollect = false;
             _listOn = true;
+            _changesOn = changesOn;
+            if (changesOn) {
+                EntitiesInView.Clear();
+                EntitiesInView.UnionWith(_verifyInView);
+            }
+
             (_drawnTargetOwners, _drawnTargetOwnersCheck) = (_drawnTargetOwnersCheck, _drawnTargetOwners);
             (_sortIndex, _drawnTargetCopies, VisTurfsDrawn, ProbeAreaSprites, DimTurfs, ProbeHeldEye, HiddenLightsSkipped,
                 EntitiesWorked, LooksReused, LooksFull, PreOnMain, PreOnWorkers) = counts;

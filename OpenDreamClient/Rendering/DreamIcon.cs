@@ -41,6 +41,28 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private void BumpTree() {
         for (var icon = this; icon != null; icon = icon._clockParent)
             icon.TreeVersion++;
+        TellOwner();
+    }
+
+    private void LookChanged() {
+        _lookVersion++;
+        TellOwner();
+    }
+
+    // An icon that's still being made has no parent yet, and nothing has used it
+    private bool _made = true;
+
+    private void TellOwner() {
+        var root = this;
+        while (root._clockParent != null)
+            root = root._clockParent;
+        if (!root._made || _disposed)
+            return;
+
+        if (root.SizeOwner.IsValid())
+            SpriteChanges.Entity(root.SizeOwner, SpriteChanges.Source.Look);
+        else
+            SpriteChanges.SharedLook();
     }
 
     private DMIResource? _dmi;
@@ -359,7 +381,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         _parentIcon = parentIcon;
         _madeParentDir = parentDir;
         _madeParentIconState = parentIconState;
+        _made = false;
         SetAppearance(appearanceId, parentDir, parentIconState);
+        _made = true;
     }
 
     // What the parent gave this overlay icon when it was made (RebuildLayer keeps it only for the same)
@@ -379,7 +403,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             _visSource = source
         };
 
+        variant._made = false;
         variant.SetAppearance(appearanceId);
+        variant._made = true;
         return variant;
     }
 
@@ -685,7 +711,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         // tick while a continue-flagged animate() glides them, so only those survive and nothing is rebased.
         if (_appearanceAnimations != null && _appearanceAnimations.Any(anim => (anim.Flags & AnimationFlags.AnimationContinue) != 0))
             _appearanceAnimations.RemoveAll(anim => (anim.Flags & AnimationFlags.AnimationContinue) == 0);
-        _lookVersion++;
+        LookChanged();
 
         // An appearance still on its way is dropped once another one is set (a toggle back to a known look stays)
         _wantedAppearance = appearanceId;
@@ -834,7 +860,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (_additiveVars != AnimatedVars.None)
             _restLook = appearance;
 
-        _lookVersion++;
+        LookChanged();
         Appearance = appearance;
     }
 
@@ -904,7 +930,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 _appearanceAnimations.RemoveAt(gone[g]);
         }
 
-        _lookVersion++;
+        LookChanged();
 
         return new ImmutableAppearance(newBase, null);
     }
@@ -992,7 +1018,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     //three things to do here, chained animations, loops and parallel animations
     public void StartAppearanceAnimation(ImmutableAppearance endingAppearance, TimeSpan duration, AnimationEasing easing, int loops, AnimationFlags flags, int delay, bool chainAnim, string? tag, string? command, Action<string>? commandRunner, ImmutableAppearance? startAppearance = null) {
         _appearance = CalculateAnimatedAppearance(); //Animation starts from the current animated appearance
-        _lookVersion++;
+        LookChanged();
         if (tag != null) {
             RemoveAppearanceAnimationsByTag(tag);
             flags |= AnimationFlags.AnimationParallel;
@@ -1101,7 +1127,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         _restLook = endingAppearance;
         _appearanceAnimations.Add(new AppearanceAnimation(start, duration, endingAppearance, easing, flags, delay, true, tag,
             command, commandRunner, vars, sequence) { FromPixel = from.PixelOffset, FromPixel2 = from.PixelOffset2 });
-        _lookVersion++;
+        LookChanged();
         // An animated offset moves the atom's box: the lookup tree must follow it, or an atom that starts out of the
         // view (a /tg/ supply pod falling in from far above) is never found to draw (DEV-50)
         if ((vars & PixelVars) != AnimatedVars.None && SizeOwner.IsValid())
@@ -1129,7 +1155,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         _appearance = CalculateAnimatedAppearance();
-        _lookVersion++;
+        LookChanged();
         RemoveAppearanceAnimationsByTag(tag);
     }
 
@@ -1138,7 +1164,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// </summary>
     /// <param name="appearanceAnimation">Animation to end</param>
     private void EndAppearanceAnimation(AppearanceAnimation? appearanceAnimation) {
-        _lookVersion++;
+        LookChanged();
         if (appearanceAnimation == null) {
             if (_appearanceAnimations?.Count > 0 && _appearance != null) {
                 // Each animated var at the end of its sequence: the last step last (a loop's steps are in the list in
@@ -1183,7 +1209,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             return;
 
         _appearanceAnimations.RemoveAll(animation => animation.Tag == tag);
-        _lookVersion++;
+        LookChanged();
     }
 
     /// <summary>
@@ -1490,7 +1516,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     /// <summary>Additive offsets that no step animates now go back to one sequence at a time, from their end value</summary>
     private void EndAdditiveOffsets() {
-        _lookVersion++;
+        LookChanged();
         var still = AnimatedVars.None;
         foreach (var animation in _appearanceAnimations!)
             still |= animation.Vars;

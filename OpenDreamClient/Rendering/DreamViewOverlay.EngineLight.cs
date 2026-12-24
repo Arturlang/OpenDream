@@ -305,6 +305,7 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>A level seen through a vis_contents turf this frame (ProcessVisTurf)</summary>
     private void NoteLightVisLevel(int z) {
+        WatchLevel(z);
         if (EngineLightOn)
             _lightVisLevels.Add(z);
     }
@@ -321,6 +322,7 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private void UpdateEngineLight(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, MapId mapId, Box2 lookupBox) {
         _lightLookupBox = LightLookupBoxOf(lookupBox);
+        _viewLookupBox = lookupBox;
         _fovReady = false;
         if ((!EngineLightOn && !DynamicLightOn && !SightRaysOn) || _tileInfo == null) {
             _lightVisLevels.Clear();
@@ -421,9 +423,19 @@ internal sealed partial class DreamViewOverlay {
         EngineLightCheckMs = _lightWatch.Elapsed.TotalMilliseconds;
     }
 
+    private readonly HashSet<EntityUid> _lightInView = new();
+    private Box2 _viewLookupBox;
+
     /// <summary>Tiles of opaque movables in view, by grid (seen or not: opacity blocks light either way)</summary>
     private void CollectOpaqueMovables() {
-        foreach (var entity in EntitiesInView) {
+        var near = EntitiesInView;
+        if (_changesOn) { // It has some past the usual box, which the light doesn't take
+            near = _lightInView;
+            near.Clear();
+            _lookupSystem.GetEntitiesIntersecting(_changeMap, _viewLookupBox.Scale(1.2f), near, MapLookupFlags);
+        }
+
+        foreach (var entity in near) {
             if (!_spriteQuery.TryGetComponent(entity, out var sprite) || sprite.Icon.Appearance?.Opacity != true)
                 continue;
             var xform = _xformQuery.GetComponent(entity);

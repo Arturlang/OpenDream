@@ -156,8 +156,16 @@ internal sealed partial class DreamViewOverlay {
     private void DrawDimTurf(EntityUid gridUid, Robust.Shared.Map.Components.MapGridComponent grid, Vector2i tilePos, int z, sbyte seeVis) {
         var tileRef = _mapSystem.GetTileRef(gridUid, grid, tilePos);
         var turfIcon = TurfIconToDraw(tilePos, z, (uint)tileRef.Tile.TypeId);
-        if (!DimTurfAllowed(turfIcon))
+        if (!DimTurfAllowed(turfIcon)) {
+            if (_changesOn && turfIcon.Appearance != null && turfIcon.TreeReadIsPure() &&
+                ReferenceEquals(turfIcon, _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId))) {
+                var chunk = ListChunkOf(tilePos);
+                chunk.Dim |= 1UL << TileMarks.IndexOf(tilePos);
+                WatchTile(chunk, 1UL << TileMarks.IndexOf(tilePos), tilePos, turfIcon);
+            }
+
             return;
+        }
 
         var position = ToView(_mapSystem.GridTileToWorld(gridUid, grid, tilePos).Position) - Vector2.One;
         _turfSortId = TurfSortId(tileRef.X, tileRef.Y, turfIcon.Appearance?.Layer ?? 0);

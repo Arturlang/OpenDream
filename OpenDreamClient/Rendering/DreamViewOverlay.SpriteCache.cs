@@ -200,7 +200,7 @@ internal sealed partial class DreamViewOverlay {
         // Entities not drawn for 2 s: their lists go
         _keptOld.Clear();
         foreach (var (uid, kept) in _keptSprites) {
-            if (_spriteCacheFrame - kept.LastUsed > 120)
+            if (_spriteCacheFrame - kept.LastUsed > 120 && kept.Entry == null)
                 _keptOld.Add(uid);
         }
 
@@ -250,6 +250,7 @@ internal sealed partial class DreamViewOverlay {
             }
 
             var member = _entityManager.GetEntity(net);
+            WatchEntity(member);
             if (!_spriteQuery.TryGetComponent(member, out var memberSprite)) {
                 tree.Add((icon, null, -3, 0));
                 continue;
@@ -261,6 +262,7 @@ internal sealed partial class DreamViewOverlay {
                 return false;
             }
 
+            _watchUnsure |= !memberSprite.Icon.TreeReadIsPure();
             var visFlags = memberSprite.Icon.Appearance?.VisFlags ?? VisFlags.None;
             if (!_spriteSystem.IsVisible(memberSprite, null, seeVis, null)) {
                 tree.Add((memberSprite.Icon, memberSprite.Icon.Appearance, -2, (int)visFlags));
@@ -281,13 +283,16 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private bool ReadVisTurf(Vector2i tile, int z, Vector2i place, DreamIcon holder,
         List<(DreamIcon, ImmutableAppearance?, int, int)> tree, sbyte seeVis, int depth) {
+        WatchPlace(tile, z);
         if (!_levelSystem.TryGetTurfGrid(tile.X, tile.Y, z, out var gridUid, out var grid)) {
+            _watchUnsure = true;
             tree.Add((holder, null, -5, 0));
             return true;
         }
 
         // As ProcessVisTurf: a shuttle's hull over the place shows instead; which tile of which ship is in the tree
         if (ShipTileAt(gridUid, tile, out var shipUid, out var shipGrid, out var shipTile)) {
+            _watchUnsure = true;
             gridUid = shipUid;
             grid = shipGrid;
             tile = shipTile;
@@ -303,6 +308,8 @@ internal sealed partial class DreamViewOverlay {
         }
 
         var turfIcon = TurfIconToDraw(tile, z, (uint)tileRef.Tile.TypeId);
+        _watchUnsure |= turfIcon.Appearance == null || !turfIcon.TreeReadIsPure() ||
+                        !ReferenceEquals(turfIcon, _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId));
         var visFlags = turfIcon.Appearance?.VisFlags ?? VisFlags.None;
         tree.Add((turfIcon, null, -7, place.X * 65536 + place.Y));
         tree.Add((turfIcon, null, -8, (int)visFlags));
@@ -314,7 +321,11 @@ internal sealed partial class DreamViewOverlay {
             return false;
 
         foreach (var entity in VisTurfContents(gridUid, tile)) {
-            if (!_spriteQuery.TryGetComponent(entity, out var sprite) || !_spriteSystem.IsVisible(sprite, null, seeVis, null))
+            WatchEntity(entity);
+            if (!_spriteQuery.TryGetComponent(entity, out var sprite))
+                continue;
+            _watchUnsure |= !sprite.Icon.TreeReadIsPure();
+            if (!_spriteSystem.IsVisible(sprite, null, seeVis, null))
                 continue;
             if (_imagesSystem.TryGetClientImages(entity, null, out _) || _particlesManager.TryGetParticleSystem(entity, out _)) {
                 SpriteCacheSkips[2]++;

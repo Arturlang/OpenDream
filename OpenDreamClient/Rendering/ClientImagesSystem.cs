@@ -59,6 +59,7 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
             iconList.Add(e.ImageEntity);
             _turfClientImages[e.TurfCoords] = iconList;
         } else {
+            SpriteChanges.Entity(ent, SpriteChanges.Source.Image);
             if (!_amClientImages.TryGetValue(ent, out var iconList))
                 iconList = new List<NetEntity>();
             iconList.Add(e.ImageEntity);
@@ -76,6 +77,7 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
             if (iconList.Count == 0)
                 _turfClientImages.Remove(e.TurfCoords);
         } else {
+            SpriteChanges.Entity(ent, SpriteChanges.Source.Image);
             if (!_amClientImages.TryGetValue(ent, out var iconList))
                 return;
             iconList.Remove(e.ImageEntity);

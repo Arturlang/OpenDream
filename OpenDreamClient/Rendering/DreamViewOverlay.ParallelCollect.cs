@@ -70,6 +70,17 @@ internal sealed partial class DreamViewOverlay {
         public void Execute(int index) => Overlay.LookAtEntity(index, true);
     }
 
+    private void SetLookInputs(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile,
+        sbyte seeVis, SightFlags sight, Box2 lookupBox) {
+        _preGridUid = gridUid;
+        _preGrid = grid;
+        _preEyeTile = eyeTile;
+        _preSeeVis = seeVis;
+        _preSight = sight;
+        _preLookupBox = lookupBox;
+        _preTiles = tiles;
+    }
+
     /// <summary>The look of each entity in view, in the order of EntitiesInView</summary>
     private void LookAtEntities(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, sbyte seeVis, SightFlags sight,
         Box2 lookupBox, ViewAlgorithm.Tile?[,] tiles, bool mainView) {
@@ -82,13 +93,7 @@ internal sealed partial class DreamViewOverlay {
             i++;
         }
 
-        _preGridUid = gridUid;
-        _preGrid = grid;
-        _preEyeTile = eyeTile;
-        _preSeeVis = seeVis;
-        _preSight = sight;
-        _preLookupBox = lookupBox;
-        _preTiles = tiles;
+        SetLookInputs(tiles, gridUid, grid, eyeTile, seeVis, sight, lookupBox);
         if (_plainCollect) {
             for (var j = 0; j < _preCount; j++) {
                 LookAtEntity(j, false, legacy: true);

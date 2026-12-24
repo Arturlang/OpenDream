@@ -1336,6 +1336,10 @@ internal static partial class TestProbeHook {
                         // keptlist [reset|break on|off|why on|off]: kept sprite list counters, break makes it miss changes
                         if (parts.Length > 3 && parts[2] == "break")
                             SetSwitch("DreamViewOverlay.ListBreak", DreamViewOverlay.ListBreak, v => DreamViewOverlay.ListBreak = v, parts[3] == "on");
+                        if (parts.Length > 3 && parts[2] == "drop") {
+                            Rendering.SpriteChanges.Drop = Enum.TryParse<Rendering.SpriteChanges.Source>(parts[3], true, out var dropped) ? dropped : null;
+                        }
+
                         if (parts.Length > 2 && parts[2] == "reset") {
                             DreamViewOverlay.ListVerified = DreamViewOverlay.ListVerifiedSprites = DreamViewOverlay.ListDiffer = 0;
                             DreamViewOverlay.ListLastDiffer = null;
@@ -1356,7 +1360,17 @@ internal static partial class TestProbeHook {
                             fallback[k] = v;
                         var listNow = IoCManager.Resolve<IOverlayManager>().TryGetOverlay<DreamViewOverlay>(out var listView)
                             ? listView.ListStats() : default;
+                        var changeNow = listView?.ChangeStats() ?? default;
+                        var noted = new Dictionary<string, object?>();
+                        foreach (var source in Enum.GetValues<Rendering.SpriteChanges.Source>())
+                            noted[source.ToString()] = Rendering.SpriteChanges.Counts[(int)source];
                         Write(resources, root, id, new() {
+                            ["change_frames"] = DreamViewOverlay.ChangeFrames, ["change_resets"] = DreamViewOverlay.ChangeResets,
+                            ["changed_atoms"] = DreamViewOverlay.ChangedAtoms, ["changed_tiles"] = DreamViewOverlay.ChangedTilesSeen,
+                            ["busy_atoms"] = DreamViewOverlay.BusyAtoms, ["busy_tiles"] = DreamViewOverlay.BusyTiles,
+                            ["track_lookups"] = DreamViewOverlay.TrackLookups, ["tracks_now"] = changeNow.Tracks,
+                            ["watches_now"] = changeNow.Watches, ["noted"] = noted,
+                            ["busy_names"] = parts.Length > 2 && parts[2] == "busy" ? listView?.BusyNames() : null,
                             ["on"] = cfg.GetCVar(OpenDreamCVars.KeptList), ["verify"] = cfg.GetCVar(OpenDreamCVars.KeptListVerify),
                             ["verified"] = DreamViewOverlay.ListVerified, ["verified_sprites"] = DreamViewOverlay.ListVerifiedSprites,
                             ["differ"] = DreamViewOverlay.ListDiffer, ["last"] = DreamViewOverlay.ListLastDiffer,

@@ -621,6 +621,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                         return;
 
                     _movableFlicks[entity.Value] = flick;
+                    SpriteChanges.Entity(entity.Value, SpriteChanges.Source.Flick);
                     break;
                 }
             }

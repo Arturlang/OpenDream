@@ -44,6 +44,7 @@ public sealed class ParticlesManager {
         }
 
         _particleSystems[entity] = (key, shared.System);
+        SpriteChanges.Entity(entity, SpriteChanges.Source.Particles);
         return shared.System;
     }
 
@@ -67,12 +68,15 @@ public sealed class ParticlesManager {
 
         _simulations[key] = (system, 1);
         _particleSystems[entity] = (key, system);
+        SpriteChanges.Entity(entity, SpriteChanges.Source.Particles);
         return system;
     }
 
     public void DestroyParticleSystem(EntityUid entity) {
         if (!_particleSystems.Remove(entity, out var old))
             return;
+
+        SpriteChanges.Entity(entity, SpriteChanges.Source.Particles);
 
         var shared = _simulations[old.Key];
         if (shared.Users <= 1)

@@ -118,6 +118,13 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> KeptList =
         CVarDef.Create("opendream.kept_list", true, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Only look at the map's atoms and turfs again when something about them changed, instead of every frame. Needs the
+    /// kept list.
+    /// </summary>
+    public static readonly CVarDef<bool> ChangeCollect =
+        CVarDef.Create("opendream.change_collect", true, CVar.CLIENTONLY);
+
     /// <summary>For testing: rebuild all the map's sprites every frame and compare them to the kept list. Slow.</summary>
     public static readonly CVarDef<bool> KeptListVerify =
         CVarDef.Create("opendream.kept_list_verify", false, CVar.CLIENTONLY);

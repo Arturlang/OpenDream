@@ -47,6 +47,9 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         SubscribeLocalEvent<DMISpriteComponent, ComponentRemove>(HandleComponentRemove);
         SubscribeLocalEvent<TransformComponent, MoveEvent>(HandleTransformMove);
         SubscribeLocalEvent<TileChangedEvent>(HandleTileChanged);
+        // Mobs are hidden by other sight flags than objs
+        SubscribeLocalEvent<DreamMobSightComponent, ComponentStartup>((uid, _, _) => SpriteChanges.Entity(uid, SpriteChanges.Source.Mob));
+        SubscribeLocalEvent<DreamMobSightComponent, ComponentRemove>((uid, _, _) => SpriteChanges.Entity(uid, SpriteChanges.Source.Mob));
 
         DreamIcon.OwnerSizeChanged = OnIconSizeChanged;
         DreamIcon.OwnerBoxAnimates = uid => _boxAnimating.Add(uid);
@@ -186,6 +189,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         component.Icon = new DreamIcon(RenderTargetPool, _interfaceManager, _gameTiming, _clyde, _appearanceSystem) {
             SizeOwner = uid
         };
+        SpriteChanges.Entity(uid, SpriteChanges.Source.State);
     }
 
     private void HandleComponentState(EntityUid uid, DMISpriteComponent component, ref ComponentHandleState args) {
@@ -216,6 +220,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         component.ScreenLocation = state.ScreenLocation;
         component.BoundOffset = state.BoundOffset;
         component.BoundSize = state.BoundSize;
+        SpriteChanges.Entity(uid, SpriteChanges.Source.State);
         var wasOpaque = wasLook?.Opacity;
         component.Icon.SetAppearance(state.AppearanceId);
         // PERF-11: the engine's light scans tiles again only when an opacity can have changed
@@ -240,6 +245,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         if (!_spriteQuery.TryGetComponent(uid, out var sprite))
             return;
 
+        SpriteChanges.Entity(uid, SpriteChanges.Source.Move);
         // The eye's own moves (a glide moves it in each frame) count by its tile (CalculateTileVisibility)
         // A glide step moves only where it is drawn: sight and light read the logical place, marked at the real move
         if (sprite.Icon.Appearance?.Opacity is true && !AtomGlideSystem.DrawnMove && !AtomGlideSystem.DrawnMoveBreak) {
@@ -330,6 +336,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
     private void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {
         SpritesRemoved++;
+        SpriteChanges.Entity(uid, SpriteChanges.Source.Removed);
         if (component.Icon.Appearance?.Opacity is true) {
             DirtyOpacityAt(uid, 3);
             LoopStats.DipAdd("light_dirty_remove", 1);
