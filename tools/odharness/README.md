@@ -69,6 +69,8 @@ The harness checks before each start; scripts around it need no checks of their 
 - **Round lock.** One real round (a compiled json over 15 MB) or sharded suite runs on the PC at a time. `od-server` and
   `client.py --shards` take the lock themselves, wait up to 30 minutes for it (`ODH_LOCK_WAIT_S`), and free it at the
   end, after the game is stopped. It is stale only when the process that took it and its game server are both gone.
+- Waiters queue: the one that has waited longest gets the lock next, and one whose process is gone loses its place. Give
+  `take` a WAIT_S; a loop of short takes never gets a place.
 - By hand: `python -I roundlock.py show | take NAME [WAIT_S] | free NAME`. A run in the same script as the `take` counts
   as the same owner; in another shell, set `ODH_ROUND_LOCK=NAME`. A lock taken by hand has no end of its own: free it.
 - A person at a terminal (play.cmd) is told about low memory and never held up.
@@ -104,6 +106,9 @@ which every case has one count, and the usual line:
 
 `probe: slow reply to X: N s` in a case's output: the client answered, but later than the probe's own timeout. The probe
 waits up to 45 s as long as the client's process runs. A shard that hits the cap gives exit 124.
+`client started again`: Windows gave the client's window no OpenGL context and the client ended at its start; the harness
+starts it once more. `client replaced`: the client drew nothing after Windows took a monitor away (switched off, asleep).
+Both are printed as they happen, and so is each change of the monitors.
 
 ## Gate
 
@@ -219,7 +224,7 @@ any Content.Client.zip in bin/Content.Server>.
 
 Each OD server the harness starts gets a guard process (`odh.py logguard`): when the server's log passes
 `ODH_LOG_CAP_MB` (default 1024; 0 turns the guard off) it stops the server and writes a last line in the log.
-`python -I harness_check.py [capcut] [failed_play] [logcap] [slots] [badjson] [oldjson] [zerostate] [gatecrash] [noserver] [blackshot] [lockedshot] [storedzoom] [sceneimports] [gamedefines]`
+`python -I harness_check.py [capcut] [killrun] [roundlock] [memfloor] [suitecount] [failed_play] [logcap] [slots] [badjson] [oldjson] [zerostate] [gatecrash] [noserver] [blackshot] [lockedshot] [storedzoom] [sceneimports] [gamedefines]`
 (ODH_SLOT, about 9 s) checks the harness itself (zerostate, gatecrash, noserver: HARNESS-9, see the docstring);
 capcut (about 13 s): client.py with a 5 s cap and a case hung in a child is cut with exit 124 and the cap report, the
 child is dead; a cap of 45 with no force is refused; a parent's deadline holds. A failed
