@@ -4852,6 +4852,14 @@ def run_menukeys(case, golden):
 
 def mobswap_overlays(scene, limit, *server_cvars, before_go=None):
     """Run scenes/mobswap, swap into the body with 16 overlays and return [(seconds, overlays with a texture)] at
+def mobswap_scene():
+    """The scenes/mobswap folder with its 16 icon files made (they are not in git)"""
+    scene = HERE.parent / "scenes" / "mobswap"
+    if not (scene / "o16.dmi").exists():
+        subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
+    return scene
+
+
     each change, up to all 16 or `limit` seconds. before_go(probe) runs after the first frame, before the swap."""
     # A go.txt left from an earlier run swaps the body before the clock starts
     (scene / "go.txt").unlink(missing_ok=True)
@@ -4876,9 +4884,7 @@ def mobswap_overlays(scene, limit, *server_cvars, before_go=None):
 
 def mobswap_cold():
     """Deletes the 16 icon files of scenes/mobswap from the client's disk cache (only those). Returns their cache paths."""
-    scene = HERE.parent / "scenes" / "mobswap"
-    if not (scene / "o16.dmi").exists():
-        subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
+    scene = mobswap_scene()
     cache = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / "RscCache"
     paths = []
     for n in range(1, 17):
@@ -4898,7 +4904,7 @@ def run_coldrsc(case, golden):
     resource channels (opendream.resource_channels) take about 2 s. The body must show whole: OD drew each overlay
     when its file came (4, 6, 8, 9, 13, 16 over a second); BYOND does not draw an atom in pieces.
     With the preload off, the probe must give no preload files left: it gave all 16 for ever."""
-    scene = HERE.parent / "scenes" / "mobswap"
+    scene = mobswap_scene()
     mobswap_cold()
     limit = 5
     preload = {}
@@ -4923,7 +4929,7 @@ def run_coldrsc(case, golden):
 def run_iconwait(case, golden):
     """A look whose icon files do not come in opendream.icon_wait seconds (here 0.3 s; files of scenes/mobswap cold,
     50 ms lag, no preload) is drawn without them, then each part as its file comes: an atom never waits for ever."""
-    scene = HERE.parent / "scenes" / "mobswap"
+    scene = mobswap_scene()
     mobswap_cold()
     holder = {}
 
@@ -4950,7 +4956,7 @@ def run_preload(case, golden):
     """Preload (opendream.preload_rate): none of the 16 files of scenes/mobswap in the cache, 50 ms latency. The
     client gets the files it does not have in the background after connect, as BYOND does. When the swap comes
     after the preload, the files are on disk and the body is whole at once."""
-    scene = HERE.parent / "scenes" / "mobswap"
+    scene = mobswap_scene()
     paths = mobswap_cold()
     info = {}
 
@@ -4989,7 +4995,7 @@ def run_preloadbusy(case, golden):
     """A file needed now while the preload is busy: preload at 512 KB/s (the 6.9 MB of scenes/mobswap take about
     14 s), 50 ms latency, the swap at once. The files the body needs are asked for and must come as without a
     preload (about 2 s), not behind the preload."""
-    scene = HERE.parent / "scenes" / "mobswap"
+    scene = mobswap_scene()
     mobswap_cold()
     limit = 6
     try:
@@ -5018,7 +5024,7 @@ def run_preloadtotal(case, golden):
     """The preload's cap for all clients together (opendream.preload_rate_total): here 512 KB/s, the cap per client
     2048. With only the cap per client, 50 players at round start got 100 MB/s. One client must get 512 KB/s (files
     in its first 2.5 s), not 2048. The split between clients: Content.Tests PreloadSchedulerTests."""
-    scene = HERE.parent / "scenes" / "mobswap"
+    scene = mobswap_scene()
     mobswap_cold()
     got = {}
 
@@ -5048,7 +5054,7 @@ def run_preloadslow(case, golden):
     channel with no file waiting for its window: about 2 files a channel on the way. The files sent by the server
     (net.send_stats, written each second) less those the client has must stay at 10 or less, up to the time the
     server has sent all 16 (it was 13 at once)."""
-    scene = HERE.parent / "scenes" / "mobswap"
+    scene = mobswap_scene()
     mobswap_cold()
     stats = HERE.parent / "out" / "scene_send_stats.txt"
     stats.unlink(missing_ok=True)
@@ -5100,7 +5106,7 @@ def run_preloadslow(case, golden):
 
 def run_preloadresume(case, golden):
     """A client that leaves during its preload and rejoins only requests the files it's missing"""
-    scene = HERE.parent / "scenes" / "mobswap"
+    scene = mobswap_scene()
     paths = mobswap_cold()
     got = {}
 
@@ -5203,9 +5209,7 @@ def run_bodyswap(case, golden):
     first step (one tick after the swap). OD drew the body not at all for some frames (its look came a tick after its
     state: TGMC's new HUD sent one message per screen object, and the looks waited behind them), the HUD over several
     frames, the overlays a frame late (each icon file asked for when first drawn), and a step in those frames jumped."""
-    scene = HERE.parent / "scenes" / "mobswap"
-    if not (scene / "o16.dmi").exists():
-        subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
+    scene = mobswap_scene()
     cache = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / "RscCache"
     cache.mkdir(parents=True, exist_ok=True)
     for n in range(1, 17):
@@ -5270,9 +5274,7 @@ def run_agentswap(case, golden):
     tour at 50 ms lag: 5 frames, 140 ms, the new body's looks came 3 ticks after its state). Here the new look waits
     for an icon file that is not on disk (o16.dmi, no preload). Now the old mob stays drawn until the new one can be
     drawn."""
-    scene = HERE.parent / "scenes" / "mobswap"
-    if not (scene / "o16.dmi").exists():
-        subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
+    scene = mobswap_scene()
     cache = Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / "RscCache"
     cache.mkdir(parents=True, exist_ok=True)
     for n in range(1, 17):
@@ -5373,9 +5375,7 @@ def run_madeicon(case, golden):
     body (95). Each animate() was its own reliable message; Lidgren lets 64 wait for their ack, so the look (sent
     after them) came a round trip late, after the state that used it."""
     import shutil
-    scene = HERE.parent / "scenes" / "mobswap"
-    if not (scene / "o16.dmi").exists():
-        subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
+    scene = mobswap_scene()
     folder = "RscCacheMadeicon"
     shutil.rmtree(Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / folder, ignore_errors=True)
     p = Probe("odprobe", timeout=20)
@@ -5766,9 +5766,7 @@ def run_coldglide(case, golden):
     is also on the way: OD took the old HUD off at once and drew no HUD for some frames (TGMC: about 50 ms). The old
     HUD is deleted in the swap tick (TGMC's spatial agent deletes the ghost): it must stay drawn until the switch."""
     import shutil, threading
-    scene = HERE.parent / "scenes" / "mobswap"
-    if not (scene / "o16.dmi").exists():
-        subprocess.run([sys.executable, "-I", str(scene / "mkicons.py")], check=True, capture_output=True)
+    scene = mobswap_scene()
     folder = "RscCacheColdglide"
     shutil.rmtree(Path(os.environ["APPDATA"]) / "Space Station 14" / "data" / "OpenDream" / folder, ignore_errors=True)
     (scene / "go.txt").unlink(missing_ok=True)
@@ -5819,7 +5817,7 @@ def run_screendel(case, golden):
     server kept it in client.screen (len the same) and told the client nothing, so the client drew it 0.1 s more
     (a deleted screen object's sprite was kept for a screen change that did not come)."""
     import threading
-    scene = HERE.parent / "scenes" / "mobswap"
+    scene = mobswap_scene()
     for f in ("go.txt", "del.txt"):
         (scene / f).unlink(missing_ok=True)
     p = Probe("odprobe", timeout=20)
