@@ -1388,6 +1388,22 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "lazymouse": {
+                        // lazymouse [reset|break on|off]: mouse maps drawn with their frame, left for later and drawn later
+                        if (parts.Length > 3 && parts[2] == "break")
+                            SetSwitch("DreamViewOverlay.MouseMapBreak", DreamViewOverlay.MouseMapBreak, v => DreamViewOverlay.MouseMapBreak = v, parts[3] == "on");
+                        if (parts.Length > 2 && parts[2] == "reset") {
+                            DreamViewOverlay.MouseMapChecks = DreamViewOverlay.MouseMapDiffer = 0;
+                            DreamViewOverlay.MouseMapLastDiffer = null;
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["drawn"] = DreamViewOverlay.MouseMapsDrawn, ["left"] = DreamViewOverlay.MouseMapsLeft,
+                            ["late"] = DreamViewOverlay.MouseMapsLate, ["checks"] = DreamViewOverlay.MouseMapChecks,
+                            ["differ"] = DreamViewOverlay.MouseMapDiffer, ["last"] = DreamViewOverlay.MouseMapLastDiffer
+                        });
+                        break;
+                    }
                     case "parallelcollect": {
                         // parallelcollect [reset]: entities looked at on workers / on the main thread, kept lists the
                         // workers found to fit, frames with workers, verify compares and differences (PERF-47; cvars

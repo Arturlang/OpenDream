@@ -52,16 +52,31 @@ internal sealed partial class DreamViewOverlay : Overlay {
         ? Box2.FromTwoPoints(new Vector2(-IconSize), viewportSize + new Vector2(IconSize))
         : Box2.FromTwoPoints(Vector2.Zero, viewportSize);
 
-    public Texture? MouseMap => _mouseMapRenderTarget?.Texture;
+    public Texture? MouseMap {
+        get {
+            UseMouseMap();
+            return _mouseMapRenderTarget?.Texture;
+        }
+    }
+
     public readonly Dictionary<int, DreamPlane> Planes = new();
     public readonly ShaderInstance BlockColorInstance;
-    public readonly Dictionary<Color, RendererMetaData> MouseMapLookup = new();
+    private readonly Dictionary<Color, RendererMetaData> _mouseMapLookup = new();
+
+    public Dictionary<Color, RendererMetaData> MouseMapLookup {
+        get {
+            UseMouseMap();
+            return _mouseMapLookup;
+        }
+    }
 
     public Color AddToMouseMap(RendererMetaData sprite) {
-        var color = MouseMapColor.Of(MouseMapLookup.Count + 1);
-        MouseMapLookup[color] = sprite;
+        var color = MouseMapColor.Of(_mouseMapLookup.Count + 1);
+        _mouseMapLookup[color] = sprite;
         return color;
     }
+
+    public void AddMouseMapBox(MouseMapBox box) => _mouseMapBoxes.Add(box);
 
     /// <summary>A box drawn into the last mouse map: the atom, and the matrix from the box to mouse map pixels.
     /// Frame: the main icon in the box (icon-x/icon-y count from it).</summary>
@@ -72,7 +87,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>Each box drawn into the last mouse map, also those under others (the right-click menu lists them all)</summary>
-    public readonly List<MouseMapBox> MouseMapBoxes = new();
+    public List<MouseMapBox> MouseMapBoxes {
+        get {
+            UseMouseMap();
+            return _mouseMapBoxes;
+        }
+    }
+
+    private readonly List<MouseMapBox> _mouseMapBoxes = new();
 
     public readonly Dictionary<string, IRenderTexture> RenderSourceLookup = new();
     public readonly HashSet<EntityUid> EntitiesInView = new();
@@ -363,6 +385,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     protected override void Draw(in OverlayDrawArgs args) {
+        if (args.Viewport == _mouseMapViewport && _mouseMapViewport != null) {
+            DrawLateMouseMap(args.WorldHandle);
+            return;
+        }
+
         using var _ = _prof.Group("Dream View Overlay");
         if (StencilProbeRequested)
             RunStencilProbe(args.WorldHandle);
@@ -534,8 +561,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         CleanUpVisVariants();
 
-        RenderSourceLookup.Clear();
-        _drawnTargetOrigins.Clear();
+        // The mouse map reads these too
+        if (!_mouseMapWaits) {
+            RenderSourceLookup.Clear();
+            _drawnTargetOrigins.Clear();
+        }
+
         _filledRenderTargets.Clear();
         _clearRenderTargets.Clear();
         _foreignSourceThisFrame = false;
@@ -608,6 +639,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         worldAABB = worldAABB.Translated(new Vector2(MathF.Round(corner.X * IconSize), MathF.Round(corner.Y * IconSize)) / IconSize - corner);
         _probeOrigin = worldAABB.BottomLeft;
         _probeViewportSize = viewportSize;
+        if (args.Viewport.Eye is { } viewEye)
+            _mouseMapEye = viewEye.Position;
         var mapControlId = (args.ViewportControl as ScalingViewport)?.MapControlId;
         MapScale = MapScaleFor(args, mapControlId);
         _mapScaledTextures.Clear();
@@ -619,6 +652,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             FramesRendered++;
             RefreshRenderTargets(args.WorldHandle, viewportSize);
 
+            DropLateMouseMap();
             _spriteContainer.Clear();
             _sortIndex = 0;
             ClearDrawnTargetOwners();
@@ -695,6 +729,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         } else {
             FramesRendered++;
             SpritesDrawn += _spriteContainer.Count;
+            DropLateMouseMap();
             RefreshRenderTargets(args.WorldHandle, viewportSize);
             ClearPlanes();
             SplitMark(7);
@@ -855,6 +890,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // Each map has its own render targets. TGMC's camera tablet and console give their map a copy of each plane
         // master, with the same render_target names as the main map's: with one table the main map drew its planes
         // into this map's small targets (the screen went black) and this map read the main map's.
+        // It can also reuse the textures that the main map's mouse map still needs.
+        DrawLateMouseMap(handle);
         ClearRenderTargetNames();
         try {
             return RenderMapControl(handle, controlSize, mapControlId);
@@ -2186,7 +2223,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 mouseMapRenderTarget?.Dispose();
                 mouseMapRenderTarget = _clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8), name: "MouseMap");
             } else {
-                MouseMapLookup.Clear();
+                _mouseMapLookup.Clear();
             }
 
             foreach (var (planeId, plane) in planes) {
@@ -2195,7 +2232,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
         } else {
             // Clear the mouse map lookup dictionary
-            MouseMapLookup.Clear();
+            _mouseMapLookup.Clear();
         }
     }
 
@@ -2480,20 +2517,23 @@ internal sealed partial class DreamViewOverlay : Overlay {
             SplitMark(9);
         _drawScale = 1; // The mouse map is in map pixels
         if (drawMouseMap && mouseMapRenderTarget != null) {
-            // TODO: Can this only be done once the user clicks?
-            using (_prof.Group("draw planes mouse map")) {
-                var mouseStats = _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugMouseMap)
-                    ? new MouseMapStats()
-                    : null;
+            if (!_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugMouseMap)) {
+                using (_prof.Group("draw planes mouse map"))
+                    DrawOrLeaveMouseMap(handle, worldAABB, mouseMapRenderTarget);
+                return;
+            }
 
-                MouseMapBoxes.Clear();
+            using (_prof.Group("draw planes mouse map")) {
+                var mouseStats = new MouseMapStats();
+                _mouseMapWaits = false;
+                _mouseMapBoxes.Clear();
                 handle.RenderInRenderTarget(mouseMapRenderTarget, () => {
                     foreach (int planeIndex in PlaneOrder(planes))
                         planes[planeIndex].DrawMouseMap(handle, this, mouseMapRenderTarget.Size, worldAABB, mouseStats, planeIndex);
                 }, new Color());
                 DrawShipMouseMap(handle, worldAABB, planes, mouseMapRenderTarget.Size);
 
-                if (mouseStats != null && ++_mouseMapLogFrame % 120 == 0) {
+                if (++_mouseMapLogFrame % 120 == 0) {
                     _sawmill.Info(
                         $"MOUSEMAP registered={mouseStats.Registered} " +
                         $"skippedPlanes={mouseStats.SkippedPlanes} skippedSprites={mouseStats.SkippedSprites} " +

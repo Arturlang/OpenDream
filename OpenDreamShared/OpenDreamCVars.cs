@@ -125,6 +125,12 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> ChangeCollect =
         CVarDef.Create("opendream.change_collect", true, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Only draw the map of what's under the mouse when something asks for it, instead of every frame
+    /// </summary>
+    public static readonly CVarDef<bool> LazyMouseMap =
+        CVarDef.Create("opendream.lazy_mouse_map", true, CVar.CLIENTONLY);
+
     /// <summary>For testing: rebuild all the map's sprites every frame and compare them to the kept list. Slow.</summary>
     public static readonly CVarDef<bool> KeptListVerify =
         CVarDef.Create("opendream.kept_list_verify", false, CVar.CLIENTONLY);
