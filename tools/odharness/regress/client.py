@@ -125,7 +125,16 @@ def cache_verify_result(case):
 # --timing: where each case's time goes (odh phases, sleeps by caller); see timing_line()
 TIMES = {}
 SUBTIMES = {}  # parts of the odh scene phases above (not added to the sum)
+LINES = {}  # waits by the line of the case file they come from
 _sleep = time.sleep
+
+
+def _wait_line(f, s):
+    while f and Path(f.f_code.co_filename).stem in ("probe", "subprocess"):
+        f = f.f_back
+    if f:
+        key = f"{Path(f.f_code.co_filename).stem}:{f.f_lineno}"
+        LINES[key] = LINES.get(key, 0) + s
 
 
 def _timed_sleep(s):
@@ -135,6 +144,7 @@ def _timed_sleep(s):
     if mod == "probe":
         SUBTIMES[f"probe {f.f_code.co_name}"] = SUBTIMES.get(f"probe {f.f_code.co_name}", 0) + s
     TIMES[key] = TIMES.get(key, 0) + s
+    _wait_line(f, s)
     _sleep(s)
 
 
@@ -145,6 +155,8 @@ def timing_line(total):
     parts = {k: v for k, v in TIMES.items() if v >= 0.05}
     rest = total - sum(TIMES.values())
     sub = ", ".join(f"{k} {v:.1f}" for k, v in sorted(SUBTIMES.items()) if v >= 0.05)
+    top = sorted(LINES.items(), key=lambda kv: -kv[1])[:12]
+    lines = ", ".join(f"{k} {v:.1f}" for k, v in top if v >= 0.5)
     return "  time: " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(parts.items())) + f", other {rest:.1f}" + \
         (f"\n  time parts: {sub}" if sub else "")
 
@@ -10539,6 +10551,7 @@ def main(a):
             pass
         if not golden:
             try:
+            LINES.clear()
                 plan = json.loads(PLAN_FILE.read_text("utf-8"))
             except (OSError, ValueError):
                 plan = {}
