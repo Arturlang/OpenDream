@@ -2,6 +2,7 @@
 /tg/ shuttles are): the client draws the ship's objs that the server's view() has, for a viewer near the ship who is
 not on board, and for one who comes on board by a jump (loc set, as a teleport does) instead of a walk. The ship's
 crate, seat and arrow are objs on its turfs; the probe's screen() lists what the client draws."""
+import math
 import time
 from pathlib import Path
 
@@ -77,12 +78,23 @@ def film(p, frames=60):
     return out
 
 
+def in_ship_frame(row, owner, text):
+    """The text's offset from its owner, turned back by the ship's angle in that frame (its crate to seat line)"""
+    (cx, cy), (sx, sy) = row["crate"], row["seat"]
+    line = math.hypot(sx - cx, sy - cy)
+    c, s = (sx - cx) / line, (sy - cy) / line
+    x, y = row[text][0] - row[owner][0], row[text][1] - row[owner][1]
+    return (x * c + y * s, y * c - x * s)
+
+
 def label_film(case, label, p, fails):
+    """The labels are drawn on their owners in every frame. A label's place turns with the ship, so its offset is
+    compared in the ship's own frame: on the screen it moves more the longer the film takes"""
     rows = film(p)
     for owner, text in (("crate", "green"), ("seat", "magenta")):
         both = [r for r in rows if r[owner] is not None]
         missing = sum(1 for r in both if r[text] is None)
-        offs = [(r[text][0] - r[owner][0], r[text][1] - r[owner][1]) for r in both if r[text] is not None]
+        offs = [in_ship_frame(r, owner, text) for r in rows if r["crate"] and r["seat"] and r[text]]
         spread = 0.0
         if offs:
             spread = max(max(o[0] for o in offs) - min(o[0] for o in offs),
