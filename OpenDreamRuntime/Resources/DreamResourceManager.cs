@@ -552,7 +552,7 @@ public sealed partial class DreamResourceManager {
             if (!channel.CanSendImmediately(msg.DeliveryMethod, msg.SequenceChannel))
                 continue;
 
-            channel.SendMessage(msg);
+            SendFile(channel, msg, msg.DataLength);
             _nextPreloadChannel += (uint)i + 1;
             return true;
         }
@@ -658,7 +658,7 @@ public sealed partial class DreamResourceManager {
                 if (TryGetLiveHash(resource, out var liveHash)) {
                     sent.Add(id);
                     SendIconsStats.LiveHashes++;
-                    channel.SendMessage(new MsgResourceHash { ResourceId = id, Hash = liveHash });
+                    SendHash(channel, new MsgResourceHash { ResourceId = id, Hash = liveHash });
                     continue;
                 }
 
@@ -673,10 +673,10 @@ public sealed partial class DreamResourceManager {
 
                 if (data.Length >= MsgResourceHash.MinCachedSize) {
                     SendIconsStats.Hashed++;
-                    channel.SendMessage(new MsgResourceHash { ResourceId = id, Hash = ResourceHash(resource, data) });
+                    SendHash(channel, new MsgResourceHash { ResourceId = id, Hash = ResourceHash(resource, data) });
                 } else {
                     SendIconsStats.Small++;
-                    channel.SendMessage(new MsgResource { ResourceId = id, ResourceData = data });
+                    SendFile(channel, new MsgResource { ResourceId = id, ResourceData = data }, data.Length);
                 }
             }
         }
@@ -718,9 +718,9 @@ public sealed partial class DreamResourceManager {
 
             if (hash != null) {
                 _hashes[resource.Id] = (data, hash);
-                channel.SendMessage(new MsgResourceHash { ResourceId = resource.Id, Hash = hash });
+                SendHash(channel, new MsgResourceHash { ResourceId = resource.Id, Hash = hash });
             } else {
-                channel.SendMessage(new MsgResource { ResourceId = resource.Id, ResourceData = data });
+                SendFile(channel, new MsgResource { ResourceId = resource.Id, ResourceData = data }, data.Length);
             }
         }
     }
@@ -729,7 +729,42 @@ public sealed partial class DreamResourceManager {
     /// and small ones sent on the game thread</summary>
     public (int LiveHashes, int Hashed, int Small) SendIconsStats;
 
+    /// <summary>Resource files sent to a client since it joined (a preload's too), and hashes sent in their place</summary>
+    public sealed class SentCounts {
+        public int Files, Hashes;
+        public long Bytes;
+    }
+
+    private readonly Dictionary<INetChannel, SentCounts> _sentCounts = new();
+
+    private SentCounts CountsFor(INetChannel channel) {
+        if (!_sentCounts.TryGetValue(channel, out var counts))
+            _sentCounts[channel] = counts = new();
+        return counts;
+    }
+
+    private void SendFile(INetChannel channel, MsgResource msg, int length) {
+        var counts = CountsFor(channel);
+        counts.Files++;
+        counts.Bytes += length;
+        channel.SendMessage(msg);
+    }
+
+    private void SendHash(INetChannel channel, MsgResourceHash msg) {
+        CountsFor(channel).Hashes++;
+        channel.SendMessage(msg);
+    }
+
+    public SentCounts? SentTo(INetChannel channel) => _sentCounts.GetValueOrDefault(channel);
+
+    /// <summary>Preload files the client still waits for</summary>
+    public int PreloadFilesLeft(INetChannel channel) => _preloads.FilesLeft(channel);
+
+    /// <summary>All resources, by id</summary>
+    public IReadOnlyList<DreamResource> Resources => _resourceCache;
+
     public void ForgetChannel(INetChannel channel) {
+        _sentCounts.Remove(channel);
         _sentUnasked.Remove(channel);
         var left = _preloads.Stop(channel);
         if (left >= 0)
@@ -739,7 +774,7 @@ public sealed partial class DreamResourceManager {
     public void RxRequestResource(MsgRequestResource pRequestResource) {
         if (TryLoadResource(pRequestResource.ResourceId, out var resource)) {
             if (!pRequestResource.Download && TryGetLiveHash(resource, out var liveHash)) {
-                pRequestResource.MsgChannel.SendMessage(new MsgResourceHash { ResourceId = resource.Id, Hash = liveHash });
+                SendHash(pRequestResource.MsgChannel, new MsgResourceHash { ResourceId = resource.Id, Hash = liveHash });
                 return;
             }
 
@@ -748,7 +783,7 @@ public sealed partial class DreamResourceManager {
             }
             // A large file: its hash first. The client can have it on disk from an earlier session.
             if (!pRequestResource.Download && resource.ResourceData.Length >= MsgResourceHash.MinCachedSize) {
-                pRequestResource.MsgChannel.SendMessage(new MsgResourceHash {
+                SendHash(pRequestResource.MsgChannel, new MsgResourceHash {
                     ResourceId = resource.Id,
                     Hash = ResourceHash(resource, resource.ResourceData)
                 });
@@ -764,7 +799,7 @@ public sealed partial class DreamResourceManager {
                 Channel = channels > 0 ? 1 + (int)(_nextResourceChannel++ % (uint)channels) : 0
             };
 
-            pRequestResource.MsgChannel.SendMessage(msg);
+            SendFile(pRequestResource.MsgChannel, msg, resource.ResourceData.Length);
         } else {
             _sawmill.Warning(
                 $"User {pRequestResource.MsgChannel} requested resource with id '{pRequestResource.ResourceId}', which doesn't exist");

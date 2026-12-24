@@ -26,6 +26,10 @@ public sealed class PreloadScheduler<TClient> where TClient : notnull {
 
     public int Count => _preloads.Count;
 
+    /// <summary>Files the client's preload has not sent yet (0: it has none)</summary>
+    public int FilesLeft(TClient client) =>
+        _preloads.TryGetValue(client, out var preload) ? preload.Files.Count + preload.Reads.Count : 0;
+
     /// <summary>Bytes per second for each client: rate, or less when the clients together would get more than total</summary>
     public static double Share(double rate, double total, int clients) {
         if (clients <= 0 || total <= 0)
