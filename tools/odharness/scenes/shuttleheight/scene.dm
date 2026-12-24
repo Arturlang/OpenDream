@@ -1,12 +1,13 @@
 // A ship that climbs and descends over a ground map (OD only): /datum/od_grid height, climb(), change_host().
-// Level 1 is the ground, level 2 the open air over it (each turf shows the one below), level 3 stands for the orbit.
+// Level 1 is the ground, level 2 what is over it: open air that shows the ground (its vis_contents), a roof over each
+// building, solid rock over the cave. Level 3 stands for the orbit.
 //
 // Keys: W/S forward/back, A/D sideways, Q/E turn, Space brake. "Forward" is the ship's own north (the yellow nose).
 //   R / F (hold)  up / down. At the top of level 1 the ship goes on into level 2
-//   L             land: down to the ground, square to the map. Again: take off
+//   L             land: down to the ground, square to the map; on a roof if all of the ship is over it. Again: take off
 //   O             leave for orbit: up to the top and gone. Again: come back down over the red pad
 //   V             on board / on the ground near the ship
-//   T             the watchtower on level 2
+//   T             up on the roof of the building
 //   M             a map with one level only (the ship is drawn up to 1.5x) or with two (1.25x a level)
 // Verbs for the tests are at the end.
 /world
@@ -42,11 +43,19 @@
 	density = 1
 	opacity = 1
 
+/turf/wall
+	icon_state = "wall"
+	density = 1
+	opacity = 1
+
+/turf/room
+	icon_state = "room"
+
 /turf/air
 	icon_state = "haze"
 
-/turf/tower
-	icon_state = "tower"
+/turf/roof
+	icon_state = "roof"
 
 /turf/stars
 	icon_state = "stars"
@@ -139,6 +148,9 @@ var/list/ship_shape = list(
 	"GDDDDDG",
 	"HDDDDDH",
 	"HEHTHEH")
+// Level 1: buildings (walls round the edge, a door) and a cave (rock all round, one way in)
+var/list/buildings = list(list(18, 36, 30, 47, 23, 36), list(41, 34, 50, 42, 45, 34))
+var/list/caves = list(list(43, 12, 54, 25, 43, 18), list(8, 12, 14, 19, 14, 15))
 
 /datum/od_grid/tad
 	low_height = 0.1
@@ -165,13 +177,26 @@ var/list/ship_shape = list(
 /datum/od_grid/tad/proc/go(target)
 	climb(target, abs(target - height) * LEVEL_TIME)
 
-/datum/od_grid/tad/proc/roof_below()
+#define CLEAR 0
+#define BLOCKED 1
+#define ON_ROOF 2
+/// On level 2: the way down is clear, blocked, or there is roof under all of the ship
+/datum/od_grid/tad/proc/look_down()
+	var/roofs = 0
+	var/open = 0
+	var/blocked = 0
 	for(var/turf/T in turfs)
 		var/turf/under = get_host_turf(T)
-		under = under && locate(under.x, under.y, GROUND)
-		if(!under || under.density)
-			return TRUE
-	return FALSE
+		if(!istype(under, /turf/air))
+			roofs++
+			continue
+		open++
+		under = locate(under.x, under.y, GROUND)
+		if(under.density)
+			blocked++
+	if(!roofs && !blocked)
+		return CLEAR
+	return open ? BLOCKED : ON_ROOF
 
 /datum/od_grid/tad/proc/over(z)
 	if(z == AIR)
@@ -205,8 +230,13 @@ var/list/ship_shape = list(
 		else
 			lift(1)
 	else if(down && at <= 0 && host_z == AIR)
-		if(roof_below())
-			note = "a roof is in the way"
+		var/below = look_down()
+		if(below != CLEAR)
+			if(below == ON_ROOF && order == "land")
+				landed = 1
+				note = "landed on the roof"
+			else
+				note = "a roof is in the way"
 			order = ""
 			return
 		over(GROUND)
@@ -285,7 +315,28 @@ var/list/ship_shape = list(
 
 /proc/show_status()
 	var/where = ship.host_z == ORBIT ? "in orbit" : "level [ship.host_z], height [round(ship.height * 100)]%"
-	status_text.maptext = "<span style='color:#e8e8e8;-dm-text-outline:1px black'>[ship.note]: [where], heading [round(ship.angle)], speed [round(ship.speed, 0.1)]<br>WASD fly, Q/E turn, Space brake, R/F up/down, L land, O orbit, V ship/ground, T tower, M levels</span>"
+	status_text.maptext = "<span style='color:#e8e8e8;-dm-text-outline:1px black'>[ship.note]: [where], heading [round(ship.angle)], speed [round(ship.speed, 0.1)]<br>WASD fly, Q/E turn, Space brake, R/F up/down, L land, O orbit, V ship/ground, T roof, M levels</span>"
+
+/proc/walls(list/box, wall_type, floor_type)
+	for(var/turf/T in block(locate(box[1], box[2], GROUND), locate(box[3], box[4], GROUND)))
+		var/edge = T.x == box[1] || T.x == box[3] || T.y == box[2] || T.y == box[4]
+		if(edge && !(T.x == box[5] && T.y == box[6]))
+			new wall_type(T)
+		else
+			new floor_type(T)
+
+/proc/build_air()
+	for(var/turf/T in block(locate(1, 1, AIR), locate(60, 60, AIR)))
+		var/turf/air/A = new /turf/air(T)
+		A.vis_contents += locate(A.x, A.y, GROUND)
+	for(var/list/B in buildings)
+		for(var/turf/T in block(locate(B[1], B[2], AIR), locate(B[3], B[4], AIR)))
+			T.vis_contents.Cut()
+			new /turf/roof(T)
+	for(var/list/C in caves)
+		for(var/turf/T in block(locate(C[1], C[2], AIR), locate(C[3], C[4], AIR)))
+			T.vis_contents.Cut()
+			new /turf/rock(T)
 
 /proc/build()
 	for(var/turf/T in block(locate(1, 1, ORBIT), locate(60, 60, ORBIT)))
@@ -294,28 +345,21 @@ var/list/ship_shape = list(
 		new /turf/dirt(T)
 	for(var/turf/T in block(locate(38, 1, GROUND), locate(39, 60, GROUND)))
 		new /turf/dirt(T)
-	// A building with a door, a ridge, single walls
-	for(var/turf/T in block(locate(20, 36, GROUND), locate(27, 41, GROUND)))
-		if(T.x == 20 || T.x == 27 || T.y == 36 || T.y == 41)
-			if(T.x != 23)
-				new /turf/rock(T)
-		else
-			new /turf/dirt(T)
-	for(var/turf/T in block(locate(44, 14, GROUND), locate(47, 24, GROUND)))
-		new /turf/rock(T)
-	for(var/turf/T in block(locate(12, 14, GROUND), locate(13, 19, GROUND)))
-		new /turf/rock(T)
+	for(var/list/B in buildings)
+		walls(B, /turf/wall, /turf/room)
+	for(var/list/C in caves)
+		walls(C, /turf/rock, /turf/dirt)
 	new /turf/pad(locate(30, 30, GROUND))
 	new /turf/pad/blue(locate(26, 24, GROUND))
-	for(var/list/at in list(list(23, 26), list(24, 26), list(36, 33), list(33, 20), list(22, 38), list(41, 28), list(18, 24)))
+	for(var/list/at in list(list(23, 26), list(24, 26), list(36, 33), list(33, 20), list(22, 39), list(46, 38), list(41, 28), list(48, 18), list(18, 24)))
 		new /obj/crate(locate(at[1], at[2], GROUND))
 	for(var/list/at in list(list(37, 24), list(37, 25), list(24, 33), list(15, 30), list(48, 33)))
 		new /obj/tank(locate(at[1], at[2], GROUND))
-	for(var/list/at in list(list(21, 22), list(25, 19), list(40, 36), list(33, 38), list(17, 34), list(43, 30), list(28, 15), list(35, 14), list(10, 24), list(50, 26), list(31, 44), list(16, 42)))
+	for(var/list/at in list(list(21, 22), list(25, 19), list(36, 38), list(33, 38), list(16, 34), list(43, 30), list(28, 15), list(35, 14), list(10, 24), list(50, 26), list(33, 46), list(14, 42)))
 		new /obj/tree(locate(at[1], at[2], GROUND))
 	for(var/list/at in list(list(36, 29), list(35, 27), list(24, 29), list(22, 31)))
 		new /mob/marine(locate(at[1], at[2], GROUND))
-	for(var/list/at in list(list(41, 33), list(19, 27)))
+	for(var/list/at in list(list(40, 31), list(19, 27), list(25, 40), list(49, 20)))
 		new /mob/xeno(locate(at[1], at[2], GROUND))
 
 	var/list/turfs = list()
@@ -337,14 +381,8 @@ var/list/ship_shape = list(
 	new /mob/marine(locate(28, 30, GROUND))
 	ship = new /datum/od_grid/tad(locate(27, 27, GROUND), locate(33, 34, GROUND), turfs)
 	ship.set_levels(1)
+	build_air()
 	ship.undock()
-	// After the undock: the ship's turfs are the same objects in the air, and what shows them would go on showing them
-	for(var/turf/T in block(locate(1, 1, AIR), locate(60, 60, AIR)))
-		if(T.x >= 14 && T.x <= 17 && T.y >= 27 && T.y <= 30)
-			new /turf/tower(T)
-			continue
-		var/turf/air/A = new /turf/air(T)
-		A.vis_contents += locate(A.x, A.y, GROUND)
 
 /mob/pilot/Login()
 	..()
@@ -375,7 +413,7 @@ var/list/ship_shape = list(
 			if(!ship.order && ship.host_z == GROUND)
 				ship.set_levels(!ship.two_levels)
 				ship.note = ship.two_levels ? "two levels" : "one level"
-		if("t") mob.loc = locate(17, 28, AIR)
+		if("t") mob.loc = locate(24, 41, AIR)
 		if("v")
 			if(mob.z == ship.ship_z)
 				mob.ground()
@@ -445,9 +483,12 @@ var/list/ship_shape = list(
 	else
 		client.screen -= status_text
 
+/mob/verb/seeall(on as num)
+	sight = on ? SEE_TURFS : 0
+
 // The plain colours of the marks have to come through, and the walls of a ship at rest not hide them
 /mob/verb/testlook()
-	sight = SEE_TURFS
+	seeall(1)
 	for(var/turf/air/T in block(locate(1, 1, AIR), locate(60, 60, AIR)))
 		T.icon_state = null
 

@@ -1,7 +1,7 @@
-"""shuttleheight (scenes/shuttleheight): ships up in the air. From the ground the ship is drawn larger about its middle
-and darkens the ground beside it; from the level below only that shadow is seen; on board the ground is drawn smaller,
-as far as the screen reaches. All at 0, 90 and odd angles, with the mouse on the resized things. At last the way to the
-orbit and back with the scene's keys.
+"""shuttleheight (scenes/shuttleheight): ships up in the air. From the ground the ship is drawn larger about its middle;
+from the level below only its shadow is seen, straight under it and not under a roof; on board the ground is drawn
+smaller, as far as the screen reaches, and roofs hide the rooms under them. All at 0, 90 and odd angles, with the mouse on
+the resized things. At last the way to the orbit and back with the scene's keys.
 """
 import math, time
 
@@ -86,11 +86,6 @@ def ground_point(pose, turf, scale):
     return (MIDDLE[0] + r[0] / scale, MIDDLE[1] + r[1] / scale)
 
 
-def shadow_middle(pose, top, height):
-    length = max(HALF) * (top - 1) + 1.5
-    return (pose[0] + 0.4 * length * height, pose[1] - length * height)
-
-
 def shaded(height):
     k = 1 - DARK * (1 - 0.25 * height)
     return tuple(c * k for c in MARK)
@@ -128,47 +123,110 @@ def ground_part(case, p):
         got = p.pick(*pick(p, eye, ship_point(pose, (NOSE_AT[0], NOSE_AT[1] + 0.35), scale))).get("atom")
         if not str(got).startswith(f"turf:{NOSE_AT[0]},{NOSE_AT[1]},"):
             fails.append(f"{case}: from the ground at {a} degrees, height {h}: pick near the far end of the nose gives {got}")
-
-    # The shadow beside the ship
-    pose = (31, 31, 0)
-    pose_ship(p, pose, 0.75)
-    p.command("mark 32 25")
-    eye = (36, 31)
-    p.command(f"watch {eye[0]} {eye[1]} 1")
-    _, f = wait_pic(p, lambda s: [] if near(s.colour(eye, (32, 25)), shaded(0.75)) else
-                    [f"the mark in the shadow is {s.colour(eye, (32, 25))}, want {shaded(0.75)}"])
-    fails += [f"{case}: shadow: {x}" for x in f]
-    pose_ship(p, pose, 0)
-    _, f = wait_pic(p, lambda s: [] if near(s.colour(eye, (32, 25)), MARK) else ["the mark is dark with the ship on the ground"])
-    fails += [f"{case}: shadow: {x}" for x in f]
     return fails
 
 
 def below_part(case, p):
-    """The ship one level up: only its shadow"""
-    fails, eye, pose = [], (36, 31), (31, 31, 0)
+    """The ship one level up: only its shadow, straight under it, larger the higher it is; none under a roof"""
+    fails, eye, pose = [], (31, 31), (31, 31, 0)
     p.command("levels 2")
-    p.command("mark 32 28")
-    p.command("mark 37 34")
     p.command("upper 1")
+    p.command(f"watch {eye[0]} {eye[1]} 1")
     for h in (0, 0.5):
+        size = 1.25 * (1 + 0.25 * h)
+        reach = HALF[1] * size
+        # North and south of the middle alike: just inside the edge as dark, just outside not dark
+        soft = 0.1 + 0.3 * (1 + h)  # Tiles
+        inside, outside = math.floor(reach - soft * 2), math.ceil(reach + soft * 3)
+        p.command("markonly 31 31")
+        for d in (inside, -inside, outside, -outside):
+            p.command(f"mark 31 {31 + d}")
         pose_ship(p, pose, h)
-        mid = shadow_middle(pose, 1.25, 1 + h)
-        inside = (round(mid[0]), round(mid[1]))
-        p.command(f"mark {inside[0]} {inside[1]}")
 
         def check(shot):
             f = [f"{n} of the ship drawn" for n, c in (("nose", NOSE), ("tail", TAIL)) if shot.find(c)]
-            if not near(shot.colour(eye, inside), shaded(1 + h)):
-                f.append(f"no shadow at {inside}: {shot.colour(eye, inside)}, want {shaded(1 + h)}")
-            if not near(shot.colour(eye, (37, 34)), MARK):
-                f.append("the mark off the shadow is dark")
+            for d, want, what in ((inside, shaded(1 + h), "in"), (-inside, shaded(1 + h), "in"),
+                                  (outside, MARK, "off"), (-outside, MARK, "off")):
+                got = shot.colour(eye, (31, 31 + d))
+                if got is not None and not near(got, want, 12):
+                    f.append(f"{what} the shadow, {d} from the middle: {got}, want {tuple(round(c) for c in want)}")
             return f
 
         _, f = wait_pic(p, check)
-        print(f"  {case}: ship one level up, height {h}: shadow only: {'ok' if not f else f}")
+        print(f"  {case}: ship one level up, height {h}: shadow only, straight under it: {'ok' if not f else f}")
         fails += [f"{case}: ship one level up, height {h}: {x}" for x in f]
+
+    # In the building, the ship over its roof: the west half of the shadow is on the roof, the east half on the grass
+    eye, pose = (28, 41), (30, 41, 0)
+    p.command(f"watch {eye[0]} {eye[1]} 1")
+    p.command("markonly 27 41")
+    p.command("mark 32 41")
+    pose_ship(p, pose, 0)
+
+    def check_roof(shot):
+        f = [f"{n} of the ship drawn" for n, c in (("nose", NOSE), ("tail", TAIL)) if shot.find(c)]
+        if not near(shot.colour(eye, (27, 41)), MARK):
+            f.append(f"shadow under the roof: {shot.colour(eye, (27, 41))}")
+        if not near(shot.colour(eye, (32, 41)), shaded(1), 12):
+            f.append(f"no shadow beside the building: {shot.colour(eye, (32, 41))}")
+        return f
+
+    _, f = wait_pic(p, check_roof)
+    print(f"  {case}: under a roof, the ship over it: {'ok' if not f else f}")
+    fails += [f"{case}: under a roof, the ship over it: {x}" for x in f]
     p.command("upper 0")
+    return fails
+
+
+def roof_part(case, p):
+    """On board: from the level above a roof hides the room under it, the open ground is seen; on the ground level the
+    building's walls do. After the first take-off the place it stood at shows the ground."""
+    fails, pose, room, grass = [], (28, 33, 0), (28, 40), (37, 31)
+    p.command("levels 2")
+    p.command("board")
+    p.command(f"markonly {room[0]} {room[1]}")
+    p.command("upper 1")
+    pose_ship(p, pose, 0.6)
+    scale = 1.25 * (1 + 0.25 * 0.6)
+
+    def check(shot):
+        f = ["the room under the roof is seen"] if shot.find(MARK) else []
+        got = shot.colour(SEAT, ground_point(pose, (28, 42), scale))
+        if got is None or got[0] < got[1] + 20:
+            f.append(f"no roof over the building: {got}")
+        return f
+
+    _, f = wait_pic(p, check)
+    got = p.pick(*pick(p, SEAT, ground_point(pose, room, scale))).get("atom")
+    if got != f"turf:{room[0]},{room[1]},2":
+        f.append(f"pick on the roof gives {got}")
+    p.command(f"mark {grass[0]} {grass[1]}")
+    _, g = wait_pic(p, lambda s: expect_square(s, MARK, "mark on the open ground", SEAT, ground_point(pose, grass, scale), 1 / scale))
+    f += g
+    print(f"  {case}: on board over a roof: {'ok' if not f else f}")
+    fails += [f"{case}: on board over a roof: {x}" for x in f]
+
+    # Where the ship was built: its turfs left with it. A turf of the ship there would have the nose's colour
+    pose = (30, 36, 0)
+    pose_ship(p, pose, 0.6)
+    _, f = wait_pic(p, lambda s: expect_square(s, TAIL, "tail", SEAT, TAIL_AT, 1))
+    got = p.pick(*pick(p, SEAT, ground_point(pose, (30, 29), scale))).get("atom")
+    if got != "turf:30,29,2":
+        f.append(f"pick where the ship stood gives {got}")
+    print(f"  {case}: where the ship stood: {'ok' if not f else f}")
+    fails += [f"{case}: where the ship stood: {x}" for x in f]
+
+    # On the ground level with plain sight, hovering high beside the building: its walls hide the room
+    p.command("upper 0")
+    p.command("levels 1")
+    p.command("seeall 0")
+    p.command(f"markonly {room[0]} {room[1]}")
+    pose_ship(p, (28, 33, 0), 0.75)
+    time.sleep(1.5)  # A ship that just moved is seen through, as in flight
+    _, f = wait_pic(p, lambda s: ["the room is seen over the walls"] if s.find(MARK) else [])
+    print(f"  {case}: on board beside a building: {'ok' if not f else f}")
+    fails += [f"{case}: on board beside a building: {x}" for x in f]
+    p.command("seeall 1")
     return fails
 
 
@@ -178,7 +236,7 @@ def board_part(case, p):
     p.command("levels 1")
     p.command("board")
     for upper, a, h in ((0, 0, 0.75), (0, 90, 0.4), (0, 37, 0.75), (1, 20, 0.6)):
-        pose = (38, 45, a)
+        pose = (38, 28, a)
         if upper:
             p.command("levels 2")
             p.command("upper 1")
@@ -232,7 +290,7 @@ def orbit_part(case, p):
     fails, eye = [], (36, 31)
     p.command(f"watch {eye[0]} {eye[1]} 1")
     pose_ship(p, (30, 30.5, 0), 0.8)
-    p.command("mark 31 29")
+    p.command("markonly 31 29")
 
     def state(want, timeout):
         end = time.time() + timeout
@@ -271,7 +329,7 @@ def run_shuttleheight(case, golden, odh, Probe, ProbeError):
         p.wait_ready()
         p.command("hud 0")
         p.command("testlook")
-        for part in (ground_part, below_part, board_part, orbit_part):
+        for part in (ground_part, below_part, roof_part, board_part, orbit_part):
             fails += part(case, p)
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")

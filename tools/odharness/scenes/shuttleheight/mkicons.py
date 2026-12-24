@@ -113,10 +113,21 @@ def console(d):
     d.rectangle((6, 9, 25, 20), fill=(60, 210, 120, 255))
 
 
-def post(d):
-    d.rectangle((0, 0, 31, 31), fill=(120, 96, 60, 255), outline=(76, 58, 32, 255))
-    for x in (8, 16, 24):
-        d.line((x, 0, x, 31), fill=(92, 72, 42, 255))
+def roof(d):
+    d.rectangle((0, 0, 31, 31), fill=(142, 78, 62, 255))
+    for y in range(0, 32, 8):
+        d.line((0, y, 31, y), fill=(108, 56, 44, 255))
+        for x in range((y // 8 % 2) * 8, 32, 16):
+            d.line((x, y, x, y + 7), fill=(118, 62, 50, 255))
+
+
+def wall(d):
+    d.rectangle((0, 0, 31, 31), fill=(120, 122, 128, 255), outline=(66, 68, 74, 255))
+    d.rectangle((4, 4, 27, 27), fill=(142, 144, 150, 255))
+
+
+def room(d):
+    d.rectangle((0, 0, 31, 31), fill=(168, 158, 132, 255), outline=(140, 130, 106, 255))
 
 
 def star(d):
@@ -130,7 +141,7 @@ STATES = {
     "grass1": noise((74, 104, 56), 7, 1, 5), "grass2": noise((74, 104, 56), 7, 2, 7), "grass3": noise((78, 108, 58), 7, 3, 4),
     "dirt": noise((128, 104, 74), 8, 4, 6), "rock": drawn(rock), "crate": drawn(crate), "tank": drawn(tank), "tree": drawn(tree),
     "marine": drawn(marine), "pilot": drawn(pilot), "xeno": drawn(xeno), "deck": drawn(deck), "hull": drawn(hull),
-    "glass": drawn(glass), "engine": drawn(engine), "console": drawn(console), "tower": drawn(post), "stars": drawn(star),
+    "glass": drawn(glass), "engine": drawn(engine), "console": drawn(console), "roof": drawn(roof), "wall": drawn(wall), "room": drawn(room), "stars": drawn(star),
     "haze": Image.new("RGBA", (32, 32), (150, 180, 220, 14)),
     # One plain colour each, for the tests to find
     "pad": flat((0xC0, 0x00, 0x00)), "pad2": flat((0x00, 0xA0, 0xE0)), "nose": flat((0xF0, 0xE0, 0x00)), "tail": flat((0xE0, 0x00, 0xE0)),
