@@ -132,6 +132,9 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     /// <summary>The data is in memory (read from the file or made)</summary>
     public bool DataHeld => _resourceDataBacking != null;
 
+    /// <summary>Bytes of its data in memory now, and of its decoded pixels. Reads and makes nothing.</summary>
+    public virtual (long Data, long Pixels) HeldBytes => (_resourceDataBacking?.Length ?? 0, 0);
+
     /// <summary>True when the resource has data or can make it, without reading or making it</summary>
     public virtual bool HasData => ResourceData != null;
 

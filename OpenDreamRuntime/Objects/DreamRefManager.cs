@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using JetBrains.Annotations;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Rendering;
@@ -60,6 +62,9 @@ public sealed partial class DreamRefManager {
             _values[refId] = null;
             _emptySlots.Enqueue(refId);
         }
+
+        /// <summary>All slots, null where free. Only while nothing makes or deletes objects.</summary>
+        public ReadOnlySpan<DreamObject?> Slots => CollectionsMarshal.AsSpan(_values);
 
         public IEnumerable<DreamObject> Enumerate() {
             // This cannot ever be a foreach!
@@ -368,6 +373,46 @@ public sealed partial class DreamRefManager {
         var bucket = _buckets[refType];
 
         return bucket.FilledCount;
+    }
+
+    /// <summary>Alive DreamObjects of every type</summary>
+    public int TotalCount {
+        get {
+            var total = 0;
+            foreach (var bucket in _buckets.Values)
+                total += bucket.FilledCount;
+            return total;
+        }
+    }
+
+    private const int ReadBlock = 16384;
+
+    /// <summary>
+    /// Reads every alive object, on several threads while the calling one waits: <paramref name="read"/> must not
+    /// change anything but its own state. <paramref name="done"/> gets each state, one at a time.
+    /// </summary>
+    internal void ReadAllParallel<TState>(int threads, Func<TState> init, Action<TState, DreamObject> read, Action<TState> done) {
+        var blocks = new List<(Bucket Bucket, int Start)>();
+        foreach (var bucket in _buckets.Values) {
+            for (var start = 0; start < bucket.Slots.Length; start += ReadBlock)
+                blocks.Add((bucket, start));
+        }
+
+        var gate = new object();
+        Parallel.For(0, blocks.Count, new ParallelOptions { MaxDegreeOfParallelism = threads }, init, (i, _, state) => {
+            var (bucket, start) = blocks[i];
+            var slots = bucket.Slots;
+            foreach (var value in slots.Slice(start, Math.Min(ReadBlock, slots.Length - start))) {
+                if (value is not null)
+                    read(state, value);
+            }
+
+            return state;
+        }, state => {
+            lock (gate) {
+                done(state);
+            }
+        });
     }
 
     /// <summary>

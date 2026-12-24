@@ -24,6 +24,33 @@ public sealed class DMProc : DreamProc {
     public static bool ProfileOn;
     public static long ProfileNested;
     public static readonly List<DMProc> ProfiledProcs = new();
+    private static long _profileStart, _profileEnd;
+
+    /// <summary>How long the profile ran, or runs</summary>
+    public static TimeSpan ProfileElapsed =>
+        _profileStart == 0 ? TimeSpan.Zero : Stopwatch.GetElapsedTime(_profileStart, ProfileOn ? Stopwatch.GetTimestamp() : _profileEnd);
+
+    /// <summary>Clears the times and starts</summary>
+    public static void StartProfile() {
+        foreach (var proc in ProfiledProcs) {
+            proc.ProfileTicks = 0;
+            proc.ProfileResumes = 0;
+        }
+
+        ProfiledProcs.Clear();
+        _profileStart = Stopwatch.GetTimestamp();
+        ProfileOn = true;
+    }
+
+    /// <summary>The times stay until the next start</summary>
+    public static void StopProfile() {
+        if (!ProfileOn)
+            return;
+
+        ProfileOn = false;
+        _profileEnd = Stopwatch.GetTimestamp();
+    }
+
     public long ProfileTicks;
     public long ProfileResumes;
 

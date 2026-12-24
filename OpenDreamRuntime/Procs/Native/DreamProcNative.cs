@@ -102,6 +102,17 @@ internal static class DreamProcNative {
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_zerog_walk);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_shuttle_camera);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_token_hash);
+        objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_memory);
+        objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_memory_totals);
+        objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_memory_types);
+        objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_memory_mark);
+        objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_memory_unmark);
+        objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_memory_marks);
+        objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_memory_growth);
+        objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_sleeping_procs);
+        objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_proc_times);
+        objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_client_stats);
+        objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_memory_report);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_login_new_hash);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc___od_login_new_token);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_od_grav_walk_choice);

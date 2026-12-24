@@ -680,6 +680,9 @@ public sealed class TreeEntry {
     /// </summary>
     public uint ChildCount;
 
+    /// <summary>Objects of exactly this type that exist now</summary>
+    public int LiveCount;
+
     /// <summary>Cached by <see cref="DreamObjectTree.CreateObject(TreeEntry)"/>; 0 until first created</summary>
     public byte ObjectKind;
 

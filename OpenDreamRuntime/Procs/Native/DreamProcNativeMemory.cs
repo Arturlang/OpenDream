@@ -1,0 +1,167 @@
+using System.Diagnostics;
+using System.IO;
+using OpenDreamRuntime.Memory;
+using OpenDreamRuntime.Objects;
+using OpenDreamRuntime.Objects.Types;
+using DreamValueTypeFlag = OpenDreamRuntime.DreamValue.DreamValueTypeFlag;
+
+namespace OpenDreamRuntime.Procs.Native;
+
+/// <summary>The od_memory procs: see DMStandard/Types/OdMemory.dm</summary>
+internal static class DreamProcNativeMemory {
+    private static MemoryCensus Census => IoCManager.Resolve<MemoryCensus>();
+
+    private static DreamValue Elapsed(long started) => new((float)Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+
+    private static void Set(DreamList list, string name, DreamValue value) => list.SetValue(new DreamValue(name), value);
+
+    /// <summary>The outer list then holds the only reference</summary>
+    private static void SetList(DreamList list, string name, DreamList value) {
+        Set(list, name, new DreamValue(value));
+        value.DecRef();
+    }
+
+    private static int Top(NativeProc.Bundle bundle, int position) {
+        bundle.GetArgument(position, "Top").TryGetValueAsInteger(out var top);
+        return top;
+    }
+
+    /// <summary>A path or a text</summary>
+    private static string? Prefix(NativeProc.Bundle bundle, int position) {
+        var value = bundle.GetArgument(position, "Prefix");
+        if (value.TryGetValueAsType(out var type))
+            return type.Path;
+        return value.TryGetValueAsString(out var text) ? text : null;
+    }
+
+    [DreamProc("od_memory")]
+    public static DreamValue NativeProc_od_memory(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return new DreamValue(Census.Now().ToDreamAssoc(bundle.ObjectTree));
+    }
+
+    [DreamProc("od_memory_totals")]
+    public static DreamValue NativeProc_od_memory_totals(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return new DreamValue(Census.Totals().ToDreamAssoc(bundle.ObjectTree));
+    }
+
+    [DreamProc("od_memory_types")]
+    [DreamProcParameter("Prefix", Type = DreamValueTypeFlag.String | DreamValueTypeFlag.DreamType)]
+    [DreamProcParameter("Top", Type = DreamValueTypeFlag.Float, DefaultValue = 50)]
+    [DreamProcParameter("Sizes", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_od_memory_types(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var started = Stopwatch.GetTimestamp();
+        var types = Census.Types(Prefix(bundle, 0), Top(bundle, 1), bundle.GetArgument(2, "Sizes").IsTruthy());
+        var result = bundle.ObjectTree.CreateList();
+        Set(result, "objects", new DreamValue(types.Objects));
+        Set(result, "types", new DreamValue(types.Types));
+        if (types.ListItems >= 0)
+            Set(result, "list_items", new DreamValue((float)types.ListItems));
+        SetList(result, "rows", types.Rows.ToDreamList(bundle.ObjectTree));
+        Set(result, "ms", Elapsed(started));
+        return new DreamValue(result);
+    }
+
+    private static string? Name(NativeProc.Bundle bundle) =>
+        bundle.GetArgument(0, "Name").TryGetValueAsString(out var name) ? name : null;
+
+    [DreamProc("od_memory_mark")]
+    [DreamProcParameter("Name", Type = DreamValueTypeFlag.String, DefaultValue = "mark")]
+    public static DreamValue NativeProc_od_memory_mark(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var started = Stopwatch.GetTimestamp();
+        if (Name(bundle) is not { } name)
+            throw new DMException("od_memory_mark(): Name must be text");
+
+        Census.SetMark(name);
+        return Elapsed(started);
+    }
+
+    [DreamProc("od_memory_unmark")]
+    [DreamProcParameter("Name", Type = DreamValueTypeFlag.String)]
+    public static DreamValue NativeProc_od_memory_unmark(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return Name(bundle) is { } name && Census.RemoveMark(name) ? DreamValue.True : DreamValue.False;
+    }
+
+    [DreamProc("od_memory_marks")]
+    public static DreamValue NativeProc_od_memory_marks(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return new DreamValue(Census.Marks().ToDreamAssoc(bundle.ObjectTree));
+    }
+
+    [DreamProc("od_memory_growth")]
+    [DreamProcParameter("Name", Type = DreamValueTypeFlag.String, DefaultValue = "mark")]
+    [DreamProcParameter("Prefix", Type = DreamValueTypeFlag.String | DreamValueTypeFlag.DreamType)]
+    [DreamProcParameter("Top", Type = DreamValueTypeFlag.Float, DefaultValue = 50)]
+    public static DreamValue NativeProc_od_memory_growth(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var started = Stopwatch.GetTimestamp();
+        if (Name(bundle) is not { } name || Census.GrowthSince(name, Prefix(bundle, 1), Top(bundle, 2)) is not { } growth)
+            return DreamValue.Null;
+
+        var result = bundle.ObjectTree.CreateList();
+        Set(result, "age", new DreamValue((float)growth.Age));
+        SetList(result, "rows", growth.Types.ToDreamList(bundle.ObjectTree));
+        SetList(result, "procs", growth.Procs.ToDreamList(bundle.ObjectTree));
+        SetList(result, "totals", growth.Totals.ToDreamList(bundle.ObjectTree));
+        Set(result, "ms", Elapsed(started));
+        return new DreamValue(result);
+    }
+
+    [DreamProc("od_sleeping_procs")]
+    [DreamProcParameter("Top", Type = DreamValueTypeFlag.Float, DefaultValue = 50)]
+    public static DreamValue NativeProc_od_sleeping_procs(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var started = Stopwatch.GetTimestamp();
+        var rows = Census.SleepingProcs(Top(bundle, 0), out var sleeping, out var spawned);
+        var result = bundle.ObjectTree.CreateList();
+        Set(result, "sleeping", new DreamValue(sleeping));
+        Set(result, "spawned", new DreamValue(spawned));
+        SetList(result, "rows", rows.ToDreamList(bundle.ObjectTree));
+        Set(result, "ms", Elapsed(started));
+        return new DreamValue(result);
+    }
+
+    [DreamProc("od_proc_times")]
+    [DreamProcParameter("Cmd", Type = DreamValueTypeFlag.String, DefaultValue = "get")]
+    [DreamProcParameter("Top", Type = DreamValueTypeFlag.Float, DefaultValue = 50)]
+    public static DreamValue NativeProc_od_proc_times(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var started = Stopwatch.GetTimestamp();
+        bundle.GetArgument(0, "Cmd").TryGetValueAsString(out var cmd);
+        switch (cmd) {
+            case "start":
+                DMProc.StartProfile();
+                break;
+            case "stop":
+                DMProc.StopProfile();
+                break;
+            case "get":
+                break;
+            default:
+                throw new DMException("od_proc_times(): Cmd must be \"start\", \"stop\" or \"get\"");
+        }
+
+        var rows = Census.ProcTimes(Top(bundle, 1), out var totalMs);
+        var result = bundle.ObjectTree.CreateList();
+        Set(result, "running", DMProc.ProfileOn ? DreamValue.True : DreamValue.False);
+        Set(result, "seconds", new DreamValue((float)DMProc.ProfileElapsed.TotalSeconds));
+        Set(result, "total_ms", new DreamValue((float)totalMs));
+        SetList(result, "rows", rows.ToDreamList(bundle.ObjectTree));
+        Set(result, "ms", Elapsed(started));
+        return new DreamValue(result);
+    }
+
+    [DreamProc("od_client_stats")]
+    public static DreamValue NativeProc_od_client_stats(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return new DreamValue(Census.ClientStats().ToDreamList(bundle.ObjectTree));
+    }
+
+    [DreamProc("od_memory_report")]
+    [DreamProcParameter("File", Type = DreamValueTypeFlag.String)]
+    [DreamProcParameter("Sizes", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("Top", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_od_memory_report(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var started = Stopwatch.GetTimestamp();
+        if (!bundle.GetArgument(0, "File").TryGetValueAsString(out var file) || file.Length == 0)
+            throw new DMException("od_memory_report(): File must be a path");
+
+        var path = Path.Combine(bundle.ResourceManager.RootPath, file);
+        var written = Census.WriteReport(path, bundle.GetArgument(1, "Sizes").IsTruthy(), Top(bundle, 2));
+        return written ? Elapsed(started) : DreamValue.Null;
+    }
+}

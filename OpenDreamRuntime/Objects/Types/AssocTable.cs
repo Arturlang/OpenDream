@@ -34,6 +34,13 @@ public sealed class AssocTable : IReadOnlyDictionary<DreamValue, DreamValue> {
 
     public int Count => (_dict?.Count ?? 0) + _count;
 
+    /// <summary>About how many bytes the table takes</summary>
+    public long StorageBytes => 64 + (_entries?.Length ?? 0) * 40L + DictionaryBytes(_dict);
+
+    /// <summary>A Dictionary's own fields, and an entry (hash, next, key, value) and a bucket for each slot</summary>
+    public static long DictionaryBytes(Dictionary<DreamValue, DreamValue>? dict) =>
+        dict == null ? 0 : 80 + dict.Capacity * 44L;
+
     /// <summary>True while the keys are in the small array (for tests)</summary>
     public bool IsSmall => _dict == null;
 

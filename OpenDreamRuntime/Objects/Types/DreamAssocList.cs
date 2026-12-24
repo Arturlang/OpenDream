@@ -16,6 +16,9 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
         }
     }
 
+    /// <summary>Keys, and about how many bytes the table takes (MemoryCensus)</summary>
+    internal (int Items, long Bytes) MeasureStorage() => (_values.Count, AssocTable.DictionaryBytes(_values));
+
     protected override void HandleDeletion() {
         foreach (var pair in _values) {
             pair.Key.DecRef();

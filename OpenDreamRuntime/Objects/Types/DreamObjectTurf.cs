@@ -49,6 +49,8 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
         if (!objectDefinition.IsSubtypeOf(ObjectTree.Turf))
             throw new DMException($"Cannot set turf's type to {objectDefinition.Type}");
 
+        ObjectDefinition.TreeEntry.LiveCount--;
+        objectDefinition.TreeEntry.LiveCount++;
         ObjectDefinition = objectDefinition;
 
         ClearInstanceVariables();

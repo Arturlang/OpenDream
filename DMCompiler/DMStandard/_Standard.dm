@@ -155,6 +155,7 @@ proc/winset(player, control_id, params)
 #include "Types\Matrix.dm"
 #include "Types\OdGrid.dm"
 #include "Types\OdLogin.dm"
+#include "Types\OdMemory.dm"
 #include "Types\Mutable_Appearance.dm"
 #include "Types\Particles.dm"
 #include "Types\PixLoc.dm"

@@ -1,4 +1,5 @@
 ﻿using OpenDreamRuntime.Map;
+using OpenDreamRuntime.Memory;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Procs;
 using OpenDreamRuntime.Procs.DebugAdapter;
@@ -17,6 +18,7 @@ public static class ServerContentIoC {
         IoCManager.Register<WalkManager, WalkManager>();
         IoCManager.Register<IDreamDebugManager, DreamDebugManager>();
         IoCManager.Register<ServerInfoManager>();
+        IoCManager.Register<MemoryCensus>();
 
 #if DEBUG
         IoCManager.Register<LocalHostConGroup>();

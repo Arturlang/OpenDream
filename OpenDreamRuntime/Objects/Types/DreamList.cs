@@ -438,6 +438,15 @@ public class DreamList : DreamObject, IDreamList {
         return true;
     }
 
+    /// <summary>Items of a plain list and the bytes of its storage (MemoryCensus). Reads only: any thread.</summary>
+    internal (int Items, long Bytes) MeasureStorage() {
+        var bytes = _associativeValues?.StorageBytes ?? 0;
+        if (_store == null)
+            return (0, bytes);
+
+        return (_store.Count, bytes + 56 + _store.Capacity * (long)Unsafe.SizeOf<DreamValue>());
+    }
+
     /// <summary>For tests: items of storage the pool holds</summary>
     public static long PooledItems => _pooledItems;
 

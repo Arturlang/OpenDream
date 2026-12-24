@@ -122,6 +122,26 @@ public sealed partial class ProcScheduler {
         }
     }
 
+    /// <summary>For each proc that waits: how many sleep (or wait for an answer), and how many are spawn()s not begun</summary>
+    public Dictionary<DreamProc, (int Sleeping, int Spawned)> CountWaiting() {
+        var counts = new Dictionary<DreamProc, (int Sleeping, int Spawned)>();
+        foreach (var state in _sleeping) {
+            if (state.Thread is { } thread && thread.InnermostDMProc is { } proc) {
+                var count = counts.GetValueOrDefault(proc);
+                counts[proc] = (count.Sleeping + 1, count.Spawned);
+            }
+        }
+
+        foreach (var thread in _delayedSpawnThreads) {
+            if (thread.InnermostDMProc is { } proc) {
+                var count = counts.GetValueOrDefault(proc);
+                counts[proc] = (count.Sleeping, count.Spawned + 1);
+            }
+        }
+
+        return counts;
+    }
+
     private readonly struct ScheduledWork {
         public readonly AsyncNativeProc.AsyncNativeProcState? State;
         public readonly DreamThread? Thread;

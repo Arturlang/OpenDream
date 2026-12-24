@@ -107,6 +107,16 @@ public sealed class IconResource : DreamResource {
         }
     }
 
+    public override (long Data, long Pixels) HeldBytes {
+        get {
+            var data = base.HeldBytes.Data + (_encoded?.Length ?? 0);
+            // Most often the same array as the data
+            if (data == 0)
+                data = _pixelData?.Length ?? 0;
+            return (data, _texture is { } texture ? texture.Width * texture.Height * 4L : 0);
+        }
+    }
+
     public override bool HasData => _encode != null || _encoded != null || base.HasData;
 
     /// <summary>The file was edited: its bytes, states and pixels are read again on next use</summary>

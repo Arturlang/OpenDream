@@ -242,6 +242,20 @@ namespace OpenDreamRuntime {
         /// <summary>How many procs on this thread ended in a runtime error. Callers only see those return null.</summary>
         public int RuntimeErrors { get; private set; }
 
+        /// <summary>The DM proc this thread is in: the caller of a native one such as sleep(). With none, the native one.</summary>
+        public DreamProc? InnermostDMProc {
+            get {
+                if (_current is DMProcState current)
+                    return current.Proc;
+                foreach (var state in _stack) {
+                    if (state is DMProcState dmState)
+                        return dmState.Proc;
+                }
+
+                return _current?.Proc;
+            }
+        }
+
         /// <summary>Procs on this thread, the running one included</summary>
         public int StackDepth => _stack.Count + (_current != null ? 1 : 0);
 

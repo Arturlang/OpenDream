@@ -192,6 +192,7 @@ public class DreamObject {
     public DreamObject(DreamObjectDefinition objectDefinition) {
         ObjectDefinition = objectDefinition;
         RefId = DreamRefManager.GetRef(this);
+        objectDefinition.TreeEntry.LiveCount++;
         TraceRefChange("new", 0, RefCount, stackSkip: 1);
 
 #if TOOLS
@@ -208,6 +209,7 @@ public class DreamObject {
         // Remove the locate()-able reference to this object
         // Freeing up the slot for later reuse, as well as the .NET hard ref
         DreamRefManager.DeleteRef(RefId);
+        ObjectDefinition.TreeEntry.LiveCount--;
 
         ObjectDefinition.NoteWrittenVars(_varCount);
         for (var i = 0; i < _varCount; i++)
@@ -377,6 +379,22 @@ public class DreamObject {
                && !ObjectDefinition.GlobalVariables.ContainsKey(name)
                && !(ObjectDefinition.ConstVariables is not null && ObjectDefinition.ConstVariables.Contains(name))
                && !(ObjectDefinition.TmpVariables is not null && ObjectDefinition.TmpVariables.Contains(name));
+    }
+
+    /// <summary>Bytes of the var arrays, and of the plain lists that only a var of this object holds (MemoryCensus)</summary>
+    internal (long Vars, long Lists) MeasureVars() {
+        if (_varSlots == null || _varValues == null)
+            return (0, 0);
+
+        long lists = 0;
+        for (var i = 0; i < _varCount; i++) {
+            if (_varValues[i].Type == DreamValue.DreamValueType.DreamObject &&
+                _varValues[i].GetRawDreamObject() is DreamList { RefCount: 1 } list)
+                lists += list.MeasureStorage().Bytes;
+        }
+
+        // Two arrays, 24 bytes of header each
+        return (48 + _varSlots.Length * sizeof(int) + _varValues.Length * (long)Unsafe.SizeOf<DreamValue>(), lists);
     }
 
     /// <summary>

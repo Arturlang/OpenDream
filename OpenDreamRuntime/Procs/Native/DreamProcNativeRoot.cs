@@ -2996,17 +2996,11 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("file", Type = DreamValueTypeFlag.String)]
     public static DreamValue NativeProc___od_proc_profile(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         if (!bundle.GetArgument(0, "file").TryGetValueAsString(out var file)) {
-            foreach (var p in DMProc.ProfiledProcs) {
-                p.ProfileTicks = 0;
-                p.ProfileResumes = 0;
-            }
-
-            DMProc.ProfiledProcs.Clear();
-            DMProc.ProfileOn = true;
+            DMProc.StartProfile();
             return DreamValue.Null;
         }
 
-        DMProc.ProfileOn = false;
+        DMProc.StopProfile();
         var text = new StringBuilder();
         foreach (var p in DMProc.ProfiledProcs.OrderByDescending(p => p.ProfileTicks)) {
             text.Append(p.OwningType.Path == "/" ? "" : p.OwningType.Path).Append("/proc/").Append(p.Name).Append('\t')
