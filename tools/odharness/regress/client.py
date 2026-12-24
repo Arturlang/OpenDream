@@ -9154,6 +9154,7 @@ def run_soundcheck(case, golden):
     fails = []
     try:
         p.wait_ready()
+        p.send("sounds", "clear")  # the last case's sounds
         # Now, not at login: a fresh client at world.fps 20 is ready after 120 frames (6 s), and the sounds end
         p.command("playsounds")
         deadline = time.time() + 15
