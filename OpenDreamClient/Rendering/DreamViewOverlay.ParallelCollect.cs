@@ -37,6 +37,8 @@ internal sealed partial class DreamViewOverlay {
         public bool ImagesOnly;
         /// <summary>The icon tree equals the kept list's tree (no vis_contents in it): no tree read needed</summary>
         public bool KeptSame;
+        /// <summary>On a hidden tile, only the turfs it shows are drawn</summary>
+        public bool Hidden;
         public DMISpriteComponent? Sprite;
         public TransformComponent? Transform;
         public Vector2 WorldPos;
@@ -291,6 +293,7 @@ internal sealed partial class DreamViewOverlay {
         pre.Flick = null;
         pre.KeptSame = false;
         pre.ImagesOnly = false;
+        pre.Hidden = false;
         if (k.World == WorldKind.Hidden) {
             pre.Kind = PreKind.Hidden;
             return;
@@ -313,7 +316,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         pre.WorldPos = k.WorldPos;
-        if (!SeenOnTile(pre.Uid, k.WorldPos)) {
+        if (!SeenOnTile(pre.Uid, k.WorldPos) && !(k.HasBox && ReachesSeen(k.Box)) && !SetHidden(ref pre, sprite.Icon)) {
             pre.Kind = PreKind.Skip;
             return;
         }
@@ -334,6 +337,16 @@ internal sealed partial class DreamViewOverlay {
         return _preTiles[tilePos.X, tilePos.Y]?.IsVisible is true;
     }
 
+    /// <summary>Whether the turfs it shows are still drawn on a hidden tile</summary>
+    private bool SetHidden(ref PreEntity pre, DreamIcon icon) =>
+        pre.Hidden = _shadeLight != 0 && !pre.ImagesOnly && OnlyShowsLevel(icon);
+
+    private bool BoxReachesSeen(DreamIcon icon, Vector2 worldPos) {
+        Box2? box = null;
+        icon.GetWorldAABB(worldPos, ref box);
+        return box is { } b && ReachesSeen(b);
+    }
+
     public static long PreVerified, PreDiffer;
     public static string? PreLastDiffer;
 
@@ -348,7 +361,7 @@ internal sealed partial class DreamViewOverlay {
             ref var m = ref _pre[i];
             PreVerified++;
             string? why = null;
-            if (w.Kind != m.Kind)
+            if (w.Kind != m.Kind || w.Hidden != m.Hidden)
                 why = $"kind {w.Kind} / {m.Kind}";
             else if (w.Kind is PreKind.Draw or PreKind.OtherGrid &&
                      (w.ImagesOnly != m.ImagesOnly || !ReferenceEquals(w.Transform, m.Transform)))
@@ -416,6 +429,7 @@ internal sealed partial class DreamViewOverlay {
         var entity = pre.Uid;
         pre.Sprite = sprite;
         pre.KeptSame = false;
+        pre.Hidden = false;
         pre.Flick = null;
         // A light object the engine light hides draws nothing, its overlays and images too
         // (ProcessIconComponents): about 1250 a frame on /tg/ with a wide view
@@ -455,17 +469,9 @@ internal sealed partial class DreamViewOverlay {
 
         pre.WorldPos = worldPos;
         // On a hidden tile a mob needs SEE_MOBS, any other movable SEE_OBJS (TG-7: thermals drew objs too)
-        if ((_preSight & SeeFlagFor(entity)) == 0 && _tileInfo != null) {
-            var tilePos = ViewTile(_preGridUid, _preGrid, worldPos) - _preEyeTile.GridIndices + _tileInfoEyeIndex;
-            if (tilePos.X < 0 || tilePos.Y < 0 || tilePos.X >= _tileInfo.GetLength(0) || tilePos.Y >= _tileInfo.GetLength(1)) {
-                pre.Kind = PreKind.Skip;
-                return;
-            }
-
-            if (_preTiles[tilePos.X, tilePos.Y]?.IsVisible is not true) {
-                pre.Kind = PreKind.Skip;
-                return;
-            }
+        if (!SeenOnTile(entity, worldPos) && !BoxReachesSeen(sprite.Icon, worldPos) && !SetHidden(ref pre, sprite.Icon)) {
+            pre.Kind = PreKind.Skip;
+            return;
         }
 
         pre.Flick = _appearanceSystem.GetMovableFlick(entity);

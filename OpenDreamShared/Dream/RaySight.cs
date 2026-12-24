@@ -111,6 +111,8 @@ public sealed partial class RaySight {
 
     public int GridCount => _grids.Count;
 
+    public bool IsOpaque(int grid, int x, int y) => Opaque(_grids[grid], x, y, int.MinValue, 0);
+
     public void Clear() {
         foreach (var g in _grids)
             _free.Push(g);

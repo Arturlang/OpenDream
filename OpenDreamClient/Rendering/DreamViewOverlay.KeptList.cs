@@ -22,8 +22,10 @@ internal sealed partial class DreamViewOverlay {
         public Vector2 DrawPos, SortPos;
         // Turfs and movables
         public KeptSprites? Kept;
-        /// <summary>Version of the kept sprites or the area's icon. Dim turfs keep an area sprite count here.</summary>
+        /// <summary>Version of the kept sprites or the area's icon</summary>
         public int Version;
+        /// <summary>On a hidden tile</summary>
+        public bool Hidden;
         // Areas
         public DreamIcon? Icon;
         public ImmutableAppearance? Look;
@@ -36,7 +38,7 @@ internal sealed partial class DreamViewOverlay {
         public readonly List<ListEntry> Movables = new();
         // One bit per tile: has an entry, and the entry is still valid this frame
         public ulong TurfLive, TurfSeen, AreaLive, AreaSeen;
-        /// <summary>Tiles drawn as hidden, with the turf and area sharing an entry</summary>
+        /// <summary>Tiles drawn as hidden</summary>
         public ulong Dim;
         public int MovablesSeen;
         /// <summary>Tiles that can only change with Icons, Marks or AreaVersion, and the ones skipped this frame</summary>
@@ -46,7 +48,7 @@ internal sealed partial class DreamViewOverlay {
     }
 
     private readonly record struct ListKey(EntityUid Grid, int Z, sbyte SeeVis, MapFormat Format, ColorMatrix ClientColor,
-        int IconSize, int KeptEpoch, bool Ring, int DimPlane);
+        int IconSize, int KeptEpoch, bool Ring, int ShadeLight, int ShadeCovers);
 
     /// <summary>How many frames a movable has to stay the same before it's added to the list</summary>
     private const int ListStillFrames = 2;
@@ -104,7 +106,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         var key = new ListKey(gridUid, z, seeVis, _interfaceManager.MapFormat, _interfaceManager.ClientColor, IconSize,
-            _keptEpoch, _multizRing, _dimPlane);
+            _keptEpoch, _multizRing, _shadeLight, _shadeLight == 0 ? 0 : _shadeCoversVersion);
         if (key != _listKey) {
             ResetList();
             _listKey = key;
@@ -183,20 +185,17 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>Whether the tile's turf and area are already in the list and unchanged</summary>
-    /// <param name="dim">Whether the tile is hidden and drawn dim</param>
-    private bool ListTileSame(Vector2i tile, bool dim) {
+    private bool ListTileSame(Vector2i tile, bool hidden) {
         var chunk = ListChunkOf(tile);
         var at = TileMarks.IndexOf(tile);
         var bit = 1UL << at;
-        if ((chunk.Skip & bit) == 0 || (chunk.Dim & bit) != 0 != dim)
+        if ((chunk.Skip & bit) == 0 || (chunk.Dim & bit) != 0 != hidden)
             return false;
 
         chunk.TurfSeen |= bit;
         chunk.AreaSeen |= chunk.AreaLive & bit;
-        if (dim && chunk.Turfs[at] is { } entry) {
+        if (hidden)
             DimTurfs++;
-            ProbeAreaSprites += entry.Version;
-        }
 
         TurfCacheHits++;
         ListTilesSkipped++;
@@ -218,7 +217,10 @@ internal sealed partial class DreamViewOverlay {
             return false;
 
         if (!ShowsVisContents(turfIcon)) {
-            chunk.Dim &= ~bit;
+            if (_hiddenTile)
+                chunk.Dim |= bit;
+            else
+                chunk.Dim &= ~bit;
             WatchTile(chunk, bit, tile, turfIcon);
         }
 
@@ -230,38 +232,6 @@ internal sealed partial class DreamViewOverlay {
         WatchIcon(chunk, turfIcon);
         if (_areaSystem.TryGetAreaAppearance(tile.X, tile.Y, _listZ, out var areaLook))
             WatchIcon(chunk, _appearanceSystem.GetTurfIcon(areaLook));
-    }
-
-    /// <summary>Moves a hidden tile's sprites, from index first onwards, into the list as a single entry</summary>
-    private void ListDimTile(Vector2i tile, uint typeId, DreamIcon turfIcon, int first, int areaSprites) {
-        if (turfIcon.Appearance == null || !turfIcon.TreeReadIsPure() || ShowsVisContents(turfIcon) ||
-            !ReferenceEquals(turfIcon, _appearanceSystem.GetTurfIcon(typeId)))
-            return;
-        if (_areaSystem.GetAreaIcon(tile.X, tile.Y, _listZ) is { } areaIcon &&
-            (!areaIcon.TreeReadIsPure() || ShowsVisContents(areaIcon)))
-            return;
-        for (var i = first; i < _spriteContainer.Count; i++) {
-            if (!MayList(_spriteContainer[i]))
-                return;
-        }
-
-        var chunk = ListChunkOf(tile);
-        var at = TileMarks.IndexOf(tile);
-        if (chunk.Areas[at] is { } seenArea)
-            TakeOut(seenArea);
-        var entry = new ListEntry { Kind = ListKind.Turf, Version = areaSprites };
-        var sortFirst = first < _spriteContainer.Count ? _spriteContainer[first].SortIndex : 0;
-        for (var i = first; i < _spriteContainer.Count; i++)
-            PutIn(entry, _spriteContainer[i], Vector2.Zero, Vector2.Zero, -sortFirst);
-        _spriteContainer.RemoveRange(first, _spriteContainer.Count - first);
-        AddEntry(entry, chunk, at);
-        if (_changesOn) { // Counted with the rest of the list
-            DimTurfs--;
-            ProbeAreaSprites -= areaSprites;
-        }
-
-        chunk.Dim |= 1UL << at;
-        WatchTile(chunk, 1UL << at, tile, turfIcon);
     }
 
     private static void WatchIcon(ListChunk chunk, DreamIcon icon) {
@@ -299,7 +269,7 @@ internal sealed partial class DreamViewOverlay {
         var entry = chunk.Areas[at];
         // The area can tie with its turf and has to sort after it, so only keep it if the turf is kept too
         if (entry != null && turfKept && pure && ReferenceEquals(entry.Icon, icon) &&
-            ReferenceEquals(entry.Look, icon.Appearance) && entry.Version == icon.TreeVersion) {
+            ReferenceEquals(entry.Look, icon.Appearance) && entry.Version == icon.TreeVersion && entry.Hidden == _hiddenTile) {
             chunk.AreaSeen |= bit;
             entry.Seen = _listFrame;
             return true;
@@ -317,7 +287,7 @@ internal sealed partial class DreamViewOverlay {
                 return false;
         }
 
-        entry = new ListEntry { Kind = ListKind.Area, Icon = icon, Look = icon.Appearance, Version = icon.TreeVersion };
+        entry = new ListEntry { Kind = ListKind.Area, Icon = icon, Look = icon.Appearance, Version = icon.TreeVersion, Hidden = _hiddenTile };
         var sortFirst = first < _spriteContainer.Count ? _spriteContainer[first].SortIndex : 0;
         for (var i = first; i < _spriteContainer.Count; i++)
             PutIn(entry, _spriteContainer[i], Vector2.Zero, Vector2.Zero, AreaSortBase - sortFirst);
@@ -355,7 +325,7 @@ internal sealed partial class DreamViewOverlay {
         if (!kept.MayList || (kind == ListKind.Movable && ++kept.StillFrames < ListStillFrames))
             return false;
 
-        entry = new ListEntry { Kind = kind, Kept = kept, Version = kept.Version, DrawPos = drawPos, SortPos = sortPos };
+        entry = new ListEntry { Kind = kind, Kept = kept, Version = kept.Version, DrawPos = drawPos, SortPos = sortPos, Hidden = _hiddenTile };
         kept.Entry = entry;
         foreach (var item in kept.Items)
             PutIn(entry, item, drawPos - kept.DrawPos, sortPos - kept.SortPos, -kept.SortIndexFirst);
@@ -439,10 +409,8 @@ internal sealed partial class DreamViewOverlay {
 
     private void CountEntry(ListEntry entry, int sign) {
         _listVisTurfs += sign * entry.VisTurfs;
-        if (entry.Kind != ListKind.Turf || entry.Kept != null)
-            return;
-        _listDim += sign;
-        _listDimAreas += sign * entry.Version;
+        if (entry.Hidden && entry.Kind == ListKind.Turf)
+            _listDim += sign;
     }
 
     private void TakeOut(ListEntry entry) {

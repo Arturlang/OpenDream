@@ -1596,6 +1596,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 continue;
             }
 
+            if (HidesContents)
+                continue;
             EntityUid visContentEntity = _entityManager.GetEntity(visContent);
             if (!_spriteQuery.TryGetComponent(visContentEntity, out var sprite))
                 continue;
@@ -1667,6 +1669,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         ProcessIconComponents(GetVisIcon(turfIcon, icon, visFlags), current.Position + place, EntityUid.Invalid, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true);
 
         // What is on the turf, at the same place relative to it
+        if (HidesContents)
+            return;
         foreach (var entity in VisTurfContents(gridUid, tile)) {
             if (!_spriteQuery.TryGetComponent(entity, out var sprite) || !_spriteSystem.IsVisible(sprite, null, seeVis, null))
                 continue;
@@ -2685,8 +2689,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (bakeProbe)
             TurfBakeFrameStart();
 
-        // Visible turf sprites; with Line of sight, the hidden ones dim
-        StartDimHidden(gridUid, mapControlId == null);
+        // Visible turf sprites. With Line of sight all of them, its shading hides the rest.
+        StartShading(gridUid, mapControlId == null, sight);
         PlanTurfBake(tiles, gridUid, grid, eyeTile, eyeZ, seeVis, sight, mapControlId);
         StartList(gridUid, eyeZ, seeVis, mapControlId);
         var viewBox = lookupBox;
@@ -2758,17 +2762,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 continue;
             if (_plainCollect && _changesStarted && !TurfInReach(eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY)))
                 continue;
-            if (!tile.IsVisible && (sight & SightFlags.SeeTurfs) == 0) {
-                if (_dimPlane != 0 && !(_listOn && ListTileSame(eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY), true)))
-                    DrawDimTurf(gridUid, grid, eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY), eyeZ, seeVis);
-                continue;
-            }
-
             Vector2i tilePos = eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY);
-            if (_listOn && ListTileSame(tilePos, false))
+            var hidden = !tile.IsVisible && (sight & SightFlags.SeeTurfs) == 0;
+            if (hidden && _shadeLight == 0)
+                continue;
+            if (_listOn && ListTileSame(tilePos, hidden))
                 continue;
 
+            if (hidden)
+                StartHidden(SeenRound(tiles, tile.DeltaX + _tileInfoEyeIndex.X, tile.DeltaY + _tileInfoEyeIndex.Y) != 0);
             CollectMapTurf(tilePos, gridUid, grid, eyeZ, seeVis, bakeProbe);
+            EndHidden();
         }
     }
 
@@ -2777,7 +2781,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _listTurf = tilePos;
         TileRef tileRef = _mapSystem.GetTileRef(gridUid, grid, tilePos);
         MapCoordinates worldPos = _mapSystem.GridTileToWorld(gridUid, grid, tilePos);
-        if (TileBaked(tilePos)) {
+        if (!_hiddenTile && TileBaked(tilePos)) {
             var areaAt = _spriteContainer.Count;
             AddAreaSprites(tilePos, eyeZ, ToView(worldPos.Position) - Vector2.One, seeVis);
             TagGrid(areaAt, gridUid, null, _viewGridRank);
@@ -2786,12 +2790,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         if (_bakeOn)
             BakeTilesLive++;
-        var flick = _appearanceSystem.GetTurfFlick(tilePos.X, tilePos.Y, eyeZ);
+        var flick = _hiddenTile ? null : _appearanceSystem.GetTurfFlick(tilePos.X, tilePos.Y, eyeZ);
 
         var tValue = 0;
         //pass the turf coords for client.images lookup
         Vector3 turfCoords = new Vector3(tileRef.X, tileRef.Y, eyeZ);
         var turfKey = (gridUid, tilePos, eyeZ);
+        bakeProbe &= !_hiddenTile;
         if (bakeProbe && TurfBakeSkip == 1 && flick == null && TurfBakeSkips(turfKey, (uint)tileRef.Tile.TypeId, turfCoords)) {
             var skippedAt = _spriteContainer.Count;
             AddAreaSprites(tilePos, eyeZ, ToView(worldPos.Position) - Vector2.One, seeVis);
@@ -2811,7 +2816,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             NoteMiss("turf", "not kept: flick", turfIcon.Appearance);
         if (flick != null || !TryKeptTurf(turfIcon, turfKey, turfCoords, turfPosition, seeVis, out turfCacheable)) {
             var visTurfsAt = VisTurfsDrawn;
-            ProcessIconComponents(turfIcon, turfPosition, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
+            ProcessIconComponents(turfIcon, turfPosition, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: _hiddenTile ? null : turfCoords, flick: flick);
+            if (_hiddenTile)
+                FinishHidden(_spriteContainer, first);
             if (turfCacheable)
                 StoreKeptTurf(turfKey, first, firstSortIndex, turfPosition, seeVis, visTurfsAt);
         } else {
@@ -2819,6 +2826,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (SpriteCacheVerify)
                 VerifyKeptTurf(turfIcon, first, turfPosition, turfCoords, seeVis);
         }
+
+        if (_hiddenTile && !(turfKept && _changesOn)) // Those are counted with the rest of the list
+            DimTurfs++;
 
         if (bakeProbe)
             NoteTurfBake(turfKey, (uint)tileRef.Tile.TypeId, turfIcon, first, turfPosition, turfCoords, flick != null);
@@ -2894,6 +2904,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var cacheable = false;
         if (MissWhyOn && (imagesOnly || flick != null))
             NoteMiss("entity", imagesOnly ? "not kept: images only" : "not kept: flick", sprite.Icon.Appearance);
+        if (pre.Hidden)
+            StartHidden(false);
         var keptHit = !imagesOnly && flick == null && (pre.KeptSame
             ? TryKeptSame(entity, sprite, drawPos, sortPos, seeVis, out cacheable)
             : TryKeptSprites(entity, sprite, drawPos, sortPos, seeVis, out cacheable));
@@ -2901,12 +2913,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (cacheable)
                 StartRecording();
             ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis, flick: flick, boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize), imagesOnly: imagesOnly);
+            if (_hiddenTile)
+                FinishHidden(_spriteContainer, firstSprite);
             if (cacheable)
                 StoreKeptSprites(entity, sprite, firstSprite, firstSortIndex, drawPos, sortPos, seeVis);
         } else if (SpriteCacheVerify) {
             VerifyKept(entity, sprite, firstSprite, drawPos, sortPos, seeVis);
         }
 
+        EndHidden();
         TagGrid(firstSprite, gridUid, null, _viewGridRank);
         if (KeepCountOn && !imagesOnly)
             KeepCount(entity, sprite, transform, firstSprite, worldPos);
@@ -4306,19 +4321,21 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var viewPos = Vector2.Transform((Vector2)tilePos, toView);
             if (!shown.Contains(viewPos))
                 continue;
-            var dim = (sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(other.Owner, tilePos, toView, tiles, eyeTile);
+            var hidden = (sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(other.Owner, tilePos, toView, tiles, eyeTile);
+            if (hidden && _shadeLight == 0)
+                continue;
             var tValue = 0;
             var first = _spriteContainer.Count;
             var turfIcon = TurfIconToDraw(tilePos, z, (uint)tileRef.Tile.TypeId);
-            if (dim) {
-                // Hidden: dim under Line of sight (SIGHT-25), else not drawn
-                if (!DimTurfAllowed(turfIcon))
-                    continue;
+            if (hidden) {
+                StartHidden(false);
                 _turfSortId = TurfSortId(tilePos.X, tilePos.Y, turfIcon.Appearance?.Layer ?? 0);
                 ProcessIconComponents(turfIcon, (Vector2)tilePos - new Vector2(0.5f), EntityUid.Invalid, false,
                     ref tValue, _spriteContainer, seeVis);
+                FinishHidden(_spriteContainer, first);
                 AddAreaSprites(tilePos, z, (Vector2)tilePos - new Vector2(0.5f), seeVis);
-                FinishDimTurf(first);
+                EndHidden();
+                DimTurfs++;
                 TagGrid(first, other.Owner, toView, rank);
                 continue;
             }
@@ -4344,6 +4361,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var tValue = 0;
         var first = _spriteContainer.Count;
         ProcessIconComponents(areaIcon, position, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis);
+        if (_hiddenTile)
+            FinishHidden(_spriteContainer, first);
         // Clicks go to the turf: an area's sprites take none
         for (var i = first; i < _spriteContainer.Count; i++)
             _spriteContainer[i].MouseOpacity = MouseOpacity.Transparent;
@@ -4363,7 +4382,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // Parented to its grid (IsVisible): the local place is the place in the grid's tiles
         var local = transform.LocalPosition;
-        if ((sight & SeeFlagFor(entity)) == 0 && !ViewPointSeen(other, local, frame.ToView, tiles, eyeTile))
+        if ((sight & SeeFlagFor(entity)) == 0 && !ViewPointSeen(other, local, frame.ToView, tiles, eyeTile) &&
+            !ReachesSeenOnGrid(other, sprite.Icon, local))
             return;
 
         var tValue = 0;
@@ -4374,6 +4394,25 @@ internal sealed partial class DreamViewOverlay : Overlay {
             flick: _appearanceSystem.GetMovableFlick(entity), boundOffset: sprite.BoundOffset,
             sortPosition: local - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize));
         TagGrid(first, other, frame.ToView, frame.Rank);
+    }
+
+    /// <summary><see cref="ReachesSeen"/> on another grid</summary>
+    private bool ReachesSeenOnGrid(EntityUid grid, DreamIcon icon, Vector2 local) {
+        if (_shadeLight == 0 || !_raySightReady || !_rayGridIndex.TryGetValue(grid, out var index))
+            return false;
+        Box2? box = null;
+        icon.GetWorldAABB(local, ref box);
+        if (box is not { } b)
+            return false;
+        var (left, bottom, right, top) = TilesUnder(b);
+        for (var x = left; x <= right; x++) {
+            for (var y = bottom; y <= top; y++) {
+                if (!_raySight.IsOpaque(index, x, y) && RaySeen(index, x, y))
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     // A glide's end is local to the parent (the level's grid). On a ship's level the grid is turned and moved on its

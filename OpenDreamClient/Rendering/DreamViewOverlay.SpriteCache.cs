@@ -208,6 +208,12 @@ internal sealed partial class DreamViewOverlay {
             _keptSprites.Remove(uid);
     }
 
+    private void StartTree(DreamIcon icon) {
+        _treeScratch.Clear();
+        if (_hiddenTile) // Has other sprites than when it's seen
+            _treeScratch.Add((icon, null, -12 - _shadeCoversVersion, _hiddenEdge ? 1 : 0));
+    }
+
     /// <summary>The icon tree as ProcessIconComponents walks it; false when the tree holds what is never kept</summary>
     private bool ReadTree(DreamIcon icon, List<(DreamIcon, ImmutableAppearance?, int, int)> tree, sbyte seeVis,
         int depth = 0) {
@@ -249,6 +255,8 @@ internal sealed partial class DreamViewOverlay {
                 continue;
             }
 
+            if (HidesContents)
+                continue;
             var member = _entityManager.GetEntity(net);
             WatchEntity(member);
             if (!_spriteQuery.TryGetComponent(member, out var memberSprite)) {
@@ -322,6 +330,8 @@ internal sealed partial class DreamViewOverlay {
         if (!ReadTree(GetVisIcon(turfIcon, holder, visFlags), tree, seeVis, depth + 1))
             return false;
 
+        if (HidesContents)
+            return true;
         foreach (var entity in VisTurfContents(gridUid, tile)) {
             WatchEntity(entity);
             if (!_spriteQuery.TryGetComponent(entity, out var sprite))
@@ -468,7 +478,7 @@ internal sealed partial class DreamViewOverlay {
             return false;
         }
 
-        _treeScratch.Clear();
+        StartTree(sprite.Icon);
         if (!ReadTree(sprite.Icon, _treeScratch, seeVis)) {
             NoteMiss("entity", "not kept: vis_contents item", sprite.Icon.Appearance);
             return false;
@@ -487,7 +497,7 @@ internal sealed partial class DreamViewOverlay {
             why = kept == null ? "none kept" : "fit " + FitWhy(kept, seeVis, sprite);
         }
 
-        if (same == 1 && kept!.Records.Count == 0) {
+        if (same == 1 && (kept!.Records.Count == 0 || _hiddenTile)) {
             same = 2;
             why = "looks changed, not refreshable";
         }
@@ -527,12 +537,12 @@ internal sealed partial class DreamViewOverlay {
         cacheable = false;
         if (!_turfCacheOn || _plainCollect)
             return false;
-        if (_imagesSystem.TryGetClientImages(EntityUid.Invalid, turfCoords, out _)) {
+        if (!_hiddenTile && _imagesSystem.TryGetClientImages(EntityUid.Invalid, turfCoords, out _)) {
             NoteMiss("turf", "not kept: client images", turfIcon.Appearance);
             return false;
         }
 
-        _treeScratch.Clear();
+        StartTree(turfIcon);
         if (!ReadTree(turfIcon, _treeScratch, seeVis)) {
             NoteMiss("turf", "not kept: vis_contents item", turfIcon.Appearance);
             return false;
@@ -666,7 +676,9 @@ internal sealed partial class DreamViewOverlay {
         var visTurfs = VisTurfsDrawn; // The kept list counted them already
         var tieBreaker = 0;
         ProcessIconComponents(turfIcon, position, EntityUid.Invalid, false, ref tieBreaker, _verifyMade, seeVis,
-            turfCoords: turfCoords);
+            turfCoords: _hiddenTile ? null : turfCoords);
+        if (_hiddenTile)
+            FinishHidden(_verifyMade, 0);
         _sortIndex = sortIndex;
         VisTurfsDrawn = visTurfs;
         CompareMade(firstSprite, $"turf {turfCoords}");
@@ -919,6 +931,8 @@ internal sealed partial class DreamViewOverlay {
         ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), uid, false, ref tieBreaker, _verifyMade, seeVis,
             boundOffset: sprite.BoundOffset, sortPosition: sortPos - new Vector2(0.5f),
             footprintRows: BoundRows(sprite.BoundSize));
+        if (_hiddenTile)
+            FinishHidden(_verifyMade, 0);
         _sortIndex = sortIndex;
         VisTurfsDrawn = visTurfs;
         CompareMade(firstSprite, _entityManager.GetNetEntity(uid).ToString());

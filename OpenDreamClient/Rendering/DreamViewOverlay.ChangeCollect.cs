@@ -26,6 +26,8 @@ internal sealed partial class DreamViewOverlay {
         /// <summary>Its sprites meet the view box</summary>
         public bool InBox;
         public bool Placed;
+        /// <summary>Its sprites reach past its tile, or past the tiles round it</summary>
+        public bool Reaches, Wide;
         public Box2? Box;
         public Vector2 Place;
         public ListEntry? Entry;
@@ -69,9 +71,11 @@ internal sealed partial class DreamViewOverlay {
         }
     }
 
-    private const byte TileNone = 0, TileSeen = 1, TileHidden = 2, TileSeenHidden = 3;
+    private const int TileNone = 0, TileSeen = 1, TileHidden = 2, TileSeenHidden = 3;
     /// <summary>Flag of a tile whose atoms may be in view, but whose turf is past the edge of it</summary>
-    private const byte TileFar = 4;
+    private const int TileFar = 4;
+    /// <summary>From this bit on, the seen neighbours of a hidden tile</summary>
+    private const int TileRound = 3;
 
     // How far past the lookup box atoms are tracked, so that a walking eye doesn't need a new lookup at each step
     private const float TrackMargin = 3;
@@ -99,7 +103,8 @@ internal sealed partial class DreamViewOverlay {
     private SightFlags _changeSight;
     private bool _visShipsNear;
 
-    private byte[,] _shown = new byte[0, 0], _shownLast = new byte[0, 0];
+    private int[,] _shown = new int[0, 0], _shownLast = new int[0, 0];
+    private readonly HashSet<Track> _wideTracks = new();
     private Vector2i _shownLow, _shownLowLast;
     private long _shownVersion = -1;
     private int _shownCount;
@@ -110,7 +115,7 @@ internal sealed partial class DreamViewOverlay {
 
     // Totals of what's in the list, for the counters
     private long _listVisTurfs;
-    private int _listDim, _listDimAreas;
+    private int _listDim;
 
     /// <summary>Frames that used it, and what was looked at in them (test probe "keptlist")</summary>
     public static long ChangeFrames, ChangeResets, ChangedAtoms, ChangedTilesSeen, BusyAtoms, BusyTiles, TrackLookups;
@@ -202,6 +207,7 @@ internal sealed partial class DreamViewOverlay {
         foreach (var watch in _tileWatches.Values)
             ForgetWatched(watch);
         _tracks.Clear();
+        _wideTracks.Clear();
         _tileWatches.Clear();
         foreach (var list in _tracksOn.Values) {
             list.Clear();
@@ -260,6 +266,7 @@ internal sealed partial class DreamViewOverlay {
         ForgetWatched(track);
         LeaveTile(track);
         _tracks.Remove(track.Uid);
+        _wideTracks.Remove(track);
         _maybeOpaque.Remove(track.Uid);
         track.Uid = EntityUid.Invalid; // It may still be queued
     }
@@ -465,8 +472,9 @@ internal sealed partial class DreamViewOverlay {
         _shownVersion = _tileVersion;
         int width = tiles.GetLength(0), height = tiles.GetLength(1);
         if (_shown.GetLength(0) != width || _shown.GetLength(1) != height)
-            _shown = new byte[width, height];
+            _shown = new int[width, height];
         var seeTurfs = (sight & SightFlags.SeeTurfs) != 0;
+        var flips = false;
         _shownCount = 0;
         for (var x = 0; x < width; x++) {
             for (var y = 0; y < height; y++) {
@@ -475,8 +483,10 @@ internal sealed partial class DreamViewOverlay {
                 if (tile is { NoTile: false }) {
                     if (tile.IsVisible)
                         state = TileSeen;
+                    else if (seeTurfs)
+                        state = TileSeenHidden;
                     else
-                        state = seeTurfs ? TileSeenHidden : TileHidden;
+                        state = TileHidden | (_shadeLight != 0 ? SeenRound(tiles, x, y) << TileRound : 0);
                 }
 
                 var at = low + (x, y);
@@ -489,10 +499,17 @@ internal sealed partial class DreamViewOverlay {
 
                 _shown[x, y] = state;
                 var last = StateIn(_shownLast, _shownLowLast, at);
-                if ((state & ~TileFar) != (last & ~TileFar))
+                if (state == last)
+                    continue;
+                if (((state ^ last) & 3) != 0) {
+                    flips = true;
                     FlipTile(at);
-                else if (state != last)
-                    _changedTiles.Add(at);
+                } else {
+                    if (((state ^ last) & TileFar) != 0 || _tileWatches.ContainsKey(at))
+                        _changedTiles.Add(at);
+                    if (state >> TileRound != last >> TileRound)
+                        QueueReaching(at);
+                }
             }
         }
 
@@ -502,6 +519,20 @@ internal sealed partial class DreamViewOverlay {
                 if (_shownLast[x, y] != TileNone && (at.X < low.X || at.Y < low.Y || at.X >= low.X + width || at.Y >= low.Y + height))
                     FlipTile(at);
             }
+        }
+
+        if (!flips || _shadeLight == 0)
+            return;
+        foreach (var track in _wideTracks)
+            QueueTrack(track);
+    }
+
+    private void QueueReaching(Vector2i tile) {
+        if (!_tracksOn.TryGetValue(tile, out var tracks))
+            return;
+        foreach (var track in tracks) {
+            if (track.Reaches)
+                QueueTrack(track);
         }
     }
 
@@ -518,7 +549,7 @@ internal sealed partial class DreamViewOverlay {
             QueueTrack(track);
     }
 
-    private static byte StateIn(byte[,] shown, Vector2i low, Vector2i tile) {
+    private static int StateIn(int[,] shown, Vector2i low, Vector2i tile) {
         var at = tile - low;
         return at.X >= 0 && at.Y >= 0 && at.X < shown.GetLength(0) && at.Y < shown.GetLength(1) ? shown[at.X, at.Y] : TileNone;
     }
@@ -660,10 +691,13 @@ internal sealed partial class DreamViewOverlay {
 
         StartWatching(watch);
         var kept = false;
-        if (state is TileSeen or TileSeenHidden)
+        var hidden = (state & 3) == TileHidden;
+        var drawn = state != TileNone && (!hidden || _shadeLight != 0);
+        if (hidden)
+            StartHidden(state >> TileRound != 0);
+        if (drawn)
             kept = CollectMapTurf(tile, gridUid, grid, eyeZ, seeVis);
-        else if (state == TileHidden && _dimPlane != 0)
-            DrawDimTurf(gridUid, grid, tile, eyeZ, seeVis);
+        EndHidden();
         var sure = EndWatching();
 
         // Without the turf there's nothing to keep the area's order against
@@ -673,7 +707,7 @@ internal sealed partial class DreamViewOverlay {
             TakeOut(area);
 
         var plain = (chunk.Plain & 1UL << at) != 0;
-        var still = state == TileNone || (state == TileHidden && _dimPlane == 0) || plain || (kept && sure);
+        var still = !drawn || plain || (kept && sure);
         if (!still)
             _busyTiles.Add(tile);
         if (!still && ListWhyOn)
@@ -736,6 +770,7 @@ internal sealed partial class DreamViewOverlay {
             track.Place = look.WorldPos;
             track.InBox = look.HasBox ? _preLookupBox.Intersects(look.Box) : BoxlessInReach(look.WorldPos);
             EnterTile(track, ViewTile(gridUid, grid, look.WorldPos));
+            NoteReach(track);
         }
 
         var still = pre.Kind is PreKind.Hidden or PreKind.Skip || (track.Entry != null && !pre.ImagesOnly);
@@ -745,6 +780,19 @@ internal sealed partial class DreamViewOverlay {
         _busyTracks.Add(track);
         if (ListWhyOn)
             NoteBusy(sprite.Icon.Appearance?.Name + "|" + sprite.Icon.IconState, BusyWhy(track, sprite, pure, kept));
+    }
+
+    private void NoteReach(Track track) {
+        var (left, bottom, right, top) = track.Box is { } box ? TilesUnder(box) : (track.Tile.X, track.Tile.Y, track.Tile.X, track.Tile.Y);
+        var past = Math.Max(Math.Max(track.Tile.X - left, right - track.Tile.X), Math.Max(track.Tile.Y - bottom, top - track.Tile.Y));
+        track.Reaches = past > 0;
+        if (track.Wide == past > 1)
+            return;
+        track.Wide = past > 1;
+        if (track.Wide)
+            _wideTracks.Add(track);
+        else
+            _wideTracks.Remove(track);
     }
 
     private string? BusyWhy(Track track, DMISpriteComponent sprite, bool pure, KeptSprites? kept) {
@@ -776,7 +824,6 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Applies the pending changes to the list, which still has everything that wasn't looked at</summary>
     private void EndChanges() {
         VisTurfsDrawn += _listVisTurfs;
-        ProbeAreaSprites += _listDimAreas;
         DimTurfs += _listDim;
         for (var z = 0; z < _watchedLevels.Length; z++) {
             if (_watchedLevels[z] > 0)

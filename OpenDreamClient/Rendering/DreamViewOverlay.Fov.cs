@@ -8,9 +8,9 @@ namespace OpenDreamClient.Rendering;
 
 // PERF-11 B, the SS14 vision mode (opendream.sight_rays): black where lines from the eye, where it is drawn now, do not
 // reach past the walls of every grid, each in its own frame as drawn now, soft over a part of a tile (engine_fov.swsl).
-// Tiles are drawn when some part of them is reached (RaySight.PartSeen), so the shading alone hides the rest. Drawn
-// last on the game's light plane (od_light_plane), so tg's light (lighting objects or the engine's) is darkened there;
-// with no light plane, none.
+// Turfs are drawn whether they're seen or not, on every level, so the shading alone hides them. Movables are left out
+// where nothing of them can be seen. Drawn on top of the plane that the light is multiplied into, over everything that
+// is lit there or glows (with no light plane, none).
 internal sealed partial class DreamViewOverlay {
     private readonly RendererMetaData _fovSprite = new();
     /// <summary>Fades out the level's od_sight_plane where the eye can't see</summary>
@@ -74,7 +74,7 @@ internal sealed partial class DreamViewOverlay {
         _hiddenTilesLow = eyeTile.GridIndices - _tileInfoEyeIndex;
         if (!SightRaysOn || _tileInfo == null || _wallLayers.Count == 0)
             return;
-        // SEE_TURFS (ghosts, x-ray, mesons) shows every turf; movables stay hidden by the tile rule unless their flag
+        // SEE_TURFS (ghosts, x-ray, mesons) shows every turf. Movables stay hidden by tile unless their flag is set.
         if ((_viewSight & SightFlags.SeeTurfs) != 0)
             return;
 
@@ -115,72 +115,162 @@ internal sealed partial class DreamViewOverlay {
         return levelMask is { HasPlane: true } ? levelMask.Plane : _configManager.GetCVar(OpenDreamCVars.EngineLightPlane);
     }
 
-    // SIGHT-25: where Line of sight hides, the turfs are drawn and the shading leaves this share of the lit picture
-    // (the light under it), so the map shows dim, never brighter than the seen part. Turfs only: no movables, no turf in
-    // vis_contents (open space shows the level below), no client images, nothing above the light plane, no clicks.
+    // What's hidden keeps this share of the lit picture, so the map shows dim, never brighter than the seen part
     private float HiddenShow => _configManager.GetCVar(OpenDreamCVars.SightHiddenOn)
         ? Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightHiddenShow), 0f, 1f)
         : 0f;
 
-    /// <summary>The turfs of hidden tiles are drawn dim this frame, under the light plane of this index</summary>
-    private int _dimPlane;
+    /// <summary>The eye level's light plane while the shading hides what isn't seen, else 0</summary>
+    private int _shadeLight;
+    private float _hiddenShowLast;
 
-    /// <summary>Hidden turfs drawn dim in the last frame (test probe)</summary>
+    /// <summary>What's collected now is on a hidden tile: only turfs, without what the shading can't cover</summary>
+    private bool _hiddenTile;
+    /// <summary>The hidden tile is next to a seen one, so parts of what's on the levels below it may be in sight</summary>
+    private bool _hiddenEdge;
+
+    /// <summary>Hidden turfs drawn in the last frame (test probe)</summary>
     public static int DimTurfs;
 
-    private void StartDimHidden(EntityUid eyeGrid, bool mainMap) {
+    private void StartShading(EntityUid eyeGrid, bool mainMap, SightFlags sight) {
         DimTurfs = 0;
-        _dimPlane = 0;
-        if (mainMap && _tileInfoRays && _rayPart && HiddenShow > 0)
-            _dimPlane = FovPlane(eyeGrid);
+        _shadeLight = 0;
+        if (!mainMap)
+            return;
+        // Nothing hides what is drawn until there are walls to cast from
+        if (_tileInfoRays && _rayPart && _wallLayers.Count > 0 && (sight & SightFlags.SeeTurfs) == 0)
+            _shadeLight = FovPlane(eyeGrid);
+        if (HiddenShow != _hiddenShowLast) {
+            _hiddenShowLast = HiddenShow;
+            RequestRedraw();
+        }
     }
 
-    /// <summary>A hidden tile's turf may be drawn dim: not one that shows another level (open space)</summary>
-    private bool DimTurfAllowed(DreamIcon turfIcon) =>
-        _dimPlane != 0 && turfIcon.Appearance is { } look && look.VisContents.Length == 0;
+    private void StartHidden(bool edge) {
+        _hiddenTile = true;
+        _hiddenEdge = edge;
+    }
 
-    /// <summary>The sprites of a dim turf (from first): none above the light plane, none takes a click</summary>
-    private void FinishDimTurf(int first) {
-        for (var i = _spriteContainer.Count - 1; i >= first; i--) {
-            var sprite = _spriteContainer[i];
-            if (sprite.Plane > _dimPlane) {
-                _spriteContainer.RemoveAt(i);
+    private void EndHidden() => _hiddenTile = _hiddenEdge = false;
+
+    /// <summary>What's on the levels below a hidden tile is left out, only their turfs are drawn</summary>
+    private bool HidesContents => _hiddenTile && !_hiddenEdge;
+
+    /// <summary>Keeps only what the shading covers, and nothing that takes a click</summary>
+    private void FinishHidden(List<RendererMetaData> sprites, int first) {
+        for (var i = sprites.Count - 1; i >= first; i--) {
+            var sprite = sprites[i];
+            if (!ShadeCovers(sprite.Plane)) {
+                sprites.RemoveAt(i);
                 continue;
             }
 
             sprite.MouseOpacity = MouseOpacity.Transparent;
         }
-
-        DimTurfs++;
     }
 
-    /// <summary>A hidden tile's turf of the eye's grid, dim (not kept: a kept list of a seen turf has its images)</summary>
-    private void DrawDimTurf(EntityUid gridUid, Robust.Shared.Map.Components.MapGridComponent grid, Vector2i tilePos, int z, sbyte seeVis) {
-        var tileRef = _mapSystem.GetTileRef(gridUid, grid, tilePos);
-        var turfIcon = TurfIconToDraw(tilePos, z, (uint)tileRef.Tile.TypeId);
-        if (!DimTurfAllowed(turfIcon)) {
-            if (_changesOn && turfIcon.Appearance != null && turfIcon.TreeReadIsPure() &&
-                ReferenceEquals(turfIcon, _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId))) {
-                var chunk = ListChunkOf(tilePos);
-                chunk.Dim |= 1UL << TileMarks.IndexOf(tilePos);
-                WatchTile(chunk, 1UL << TileMarks.IndexOf(tilePos), tilePos, turfIcon);
-            }
-
-            return;
+    /// <summary>Which neighbours of a hidden tile are clear and seen, one bit each</summary>
+    private static int SeenRound(ViewAlgorithm.Tile?[,] tiles, int x, int y) {
+        var bits = 0;
+        for (var i = 0; i < 9; i++) {
+            int nx = x + i % 3 - 1, ny = y + i / 3 - 1;
+            if (i != 4 && nx >= 0 && ny >= 0 && nx < tiles.GetLength(0) && ny < tiles.GetLength(1) &&
+                tiles[nx, ny] is { NoTile: false, Opaque: false, IsVisible: true })
+                bits |= 1 << (i < 4 ? i : i - 1);
         }
 
-        var position = ToView(_mapSystem.GridTileToWorld(gridUid, grid, tilePos).Position) - Vector2.One;
-        _turfSortId = TurfSortId(tileRef.X, tileRef.Y, turfIcon.Appearance?.Layer ?? 0);
-        var first = _spriteContainer.Count;
-        var tValue = 0;
-        ProcessIconComponents(turfIcon, position, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis);
-        var areaSprites = ProbeAreaSprites;
-        AddAreaSprites(tilePos, z, position, seeVis);
-        areaSprites = ProbeAreaSprites - areaSprites;
-        FinishDimTurf(first);
-        TagGrid(first, gridUid, null, _viewGridRank);
-        if (_listOn)
-            ListDimTile(tilePos, (uint)tileRef.Tile.TypeId, turfIcon, first, areaSprites);
+        return bits;
+    }
+
+    /// <summary>How much of a tile a sprite must reach into to count, in tiles</summary>
+    private const float SeenReach = 0.1f;
+
+    /// <summary>
+    /// Whether a sprite's box reaches from its hidden tile onto a clear one that's seen, like a big tree or a mob that
+    /// walks out from behind a wall. Not onto a wall, or we'd see lamps on the other side of it.
+    /// </summary>
+    private bool ReachesSeen(in Box2 box) {
+        if (_shadeLight == 0 || !_viewIsWorld || _tileInfo == null)
+            return false;
+        var low = _preEyeTile.GridIndices - _tileInfoEyeIndex;
+        var (left, bottom, right, top) = TilesUnder(box);
+        for (var x = Math.Max(left - low.X, 0); x <= Math.Min(right - low.X, _tileInfo.GetLength(0) - 1); x++) {
+            for (var y = Math.Max(bottom - low.Y, 0); y <= Math.Min(top - low.Y, _tileInfo.GetLength(1) - 1); y++) {
+                if (_tileInfo[x, y] is { NoTile: false, Opaque: false, IsVisible: true })
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static (int Left, int Bottom, int Right, int Top) TilesUnder(in Box2 box) =>
+        ((int)MathF.Floor(box.Left + SeenReach + 0.5f), (int)MathF.Floor(box.Bottom + SeenReach + 0.5f),
+            (int)MathF.Floor(box.Right - SeenReach + 0.5f), (int)MathF.Floor(box.Top - SeenReach + 0.5f));
+
+    /// <summary>A movable that only shows a turf of another level, like /tg/'s holders under the floor beside a hole</summary>
+    private static bool OnlyShowsLevel(DreamIcon icon) =>
+        icon.Appearance is { Icon: null, VisContents.Length: > 0 } look && icon.Overlays.Count == 0 &&
+        icon.Underlays.Count == 0 && VisTurfRef.TryDecode(look.VisContents[0], out _, out _, out _);
+
+    // The plane the light ends up multiplied into, and every plane that is drawn into it. Taken from the last drawn
+    // frame, as the relays aren't known while the sprites are collected.
+    private readonly HashSet<int> _shadeCovers = new(), _shadeCoversNow = new();
+    private readonly List<(int From, int To, bool Multiply)> _planeRelays = new();
+    private readonly Queue<int> _planeQueue = new();
+    /// <summary>Steps when other planes are covered</summary>
+    private int _shadeCoversVersion;
+
+    private bool ShadeCovers(int plane) => _shadeCovers.Count > 0 ? _shadeCovers.Contains(plane) : plane <= _shadeLight;
+
+    /// <summary>The plane that the light plane's relays get multiplied into, or the light plane if it has none</summary>
+    private int FindShadePlane(Dictionary<int, DreamPlane> planes, int light) {
+        _planeRelays.Clear();
+        foreach (var (index, plane) in planes) {
+            foreach (var sprite in plane.Sprites) {
+                if (sprite.IsScreen && sprite.HasRenderSource &&
+                    _renderTargetPlanes.TryGetValue(sprite.RenderSource!, out var from) && from.Index != index)
+                    _planeRelays.Add((from.Index, index, sprite.BlendMode == BlendMode.Multiply));
+            }
+        }
+
+        var found = light;
+        _shadeCoversNow.Clear();
+        _planeQueue.Clear();
+        _planeQueue.Enqueue(light);
+        while (found == light && _shadeCoversNow.Count < 32 && _planeQueue.TryDequeue(out var at)) {
+            if (!_shadeCoversNow.Add(at))
+                continue;
+            foreach (var (from, to, multiply) in _planeRelays) {
+                if (from != at)
+                    continue;
+                if (multiply) {
+                    found = to;
+                    break;
+                }
+
+                _planeQueue.Enqueue(to);
+            }
+        }
+
+        _shadeCoversNow.Clear();
+        if (found != light) {
+            _shadeCoversNow.Add(found);
+            for (var more = true; more;) {
+                more = false;
+                foreach (var (from, to, _) in _planeRelays)
+                    more |= _shadeCoversNow.Contains(to) && _shadeCoversNow.Add(from);
+            }
+        }
+
+        if (!_shadeCoversNow.SetEquals(_shadeCovers)) {
+            _shadeCovers.Clear();
+            _shadeCovers.UnionWith(_shadeCoversNow);
+            _shadeCoversVersion++;
+            RequestRedraw();
+        }
+
+        return found;
     }
 
     private void AddFovSprite(Dictionary<int, DreamPlane> planes, Vector2i viewportSize) {
@@ -191,6 +281,8 @@ internal sealed partial class DreamViewOverlay {
         if (!_fovReady || planeIndex == 0)
             return;
 
+        var light = planeIndex;
+        planeIndex = FindShadePlane(planes, light);
         var plane = GetPlane(planes, planeIndex, viewportSize);
         var sprite = _fovSprite;
         sprite.Reset();
@@ -198,8 +290,9 @@ internal sealed partial class DreamViewOverlay {
         sprite.Plane = planeIndex;
         sprite.GridRank = int.MaxValue;
         sprite.Layer = float.MaxValue;
+        // The other plane is made of relays, the shading goes over all of them
         var at = plane.Sprites.Count;
-        for (var i = 0; i < plane.Sprites.Count; i++) {
+        for (var i = 0; planeIndex == light && i < plane.Sprites.Count; i++) {
             if (plane.Sprites[i].IsScreen) {
                 at = i;
                 break;
@@ -211,6 +304,7 @@ internal sealed partial class DreamViewOverlay {
 
         _entityManager.TryGetComponent<DreamLightMaskComponent>(_currentLightEyeGrid, out var levelMask);
         if (!FadeSightPlane || levelMask is not { HasSightPlane: true } || levelMask.SightPlane == planeIndex ||
+            (planeIndex != light && ShadeCovers(levelMask.SightPlane)) ||
             !planes.TryGetValue(levelMask.SightPlane, out var faded) || faded.Sprites.Count == 0)
             return;
         _fovFades = true;
