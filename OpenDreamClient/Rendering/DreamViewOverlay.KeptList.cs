@@ -338,6 +338,23 @@ internal sealed partial class DreamViewOverlay {
         return true;
     }
 
+    /// <summary>Moves a turf's new sprites, from index first onwards, into the list right away. A frame later the list
+    /// would change again, and that frame couldn't be held.</summary>
+    private bool ListNewTurf((EntityUid, Vector2i, int) key, int first, Vector2 position, long visTurfsAt) {
+        if (!_keptTurfs.TryGetValue(key, out var kept))
+            return false;
+
+        var visTurfs = VisTurfsDrawn;
+        VisTurfsDrawn = visTurfsAt; // Counted with the list
+        if (!KeepInList(kept, position, position, ListKind.Turf)) {
+            VisTurfsDrawn = visTurfs;
+            return false;
+        }
+
+        _spriteContainer.RemoveRange(first, _spriteContainer.Count - first);
+        return true;
+    }
+
     private Vector2i _listTurf;
 
     private static bool MayList(KeptSprites kept) {

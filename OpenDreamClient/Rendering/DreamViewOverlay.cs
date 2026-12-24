@@ -2821,6 +2821,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 FinishHidden(_spriteContainer, first);
             if (turfCacheable)
                 StoreKeptTurf(turfKey, first, firstSortIndex, turfPosition, seeVis, visTurfsAt);
+            turfKept = turfCacheable && _listOn && ListNewTurf(turfKey, first, turfPosition, visTurfsAt);
         } else {
             turfKept = _keptTurfs.TryGetValue(turfKey, out var keptTurf) && keptTurf.Entry != null;
             if (SpriteCacheVerify)
