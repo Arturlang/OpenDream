@@ -74,6 +74,11 @@
 	screen_loc = "CENTER"
 	appearance_flags = PLANE_MASTER
 
+/obj/button
+	icon = 'tiles.dmi'
+	icon_state = "blue"
+	screen_loc = "2,2"
+
 /obj/master/empty
 	plane = 6
 	render_target = "*empty"
@@ -92,6 +97,7 @@ var/list/crates = list()
 var/obj/walker/walker
 var/obj/walker/below
 var/obj/master/master
+var/obj/button/button
 var/obj/crate/shown
 var/image/onturf
 var/image/onobj
@@ -105,6 +111,7 @@ var/image/onobj
 		made = 1
 		make()
 	client.screen += master
+	client.screen += button
 #ifdef EMPTYMASTER
 	client.screen += new /obj/master/empty
 	client.screen += new /obj/relay
@@ -138,6 +145,7 @@ var/image/onobj
 				crate(x, y)
 	crate(19, 12, 1)
 	master = new
+	button = new
 	for(var/x in 14 to 17)
 		var/obj/crate/C = crate(x, 18)
 		C.plane = 5
@@ -274,6 +282,23 @@ var/image/onobj
 			client.images -= onobj
 		if("viscut")
 			at(9, 17).vis_contents.Cut()
+		if("buttonlook")
+			button.icon_state = "red"
+		if("buttonmove")
+			button.screen_loc = "3:8,2 to 5:8,2"
+		if("buttonanim")
+			animate(button, alpha = 60, time = 3)
+		if("buttonhide")
+			button.invisibility = 50
+		if("buttonshow")
+			button.invisibility = 0
+		if("buttonimage")
+			onobj = image('tiles.dmi', button, "white", 4)
+			client.images += onobj
+		if("buttonimageoff")
+			client.images -= onobj
+		if("buttonwide") // Makes the map larger than the view
+			button.screen_loc = "WEST-2,2"
 		if("belowanim")
 			animate(locate(18, 12, 1), color = "#00FFFF", time = 3)
 		if("belowobjanim")

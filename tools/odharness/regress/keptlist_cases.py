@@ -24,6 +24,8 @@ ACTS = [
     ("wall", 0, False), ("seeturfs", 0, False), ("seeall", 0, True), ("seeless", 0, False),
     ("area", 0, False), ("areagrow", 0, True), ("del", 0, False), ("new", 0, False),
     ("group", 0, False), ("target", 0, False), ("maptext", 0, False), ("many", 0, True),
+    ("buttonlook", 0, False), ("buttonmove", 0, False), ("buttonanim", 0.4, True), ("buttonhide", 0, False),
+    ("buttonshow", 0, True), ("buttonimage", 0, True), ("buttonimageoff", 0, False), ("buttonwide", 0, True),
     ("ungroup", 0, False), ("particles", 0, False), ("particlesoff", 0, True),
     ("visadd", 0, False), ("vislook", 0, False), ("visanim", 0.4, False), ("visimage", 0, False), ("visimageoff", 0, True),
     ("viscut", 0, False), ("belowanim", 0.4, False), ("belowobjanim", 0.4, True), ("belownew", 0, False),
@@ -177,6 +179,10 @@ def run_keptlist(case, golden, odh, Probe, ProbeError, server_log, side=False):
                 p.framewatch(6)
                 now = p.send("keptlist")
             last = now
+        print(f"  {case}: screen objects kept in {last['screen_kept']} frames, {last['screen_checked']} checked, "
+              f"{last['screen_differ']} differ")
+        if not last["screen_checked"]:
+            fails.append(f"{case}: the screen objects were never kept")
         share = last["list_sprites"] / max(1, last["list_sprites"] + last["loose_sprites"])
         print(f"  {case}: {len(ACTS)} changes, {last['verified']} frames checked ({last['verified_sprites']} sprites), "
               f"{last['differ']} differ, {share:.0%} of the sprites from the list, fallback {last['fallback']}")
