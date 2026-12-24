@@ -9671,16 +9671,16 @@ def run_odmenu(case, golden):
         p.send("menupress", "opendream_lightfx_feather")
         wait_for(lambda: fill_entries() == ["Shadow fill ☑", "Feathering ☑"] and is_true("opendream.light_shadow_fill_on")
                  and is_true("opendream.light_feather_on"), f"fill entries back: {fill_entries()}")
-        # Off by default
+        # On by default
         def wall_entry():
             return [e.strip() for e in bar()[1].get("OpenDream", []) if "Walls fade" in e]
 
-        wait_for(lambda: wall_entry() == ["Walls fade"], f"wall entry: {wall_entry()}, want unchecked")
-        p.send("menupress", "opendream_lightfx_wallfade")
-        wait_for(lambda: wall_entry() == ["Walls fade ☑"] and is_true("opendream.light_wall_fade"),
-                 f"wall entry pressed: {wall_entry()}")
+        wait_for(lambda: wall_entry() == ["Walls fade ☑"], f"wall entry: {wall_entry()}, want checked")
         p.send("menupress", "opendream_lightfx_wallfade")
         wait_for(lambda: wall_entry() == ["Walls fade"] and not is_true("opendream.light_wall_fade"),
+                 f"wall entry pressed: {wall_entry()}")
+        p.send("menupress", "opendream_lightfx_wallfade")
+        wait_for(lambda: wall_entry() == ["Walls fade ☑"] and is_true("opendream.light_wall_fade"),
                  f"wall entry back: {wall_entry()}")
         p.send("menupress", "opendream_lightfx_bloom")
         wait_for(lambda: fx_entries() == ["Bloom ☑", "Animated lights ☑"] and

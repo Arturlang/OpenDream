@@ -749,6 +749,7 @@ def run_windowgap(case, golden, odh, Probe, ProbeError):
         p.wait_ready()
         p.set_cvar("opendream.engine_lighting", "true")
         p.set_cvar("opendream.light_look", "1")
+        p.set_cvar("opendream.light_wall_fade", "false")
         p.command("lamps_on 1")
         p.command("lightonly 1")
         for rays in (0, 1):

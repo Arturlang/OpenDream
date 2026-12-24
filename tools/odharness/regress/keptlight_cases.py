@@ -36,7 +36,7 @@ def _start(p, odh):
 def _end(p):
     try:
         for name, value in (("light_keep_verify", "false"), ("light_keep", "true"), ("light_look", "0"),
-                            ("light_feather", "0"), ("light_wall_fade", "false"), ("light_anim", "false"),
+                            ("light_feather", "0"), ("light_wall_fade", "true"), ("light_anim", "false"),
                             ("engine_light_soft_edge", "true"), ("engine_lighting", "false")):
             p.set_cvar("opendream." + name, value)
         p.send("keptlight", "break", "off")

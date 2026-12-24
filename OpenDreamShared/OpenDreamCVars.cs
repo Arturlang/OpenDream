@@ -436,7 +436,7 @@ public abstract class OpenDreamCVars {
     /// Whether walls fade out towards their far side in the "Cast shadows" light look, instead of being lit evenly
     /// </summary>
     public static readonly CVarDef<bool> LightWallFade =
-        CVarDef.Create("opendream.light_wall_fade", false, CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.light_wall_fade", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Line of sight look (0..1): the sight shading mixed with a small blur of itself (<see cref="SightFeatherWidth"/>):
