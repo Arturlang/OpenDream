@@ -10268,6 +10268,7 @@ import keptlight_cases  # noqa: E402
 CASES["keptlight"] = lambda case, golden: keptlight_cases.run_keptlight(case, golden, odh, Probe, ProbeError, server_log)
 CASES["keptlightcount"] = lambda case, golden: keptlight_cases.run_keptlightcount(case, golden, odh, Probe, ProbeError)
 CASES["holdwalk"] = lambda case, golden: keptlight_cases.run_holdwalk(case, golden, odh, Probe, ProbeError, server_log)
+CASES["holdeye"] = lambda case, golden: keptlight_cases.run_holdeye(case, golden, odh, Probe, ProbeError, server_log)
 import holdanim_cases  # noqa: E402
 CASES["holdanim"] = lambda case, golden: holdanim_cases.run_holdanim(case, golden, odh, Probe, ProbeError, server_log)
 CASES["stepanim"] = lambda case, golden: holdanim_cases.run_stepanim(case, golden, odh, Probe, ProbeError, server_log)

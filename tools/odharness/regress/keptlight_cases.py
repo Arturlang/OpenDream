@@ -150,6 +150,52 @@ def run_holdwalk(case, golden, odh, Probe, ProbeError, server_log):
     return fails
 
 
+def run_holdeye(case, golden, odh, Probe, ProbeError, server_log):
+    """The sight shading follows the glide more closely than the sprites do. Without hold_walk, a frame where only the
+    shading moved has to be drawn: each held frame of a slow glide is the one a full draw gives."""
+    p = Probe("odprobe", timeout=15)
+    fails = []
+
+    def act(name):
+        def count():
+            return len(re.findall(rf"KEPTLIGHT did {name}\b", server_log().read_text("utf-8", "replace")))
+
+        seen = count()
+        p.command(f"act {name}")
+        end = time.time() + 6
+        while count() == seen and time.time() < end:
+            time.sleep(0.03)
+        if count() == seen:
+            fails.append(f"{case}: {name}: not done")
+
+    try:
+        _start(p, odh)
+        act("rays")
+        p.set_cvar("opendream.hold_walk", "false")
+        p.set_cvar("display.vsync", "false")
+        p.set_cvar("opendream.hold_verify", "true")
+        p.framewatch(10)
+        for look in ("0", "1"):
+            p.set_cvar("opendream.light_look", look)
+            p.send("holdwalk", "reset")
+            act("slow")
+            time.sleep(0.3)
+            r = p.send("holdwalk")
+            print(f"  {case}: look {look}: {r['verified']} held frames drawn again, {r['differ']} differ")
+            if r["differ"] or r["verified"] < 10:
+                fails.append(f"{case}: look {look}: {r['differ']} of {r['verified']} held frames differ: {r['last']}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.set_cvar("opendream.hold_verify", "false")
+            p.set_cvar("display.vsync", "true")
+        except Exception:  # noqa: BLE001 - the client may be gone
+            pass
+        _end(p)
+    return fails
+
+
 def run_keptlightcount(case, golden, odh, Probe, ProbeError):
     """Counts how much is redrawn while standing and gliding. KEPTLIGHT_OLD=1 turns the kept picture off and should fail."""
     p = Probe("odprobe", timeout=15)

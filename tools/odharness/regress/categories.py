@@ -120,7 +120,7 @@ CASE_CATS = {
     "lightwalls": "light sight", "lightsmall": "light",
     "lightrooms": "light", "lightedges": "light", "shuttleflash": "shuttle light render", "driftfilm": "movement",
     "driftship": "movement shuttle", "lightfx": "light",
-    "keptlight": "light perf", "keptlightcount": "light perf", "holdwalk": "perf light sight movement",
+    "keptlight": "light perf", "keptlightcount": "light perf", "holdwalk": "perf light sight movement", "holdeye": "perf sight movement",
     "holdanim": "perf anim light", "stepanim": "perf anim",
     "planefilters": "render perf", "atomtargets": "render perf", "mastertint": "render",
     # fov_cases.py, bake_cases.py, click_cases.py, state, tooltip, walkhitch, filepick, anim_cases.py
