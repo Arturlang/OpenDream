@@ -370,6 +370,8 @@ def run_keptglide(case, golden, odh, Probe, ProbeError):
         p.set_cvar("opendream.parallel_collect_verify", "false")
         p.send("keptlooks", "on")
         p.send("keptlooks", "eyekey", "on" if old else "off")
+        # It only looks at what changed, and doesn't follow the eye's every move
+        p.set_cvar("opendream.change_collect", "false")
         p.framewatch(10)
         p.command("pace")
         p.framewatch(30)
@@ -426,6 +428,7 @@ def run_keptlooks(case, golden, odh, Probe, ProbeError):
         # Verify (PARALLEL_COLLECT=1 turns it on) makes each look again: off while counting
         p.set_cvar("opendream.parallel_collect_verify", "false")
         p.send("keptlooks", "off" if old else "on")
+        p.set_cvar("opendream.change_collect", "false")  # It doesn't look at them at all
         p.framewatch(30)
         a = p.send("keptlooks", "get")
         p.framewatch(60)
