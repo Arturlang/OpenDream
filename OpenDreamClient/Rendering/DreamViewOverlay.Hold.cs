@@ -15,9 +15,15 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Changes the picture can have that the sprites do not show (a file updated in place, fonts)</summary>
     private static int _redrawEpoch;
 
+    /// <summary>As <see cref="_redrawEpoch"/>, but not for changes to the light</summary>
+    private static int _textureEpoch;
+
     /// <summary>The next frame of the map is drawn in full</summary>
+    /// <param name="asker">What changed about the light. Leave it out if a file, font or other texture changed</param>
     public static void RequestRedraw(string asker = "other") {
         _redrawEpoch++;
+        if (asker == "other")
+            _textureEpoch++;
         if (HoldWhyOn)
             RedrawAskers.Add(asker);
     }

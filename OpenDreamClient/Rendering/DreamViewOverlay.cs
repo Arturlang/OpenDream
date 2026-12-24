@@ -2353,6 +2353,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     // A plane image lasts from frame to frame when planes may be held (main map only)
                     if (sprite.IsPlaneMaster && sprite.RenderTarget[0] == '*' && ReferenceEquals(planes, Planes)) {
                         tmpRenderTarget = PlaneTarget(plane, size);
+                    } else if (ReferenceEquals(planes, Planes) && AtomTargetOf(sprite, size) is { } keptTarget) {
+                        tmpRenderTarget = keptTarget;
                     } else {
                         tmpRenderTarget = _renderTargetPool.Rent(size);
                         _renderTargetPool.ReturnAtEndOfFrame(tmpRenderTarget);
@@ -2372,7 +2374,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     //note we don't draw this to the mouse-map because that's handled when the RenderTarget is used as a source later
                     clearedRenderTargets ??= _clearedTargetSets.Count > 0 ? _clearedTargetSets.Pop() : new();
                     NoteTargetContent(sprite);
-                    DrawOnRenderTarget(handle, tmpRenderTarget, sprite, clearedRenderTargets.Add(sprite.RenderTarget));
+                    DrawAtomTarget(handle, tmpRenderTarget, sprite, clearedRenderTargets.Add(sprite.RenderTarget));
                 }
             } else { //We are no longer dealing with RenderTargets, just regular old planes, so we collect the draw actions for batching
                 //if this is a plane master then we don't render it, we just set it as the plane's master

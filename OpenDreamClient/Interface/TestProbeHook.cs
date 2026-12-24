@@ -1595,6 +1595,24 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "atomtargets": {
+                        // atomtargets [reset|break on|off]: atom render targets kept and drawn, and the kept ones that were
+                        // checked (cvar keep_atom_targets_verify). Also the plane passes, to count what filters cost
+                        if (parts.Length > 3 && parts[2] == "break")
+                            SetSwitch("DreamViewOverlay.AtomTargetsBreak", DreamViewOverlay.AtomTargetsBreak, v => DreamViewOverlay.AtomTargetsBreak = v, parts[3] == "on");
+                        if (parts.Length > 2 && parts[2] == "reset") {
+                            DreamViewOverlay.AtomTargetsVerified = DreamViewOverlay.AtomTargetsDiffer = 0;
+                            DreamViewOverlay.AtomTargetLastDiffer = null;
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["kept"] = DreamViewOverlay.AtomTargetsKept, ["drawn"] = DreamViewOverlay.AtomTargetsDrawn,
+                            ["verified"] = DreamViewOverlay.AtomTargetsVerified, ["differ"] = DreamViewOverlay.AtomTargetsDiffer,
+                            ["last"] = DreamViewOverlay.AtomTargetLastDiffer, ["copies"] = DreamPlane.Passes[3],
+                            ["filtered"] = DreamPlane.FilteredDirect, ["frames"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
                     case "keptlight": {
                         // keptlight [reset|break lights|walls|off|dump]: kept static light counters, break makes it miss
                         // changes, dump writes the pictures of the next frame that differs into keptlight/

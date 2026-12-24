@@ -289,6 +289,7 @@ internal sealed partial class DreamViewOverlay {
         foreach (var target in _oldTargets)
             _targetContent.Remove(target);
         _oldTargets.Clear();
+        FreeOldAtomTargets();
 
         foreach (var (key, entry) in _maptextCache) {
             if (_cacheFrame - entry.LastUsed > 120)

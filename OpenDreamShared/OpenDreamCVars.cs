@@ -171,6 +171,14 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> KeptSortVerify =
         CVarDef.Create("opendream.kept_sort_verify", false, CVar.CLIENTONLY);
 
+    /// <summary>Keep the render targets of atoms between frames, and only draw them again when they would look different</summary>
+    public static readonly CVarDef<bool> KeepAtomTargets =
+        CVarDef.Create("opendream.keep_atom_targets", true, CVar.CLIENTONLY);
+
+    /// <summary>For testing: draw the kept render targets again anyway, and compare the two. Slow.</summary>
+    public static readonly CVarDef<bool> KeepAtomTargetsVerify =
+        CVarDef.Create("opendream.keep_atom_targets_verify", false, CVar.CLIENTONLY);
+
     /// <summary>
     /// Draw the filters of a plane master straight from the plane into its render target, and leave out the ones that
     /// don't change anything

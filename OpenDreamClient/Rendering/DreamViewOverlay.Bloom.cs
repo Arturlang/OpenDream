@@ -36,7 +36,7 @@ internal sealed partial class DreamViewOverlay {
         if (key == _bloomKey)
             return;
         _bloomKey = key;
-        RequestRedraw();
+        RequestRedraw("light bloom");
     }
 
     /// <summary>After the lights are collected: a glow for each source on a tile the eye sees</summary>
@@ -62,7 +62,7 @@ internal sealed partial class DreamViewOverlay {
         if (!same) {
             _lastGlows.Clear();
             _lastGlows.AddRange(_glows);
-            RequestRedraw();
+            RequestRedraw("light bloom");
         }
     }
 
