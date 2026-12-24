@@ -144,7 +144,7 @@ internal sealed partial class DreamViewOverlay {
         var view = new ViewKey(worldAABB, viewportSize, mapControlId, _redrawEpoch, MouseMapRenderEnabled,
             ScreenOverlayEnabled, _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlane),
             _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlaneAlpha), IconSize, _worldFromView,
-            HoldWalkOn && SightRaysOn && !HoldWalkBreak ? _drawnEyePoint : default, _fovReady ? _fovArea : default);
+            SightRaysOn && !HoldWalkBreak ? _drawnEyePoint : default, _fovReady ? _fovArea : default);
         var lastView = _lastView;
         _lastView = view;
 
