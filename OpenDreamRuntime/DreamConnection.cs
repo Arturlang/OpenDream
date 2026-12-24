@@ -278,16 +278,30 @@ public sealed partial class DreamConnection {
     /// tiles). The engine's fixed PVS square was too small: far objects were missing.
     /// </summary>
     public void UpdatePvsView(Vector2 pixelOffset) {
+        _pixelOffset = pixelOffset;
         if (Session == null || Client == null)
             return;
 
         var cfg = IoCManager.Resolve<Robust.Shared.Configuration.IConfigurationManager>();
         var pvsSize = cfg.GetCVar(Robust.Shared.CVars.NetMaxUpdateRange);
         var iconSize = Math.Max(_dreamManager.WorldInstance.IconSize, 1);
-        var viewSize = Math.Max(Client.View.Width, Client.View.Height) + 2;
+        var viewSize = (Math.Max(Client.View.Width, Client.View.Height) + 2) * _groundScale + _groundReach;
         var scale = pvsSize > 0 ? Math.Max(1f, viewSize / pvsSize) : 1f;
         if (_entitySystemManager.TryGetEntitySystem<PvsOverrideSystem>(out var pvs))
             pvs.SetSessionView(Session, pixelOffset / iconSize, scale);
+    }
+
+    private Vector2 _pixelOffset;
+    private float _groundScale = 1, _groundReach;
+
+    /// <summary>On board of a ship in the air: how much more of the ground is on the screen, and tiles on top of that</summary>
+    public void SetGroundView(float scale, float reach) {
+        if (scale == _groundScale && reach == _groundReach)
+            return;
+
+        _groundScale = scale;
+        _groundReach = reach;
+        UpdatePvsView(_pixelOffset);
     }
 
     // MISC-43: client var sets only mark the client info. It goes before this connection's next message or when

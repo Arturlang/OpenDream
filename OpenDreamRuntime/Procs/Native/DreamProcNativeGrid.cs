@@ -42,6 +42,27 @@ internal static class DreamProcNativeGrid {
         return DreamValue.Null;
     }
 
+    [DreamProc("climb")]
+    [DreamProcParameter("height", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("time", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_climb(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var grid = (DreamObjectGrid)src!;
+        if (grid.Mode != DreamObjectGrid.GridMode.Flying)
+            return DreamValue.False;
+
+        Maps(bundle).ClimbGrid(grid, Float(bundle, 0, "height", grid.Height.Value), Float(bundle, 1, "time", 0));
+        return DreamValue.True;
+    }
+
+    [DreamProc("change_host")]
+    [DreamProcParameter("host_z", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("height", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_change_host(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "host_z").TryGetValueAsInteger(out var z))
+            return DreamValue.False;
+        return Maps(bundle).ChangeHost((DreamObjectGrid)src!, z, Float(bundle, 1, "height", 0)) ? DreamValue.True : DreamValue.False;
+    }
+
     [DreamProc("set_velocity")]
     [DreamProcParameter("vel_x", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     [DreamProcParameter("vel_y", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]

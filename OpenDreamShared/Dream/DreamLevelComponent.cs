@@ -33,6 +33,24 @@ public sealed partial class DreamLevelComponent : Component {
     /// <summary>The flying grid moves (the server decides once a tick, with the pose): in BYOND's sight mode its walls
     /// hide nothing and an eye on it sees its whole range</summary>
     public bool SightMoving;
+
+    /// <summary>How high a flying grid is over its host level</summary>
+    public GridHeight Height = GridHeight.Ground;
+}
+
+/// <summary>
+/// The height of a flying grid (/datum/od_grid height, see OdGrid.dm). Value goes from 0, the ground, to 1, the top of
+/// the level.
+/// </summary>
+[Serializable, NetSerializable]
+public readonly record struct GridHeight(float Value, float TopScale, float FadeFrom, float Shadow, int BelowZ) {
+    public static readonly GridHeight Ground = new(0, 1.5f, 0.8f, 0.45f, 0);
+
+    /// <summary>How much larger than the ground it is drawn at height h</summary>
+    public float ScaleAt(float h) => 1 + (TopScale - 1) * Math.Clamp(h, 0, 1);
+
+    /// <summary>How much of it is still drawn at height h, seen from off the ship</summary>
+    public float AlphaAt(float h) => FadeFrom >= 1 ? 1 : Math.Clamp((1 - h) / (1 - FadeFrom), 0, 1);
 }
 
 [Serializable, NetSerializable]
@@ -43,9 +61,11 @@ public sealed class DreamLevelComponentState : ComponentState {
     public readonly int ImpactSeq;
     public readonly float SightX, SightY, SightAngle, SightPivotX, SightPivotY;
     public readonly bool SightMoving;
+    public readonly GridHeight Height;
 
     public DreamLevelComponentState(int z, int hostZ, byte freeAhead, int impactSeq, float sightX,
-        float sightY, float sightAngle, float sightPivotX, float sightPivotY, bool sightMoving) {
+        float sightY, float sightAngle, float sightPivotX, float sightPivotY, bool sightMoving, GridHeight height) {
+        Height = height;
         SightMoving = sightMoving;
         Z = z;
         HostZ = hostZ;

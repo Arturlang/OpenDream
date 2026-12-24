@@ -1,0 +1,15 @@
+docked	climb 0 change_host 0
+climb	climbing 1
+half way	1 calls 0
+there	0.5 climbing 0 calls 1 with 0.5
+there already	calls 2
+clamped	1
+tank	low stops 1 high passes 1
+crate high	stays 1
+crate low	pushed 1 1
+rock	low stops 1 high stops 1
+board low	/turf/hull
+board high	/turf/ground 11,20,1
+change_host	1 host 2 height 0.3 vel 2 at 10,20
+to a ship's level	0
+released	height 0 1

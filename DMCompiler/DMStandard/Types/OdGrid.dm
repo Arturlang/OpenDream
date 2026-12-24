@@ -144,6 +144,21 @@
 	// bump_movable(M, T, speed).
 	var/hold_on_grid = 0
 
+	// Height. DM's z stays the real place of the ship; height is how far it is up from its host level to the next one, 0
+	// (the ground) to 1 (the top), and only the hull rules below and the look depend on it. Seen from the ground a ship
+	// is drawn larger the higher it is, with its shadow on the ground. On board the ground is drawn smaller. Clients see
+	// it change smoothly.
+	// Higher than low_height the hull is over what stands on the ground: it meets no objects (collide_objs), bumps
+	// nothing out, and nobody steps on board from the ground. Dense turfs still stop it.
+	// A ship at any height hides nothing with its walls, and from on board one looks over the walls on the ground.
+	var/height = 0 // Setting it is a jump, see climb()
+	var/climbing // Read-only: TRUE until climb() is done
+	var/low_height = 0
+	var/top_scale = 1.5 // How much larger than the ground it is drawn at height 1 (1 to 2). On board that much more of the map is sent
+	var/fade_height = 0.8 // From here up to height 1 it fades out for those off the ship. 1: it doesn't
+	var/shadow = 0.45 // How dark the shadow is, 0 (none) to 1
+	var/below_z = 0 // The level under the host level, if there is one: people there see only the shadow. 0: none
+
 // Lines across the hull (SHUTTLE-10). In flight a place of one level is seen from another level of the same world (a
 // flying ship's level and its host, or two ships over one host) in the frame of the level it is seen from.
 // - get_dir(Loc1, Loc2) of two such levels is in Loc1's frame (rounded to a tile), so get_step(Loc1, get_dir(Loc1,
@@ -179,6 +194,16 @@
 /datum/od_grid/proc/place(x, y, angle = 0, keep_velocity = 0)
 
 /datum/od_grid/proc/set_velocity(vel_x = 0, vel_y = 0, angular_velocity = 0)
+
+// Goes to a height (0 to 1) over some seconds; then on_height() is called. FALSE when the ship does not fly.
+/datum/od_grid/proc/climb(height, time = 0)
+
+// The ship flies on over another level, at the same x and y and with the same velocity, at this height there. A climb()
+// ends. FALSE, with no change, when it does not fly or host_z is a ship's level.
+/datum/od_grid/proc/change_host(host_z, height = 0)
+
+// climb() is done
+/datum/od_grid/proc/on_height(height)
 
 // The host turf under the centre of ship turf T now (null if off the host). Docked: T itself. In flight T may be any
 // turf of ship_z, also one off the ship (where a thing that leaves the ship is on the host).

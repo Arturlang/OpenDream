@@ -1,5 +1,6 @@
 using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Procs;
+using OpenDreamShared.Dream;
 
 namespace OpenDreamRuntime.Objects.Types;
 
@@ -51,8 +52,23 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     public readonly GridBody Body = new();
     /// <summary>collide: FALSE flies through everything as before stage 6</summary>
     public bool Collide = true;
+    /// <summary>collide_objs. Body.CollideObjs is off as well while the ship is up in the air.</summary>
+    public bool CollideObjs = true;
     /// <summary>Counts the ticks with a bounce, for clients (they stop drawing it ahead of the state)</summary>
     public int ImpactSeq;
+    /// <summary>height and the vars for how it looks (DreamMapManager.Height.cs)</summary>
+    public GridHeight Height = GridHeight.Ground;
+    /// <summary>Where climb() takes it, and how much a second (0: it isn't climbing)</summary>
+    public float ClimbTo, ClimbRate;
+    /// <summary>low_height: up to here the hull still meets what stands on the ground</summary>
+    public float LowHeight;
+    /// <summary>Over the heads of what is on the ground</summary>
+    public bool IsAloft => Height.Value > LowHeight;
+    /// <summary>Off the ground at all: over a level that has another one under it, it's always</summary>
+    public bool InAir => Height.Value > 0 || Height.BelowZ != 0;
+    /// <summary>Its grid is sent to everyone for its shadow on below_z</summary>
+    public bool ShadowSent;
+
     /// <summary>Moves for sight (sent to clients with the sight pose)</summary>
     public SightMotion SightMotion;
 
@@ -117,7 +133,7 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
         Body.Restitution = DefinitionFloat("restitution", Body.Restitution);
         Body.Friction = DefinitionFloat("friction", Body.Friction);
         Body.ImpactMinSpeed = DefinitionFloat("impact_min_speed", Body.ImpactMinSpeed);
-        Body.CollideObjs = DefinitionFloat("collide_objs", 1) != 0;
+        Body.CollideObjs = CollideObjs = DefinitionFloat("collide_objs", 1) != 0;
         Collide = DefinitionFloat("collide", 1) != 0;
         TurnAtomsOnDock = DefinitionFloat("turn_atoms", 1) != 0;
         BoardMaxSpeed = DefinitionFloat("board_max_speed", BoardMaxSpeed);
@@ -125,6 +141,10 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
         HoldOnGrid = DefinitionFloat("hold_on_grid", 0) != 0;
         DockMerge = DefinitionFloat("dock_merge", 1) != 0;
         Ss14 = DefinitionFloat("ss14", 0) != 0;
+        LowHeight = DefinitionFloat("low_height", LowHeight);
+        Height = new GridHeight(Math.Clamp(DefinitionFloat("height", 0), 0, 1), ClampScale(DefinitionFloat("top_scale", Height.TopScale)),
+            DefinitionFloat("fade_height", Height.FadeFrom), Math.Clamp(DefinitionFloat("shadow", Height.Shadow), 0, 1),
+            (int)DefinitionFloat("below_z", 0));
 
         var first = args.GetArgument(0);
         var second = args.GetArgument(1);
@@ -211,11 +231,18 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "friction": value = new(Body.Friction); return true;
             case "impact_min_speed": value = new(Body.ImpactMinSpeed); return true;
             case "collide": value = Collide ? DreamValue.True : DreamValue.False; return true;
-            case "collide_objs": value = Body.CollideObjs ? DreamValue.True : DreamValue.False; return true;
+            case "collide_objs": value = CollideObjs ? DreamValue.True : DreamValue.False; return true;
             case "turn_atoms": value = TurnAtomsOnDock ? DreamValue.True : DreamValue.False; return true;
             case "board_max_speed": value = new(BoardMaxSpeed); return true;
             case "attach_max_speed": value = new(AttachMaxSpeed); return true;
             case "hold_on_grid": value = HoldOnGrid ? DreamValue.True : DreamValue.False; return true;
+            case "height": value = new(Height.Value); return true;
+            case "climbing": value = ClimbRate != 0 ? DreamValue.True : DreamValue.False; return true;
+            case "top_scale": value = new(Height.TopScale); return true;
+            case "fade_height": value = new(Height.FadeFrom); return true;
+            case "shadow": value = new(Height.Shadow); return true;
+            case "below_z": value = new(Height.BelowZ); return true;
+            case "low_height": value = new(LowHeight); return true;
             case "attached": {
                 var list = ObjectTree.CreateList();
                 foreach (var rider in Riders) {
@@ -270,13 +297,24 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
             case "friction": Body.Friction = Math.Max(0, Float(value)); break;
             case "impact_min_speed": Body.ImpactMinSpeed = Math.Max(0, Float(value)); break;
             case "collide": Collide = value.IsTruthy(); break;
-            case "collide_objs": Body.CollideObjs = value.IsTruthy(); break;
+            case "collide_objs": Body.CollideObjs = CollideObjs = value.IsTruthy(); break;
             case "turn_atoms": TurnAtomsOnDock = value.IsTruthy(); break;
             case "board_max_speed": BoardMaxSpeed = Math.Max(0, Float(value)); break;
             case "attach_max_speed": AttachMaxSpeed = Math.Max(0, Float(value)); break;
             case "hold_on_grid": HoldOnGrid = value.IsTruthy(); break;
             case "dock_merge": DockMerge = value.IsTruthy(); break;
             case "ss14": Ss14 = value.IsTruthy(); break;
+            case "height":
+                ClimbRate = 0;
+                Height = Height with { Value = Math.Clamp(Float(value), 0, 1) };
+                break;
+            case "top_scale": Height = Height with { TopScale = ClampScale(Float(value)) }; break;
+            case "fade_height": Height = Height with { FadeFrom = Math.Clamp(Float(value), 0, 1) }; break;
+            case "shadow": Height = Height with { Shadow = Math.Clamp(Float(value), 0, 1) }; break;
+            case "below_z": Height = Height with { BelowZ = (int)Float(value) }; break;
+            case "low_height": LowHeight = Float(value); break;
+            case "climbing":
+                throw new DMException("/datum/od_grid: climbing is read-only (use climb())");
             case "attached":
                 throw new DMException("/datum/od_grid: attached is read-only (use attach() and detach())");
             case "fly_over":
@@ -291,6 +329,9 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     }
 
     private static float Float(DreamValue value) => value.TryGetValueAsFloat(out var f) ? f : 0;
+
+    /// <summary>Past 2 a client would get four times the map and more</summary>
+    private static float ClampScale(float scale) => Math.Clamp(scale, 1, 2);
 
     /// <summary>Turf types the hull may fly over (SHUTTLE-16), as asked</summary>
     public readonly Dictionary<TreeEntry, bool> FlyOverCache = new();

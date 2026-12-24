@@ -33,15 +33,15 @@ public sealed partial class DreamMapManager {
                 continue;
             }
 
-            var moving = grid.SightMotion.Update(grid.State.Position.X, grid.State.Position.Y, grid.State.Angle, dt);
+            var moving = grid.SightMotion.Update(grid.State.Position.X, grid.State.Position.Y, grid.State.Angle, dt) || grid.InAir;
             if (grid.ShipZ > 0 && _levels.TryGetValue(grid.ShipZ - 1, out var level))
                 _levelSystem.SetSightPose(level.Grid.Owner, grid.State.Position.X, grid.State.Position.Y, grid.State.Angle, grid.Pivot.X, grid.Pivot.Y, moving);
         }
     }
 
     /// <summary>BYOND's sight mode and the ship moves: its walls hide nothing, and an eye on it sees its whole range
-    /// (the SS14 mode keeps every wall)</summary>
-    private static bool SeesThrough(DreamObjectGrid? grid) => !SightRays && grid is { SightMotion.Moving: true };
+    /// (the SS14 mode keeps every wall). The same for a ship up in the air.</summary>
+    private static bool SeesThrough(DreamObjectGrid? grid) => !SightRays && grid != null && (grid.SightMotion.Moving || grid.InAir);
 
     /// <summary>The SS14 vision mode (opendream.sight_rays): RaySight in place of BYOND's view algorithm</summary>
     public static bool SightRays { get; private set; }
@@ -200,7 +200,7 @@ public sealed partial class DreamMapManager {
                 if (eyeShip == null) {
                     foreach (var (ship, fromHost, _) in _sightShips) {
                         var p = RoundTile(Vector2.Transform(h, fromHost));
-                        if (IsHull(ship, p, out _))
+                        if (!ship.IsAloft && IsHull(ship, p, out _))
                             covered = true;
                     }
                 }
@@ -362,6 +362,9 @@ public sealed partial class DreamMapManager {
         key.Add(ship.Pivot.X);
         key.Add(ship.Pivot.Y);
         key.Add(ship.SightMotion.Moving ? 1 : 0);
+        key.Add(ship.InAir ? 1 : 0);
+        key.Add(ship.Height.Value);
+        key.Add(ship.HostZ);
         key.Add(ship.Bounds.Left);
         key.Add(ship.Bounds.Bottom);
         key.Add(ship.Bounds.Right);
@@ -397,8 +400,16 @@ public sealed partial class DreamMapManager {
         var hostIndex = sight.AddGrid(0, 0, 0, 0, 0, (x, y) =>
             TryGetCellAt(new Vector2i(x, y), hostZ, out var cell) && ViewCache.IsOpaque(_atomManager, cell));
         var first = sight.GridCount;
-        foreach (var (ship, _, _) in _sightShips)
-            AddRayShip(sight, ship);
+        // From up in the air one looks over what stands on the ground, and from the ground a ship up there is out of the way
+        var eyeHeight = eyeShip?.Height.Value ?? 0;
+        if (eyeHeight != 0)
+            sight.SetOpaqueBox(hostIndex, 1, 1, 0, 0);
+        foreach (var (ship, _, _) in _sightShips) {
+            var index = AddRayShip(sight, ship);
+            if (ship.Height.Value != eyeHeight)
+                sight.SetOpaqueBox(index, 1, 1, 0, 0);
+        }
+
         var eyeIndex = eyeShip != null ? AddRayShip(sight, eyeShip) : hostIndex;
         sight.SetEye(eyeIndex, eye.X, eye.Y);
 

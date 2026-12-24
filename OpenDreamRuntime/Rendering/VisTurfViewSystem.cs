@@ -99,11 +99,15 @@ public sealed partial class VisTurfViewSystem : EntitySystem {
                 DreamObjectTurf turf => (turf.X, turf.Y, turf.Z),
                 _ => (0, 0, 0)
             };
+            var ownZ = eyeZ;
+            if (eyeZ > 0 && _mapManager is Map.DreamMapManager maps)
+                (eyeX, eyeY, eyeZ) = maps.PlaceInWorld(eyeX, eyeY, eyeZ);
             if (eyeZ > 0 && _links.Count > 0)
                 CollectLevels(eyeZ, 0);
             if (eyeZ > 0 && WantsLevelLight(session))
                 CollectLightLevels(eyeZ);
             _wanted.Remove(eyeZ);
+            _wanted.Remove(ownZ);
 
             if (!_viewPoints.TryGetValue(session, out var points)) {
                 if (_wanted.Count == 0)

@@ -228,6 +228,7 @@ public sealed partial class DreamMapManager {
             GridProbe.Add("flight.refresh_body", tb);
             grid.Body.State = grid.State;
             grid.Body.Static = grid.Mode is GridMode.Approach or GridMode.Held;
+            grid.Body.CollideObjs = grid.CollideObjs && !grid.IsAloft;
             _stepBodies.Add(grid.Body);
         }
 

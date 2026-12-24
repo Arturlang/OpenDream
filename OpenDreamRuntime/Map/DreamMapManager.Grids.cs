@@ -375,6 +375,7 @@ public sealed partial class DreamMapManager {
         }
 
         CheckShipTiles();
+        StepHeights(dt);
         StepFlight(dt);
         GridProbe.Add("flight.update_grids", t);
         if (GridTiming)
@@ -519,6 +520,13 @@ public sealed partial class DreamMapManager {
             _freeShipLevels.Push(shipZ);
         } else {
             PlaceLevel(shipZ, 0, Vector2.Zero, 0);
+        }
+
+        grid.Height = grid.Height with { Value = 0 };
+        grid.ClimbRate = 0;
+        if (_levels.TryGetValue(shipZ - 1, out var shipLevel)) {
+            _levelSystem.SetHeight(shipLevel.Grid.Owner, grid.Height);
+            SendShadow(grid, shipLevel.Grid.Owner, false);
         }
 
         grid.Mode = DreamObjectGrid.GridMode.None;

@@ -67,7 +67,7 @@ public sealed partial class DreamMapManager {
     /// <summary>The hull turf of a moving ship (not except) over host point h of level hostZ, or null</summary>
     private DreamObjectTurf? HullAt(int hostZ, Vector2 h, DreamObjectGrid? except, out DreamObjectGrid? ship) {
         foreach (var grid in _grids) {
-            if (grid == except || grid.HostZ != hostZ || !IsMoving(grid))
+            if (grid == except || grid.HostZ != hostZ || !IsMoving(grid) || grid.IsAloft)
                 continue;
             if (IsHull(grid, Round(HostToShip(grid, h)), out var turf)) {
                 ship = grid;
@@ -171,6 +171,9 @@ public sealed partial class DreamMapManager {
         return (h.X, h.Y, ship.HostZ);
     }
 
+    /// <summary>Where something is in the world, for the levels it sees: on board of a ship that's its host</summary>
+    public (int X, int Y, int Z) PlaceInWorld(int x, int y, int z) => _grids.Count == 0 ? (x, y, z) : WorldTile((x, y, z));
+
     public bool SameWorld(ref (int X, int Y, int Z) a, ref (int X, int Y, int Z) b) {
         if (a.Z == b.Z || _grids.Count == 0)
             return a.Z == b.Z;
@@ -193,7 +196,7 @@ public sealed partial class DreamMapManager {
         CarryRiders(grid);
         if (grid.Holders.Count > 0)
             CheckHolders(grid);
-        if (!grid.Deleted && IsMoving(grid) && !grid.State.AtRest) {
+        if (!grid.Deleted && IsMoving(grid) && !grid.State.AtRest && !grid.IsAloft) {
             var t = GridProbe.Start();
             BumpUnderHull(grid);
             GridProbe.Add("flight.bump", t);

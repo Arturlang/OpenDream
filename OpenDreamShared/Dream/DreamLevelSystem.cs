@@ -69,6 +69,14 @@ public sealed partial class DreamLevelSystem : EntitySystem {
         Dirty(grid, comp);
     }
 
+    /// <summary>Sets the height of a flying grid (server)</summary>
+    public void SetHeight(EntityUid grid, GridHeight height) {
+        if (!_levelQuery.TryGetComponent(grid, out var comp) || comp.Height == height)
+            return;
+        comp.Height = height;
+        Dirty(grid, comp);
+    }
+
     /// <summary>The pose its sight is worked out with (PERF-11 B): x, y, angle, pivot x, pivot y</summary>
     public (float X, float Y, float Angle, float PivotX, float PivotY) GetSightPose(EntityUid grid) {
         return _levelQuery.TryGetComponent(grid, out var c) ? (c.SightX, c.SightY, c.SightAngle, c.SightPivotX, c.SightPivotY) : default;
@@ -109,7 +117,7 @@ public sealed partial class DreamLevelSystem : EntitySystem {
 
     private void OnGetState(EntityUid uid, DreamLevelComponent comp, ref ComponentGetState args) {
         args.State = new DreamLevelComponentState(comp.Z, comp.HostZ, comp.FreeAhead, comp.ImpactSeq,
-            comp.SightX, comp.SightY, comp.SightAngle, comp.SightPivotX, comp.SightPivotY, comp.SightMoving);
+            comp.SightX, comp.SightY, comp.SightAngle, comp.SightPivotX, comp.SightPivotY, comp.SightMoving, comp.Height);
     }
 
     private void OnHandleState(EntityUid uid, DreamLevelComponent comp, ref ComponentHandleState args) {
@@ -128,6 +136,7 @@ public sealed partial class DreamLevelSystem : EntitySystem {
         comp.SightPivotX = state.SightPivotX;
         comp.SightPivotY = state.SightPivotY;
         comp.SightMoving = state.SightMoving;
+        comp.Height = state.Height;
         if (comp.Z > 0)
             _gridOfZ[comp.Z] = uid;
     }
