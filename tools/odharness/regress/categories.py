@@ -147,6 +147,7 @@ PATH_CATS = [
     ("OpenDreamClient/Rendering/OpacityMarks.cs", "sight light perf"),
     ("OpenDreamClient/Rendering/*Camera*", "shuttle movement"),
     ("OpenDreamClient/Rendering/*Height*", "shuttle"),
+    ("OpenDreamRuntime/Map/*Height*", "shuttle"),
     ("OpenDreamClient/Rendering/GridGlideSystem.cs", "shuttle movement"),
     ("OpenDreamClient/Rendering/*SmoothRotate*", "shuttle render"),
     ("OpenDreamClient/Rendering/*Glide*", "movement"),
