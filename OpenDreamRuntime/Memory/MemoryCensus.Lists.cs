@@ -27,6 +27,7 @@ public sealed partial class MemoryCensus {
         /// <summary>Lists that only a var holds, by the type and slot of the var; with those only they hold</summary>
         public readonly Dictionary<(DreamObjectDefinition Type, int Slot), (ListSum Own, ListSum Inside)> Owners = new();
         public ListSum VarSets, Defaults;
+        public int NotMade;
         public readonly Dictionary<(DreamObjectDefinition Type, int Slot), int> DefaultVars = new();
         /// <summary>Content hash to copies seen</summary>
         public readonly HashSet<ulong> Contents = new(), Sets = new();
@@ -55,6 +56,7 @@ public sealed partial class MemoryCensus {
         stored.Add("vars set", census.VarSets.Count, census.VarSets.Items, census.VarSets.Slots, census.VarSets.Bytes / Kb);
         stored.Add("same set as another object", census.VarSets.Repeats, null, null, census.VarSets.RepeatBytes / Kb);
         stored.Add("set to the default of the type", null, census.Defaults.Items, null, census.Defaults.Bytes / Kb);
+        stored.Add("empty lists that nothing has read yet", null, census.NotMade, null, null);
         text.Append("\n== vars set on objects\n");
         stored.AppendText(text);
         text.Append("most set to their default: ").AppendJoin(", ", census.DefaultVars.OrderByDescending(row => row.Value).Take(30)
@@ -82,6 +84,8 @@ public sealed partial class MemoryCensus {
                 System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(census.DefaultVars, (obj.ObjectDefinition, slot), out _)++;
             }
 
+            if (value.Type == 0)
+                census.NotMade++;
             if (!OnlyHeldHere(value))
                 return;
             ref var owner = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(census.Owners, (obj.ObjectDefinition, slot), out _);

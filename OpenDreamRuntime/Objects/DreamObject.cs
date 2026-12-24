@@ -307,7 +307,7 @@ public class DreamObject {
         if (_varSlots != null) {
             var index = IndexOfSlot(slot);
             if (index >= 0)
-                return StoredValues![index].IsTruthy();
+                return StoredValues![index].Type == 0 || StoredValues[index].IsTruthy(); // Type 0: a list, see StoredAt()
         }
 
         return defaultTruthy;
@@ -482,7 +482,7 @@ public class DreamObject {
         if (_varSlots != null) {
             var index = IndexOfSlot(slot);
             if (index >= 0) {
-                value = StoredValues![index];
+                value = StoredAt(index);
                 return true;
             }
         }
@@ -506,7 +506,7 @@ public class DreamObject {
     public void CopyInstanceVariablesTo(DreamObject other) {
         DebugTools.Assert(other.ObjectDefinition == ObjectDefinition);
         for (var i = 0; i < StoredCount; i++)
-            other.SetSlotValue(_varSlots![i], StoredValues![i]);
+            other.SetSlotValue(_varSlots![i], StoredAt(i));
     }
 
     public bool HasVariable(string name) {
@@ -638,7 +638,7 @@ public class DreamObject {
         if (_varSlots != null) {
             var index = IndexOfSlot(slot);
             if (index >= 0)
-                return StoredValues![index];
+                return StoredAt(index);
         }
 
         return ObjectDefinition.GetSlotDefault(slot);
@@ -667,6 +667,37 @@ public class DreamObject {
     public void HotReloadKeepDefault(int slot, DreamValue oldDefault) {
         if (IndexOfSlot(slot) < 0)
             SetSlotValue(slot, oldDefault);
+    }
+
+    /// <summary>
+    /// A var that is an empty list nobody has looked at yet holds a value of type 0. The list is made on the first read:
+    /// on Goonstation 2.4 of 3 million lists are such vars.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private DreamValue StoredAt(int index) {
+        var value = StoredValues![index];
+        return value.Type != 0 ? value : MakeEmptyList(index);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private DreamValue MakeEmptyList(int index) {
+        // The var takes over the reference
+        var value = new DreamValue(ObjectTree.CreateList());
+        StoredValues![index] = value;
+        return value;
+    }
+
+    /// <summary>As SetVariable() with a new list(), which is not made until something reads the var. False if it can't be.</summary>
+    internal bool TrySetEmptyList(int nameId, string name) {
+        if (ObjectDefinition is not { } definition)
+            return false;
+
+        var access = definition.GetVarAccess(this, nameId, name);
+        if ((access & DreamObjectDefinition.VarWritable) == 0)
+            return false;
+
+        StoreSlot(DreamObjectDefinition.VarAccessSlot(access), default);
+        return true;
     }
 
     private void SetSlotValue(int slot, DreamValue value) {

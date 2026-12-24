@@ -50,6 +50,9 @@ namespace OpenDreamRuntime.Procs {
 
         public static ProcStatus CreateList(DMProcState state) {
             int size = state.ReadInt();
+            if (size == 0 && state.TryAssignEmptyList())
+                return ProcStatus.Continue;
+
             var list = state.Proc.ObjectTree.CreateList(size);
 
             var popped = state.PopCount(size);
@@ -317,6 +320,10 @@ namespace OpenDreamRuntime.Procs {
                 ThrowCannotCreateUnknownObject(val);
 
             if (objectType == null)
+                return ProcStatus.Continue;
+
+            if (objectType == state.Proc.ObjectTree.List && overrides == null &&
+                argumentInfo.Type == DMCallArgumentsType.None && state.TryAssignEmptyList())
                 return ProcStatus.Continue;
 
             var objectDef = objectType.ObjectDefinition;

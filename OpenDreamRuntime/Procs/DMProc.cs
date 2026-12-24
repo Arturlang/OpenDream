@@ -1163,6 +1163,25 @@ public sealed class DMProcState : ProcState {
         throw new DMException($"Invalid reference type {type}");
     }
 
+    /// <summary>
+    /// For x = list() with x a var of src: the var is marked as an empty list, which is made when something reads it.
+    /// False if that's not what comes next.
+    /// </summary>
+    public bool TryAssignEmptyList() {
+        const int length = 2 + sizeof(int);
+        var next = Proc.Bytecode.AsSpan(_pc);
+        if (Instance == null || next.Length < length || next[0] != (byte)DreamProcOpcode.AssignNoPush ||
+            next[1] != (byte)DMReference.Type.SrcField)
+            return false;
+
+        var nameId = System.Runtime.InteropServices.MemoryMarshal.Read<int>(next.Slice(2));
+        if (!Instance.TrySetEmptyList(nameId, ResolveString(nameId)))
+            return false;
+
+        _pc += length;
+        return true;
+    }
+
     public DMStackArgumentInfo ReadProcArguments() {
         return new((DMCallArgumentsType) ReadByte(), ReadInt());
     }
