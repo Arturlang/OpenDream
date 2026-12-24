@@ -324,19 +324,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         foreach (var movable in cell.Movables.ToArray()) {
             // A Del() before it can have deleted or moved it
             if (!movable.Deleted && movable.Loc == cell.Turf)
-                DeleteWithContents(movable);
-        }
-    }
-
-    private static void DeleteWithContents(DreamObjectMovable movable) {
-        var inside = movable.Inside?.ToArray() ?? [];
-        movable.IncRef();
-        movable.SetLoc(null);
-        movable.Delete();
-        movable.DecRef();
-        foreach (var held in inside) {
-            if (!held.Deleted && (held.Loc == null || held.Loc == movable))
-                DeleteWithContents(held);
+                movable.DeleteFromLoc();
         }
     }
 

@@ -140,6 +140,20 @@ public class DreamObjectMovable : DreamObjectAtom {
         return null;
     }
 
+    protected override void DeleteContents() {
+        // From the start each time: a Del() can move the others out or put new things in
+        while (Inside is { Count: > 0 } inside)
+            inside[0].DeleteFromLoc();
+    }
+
+    /// <summary>Deletes it as BYOND does when what it was in goes: at no loc in Del(), with no Exited() or Move()</summary>
+    public void DeleteFromLoc() {
+        IncRef();
+        SetLoc(null);
+        Delete();
+        DecRef();
+    }
+
     protected override void HandleDeletion() {
         SetLoc(null);
         WalkManager.StopWalks(this);

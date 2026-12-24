@@ -1,0 +1,86 @@
+== /	
+Del box	5,5,1 loc=/turf holds=a,bag,e,guy
+Del a	0,0,0 loc=null holds=
+Del bag	0,0,0 loc=null holds=b,c
+Del b	0,0,0 loc=null holds=
+Del c	0,0,0 loc=null holds=d
+Del d	0,0,0 loc=null holds=
+Del e	0,0,0 loc=null holds=
+Del mob guy	0,0,0 loc=null holds=1
+Del held	0,0,0 loc=null holds=
+/ left	
+/ refs	0 of 9
+late	null
+== dump/	
+Del box	5,5,1 loc=/turf holds=a,bag,e,guy
+dump/ left	a@/turf b@/obj/thing bag@/turf c@/obj/thing d@/obj/thing e@/turf guy@/turf held@/mob/guy
+dump/ refs	8 of 9
+Del mob guy	5,5,1 loc=/turf holds=1
+late	null
+== fill/	
+Del box	5,5,1 loc=/turf holds=a,bag,e,guy
+Del a	0,0,0 loc=null holds=
+Del bag	0,0,0 loc=null holds=b,c
+Del b	0,0,0 loc=null holds=
+Del c	0,0,0 loc=null holds=d
+Del d	0,0,0 loc=null holds=
+Del e	0,0,0 loc=null holds=
+Del late	0,0,0 loc=null holds=
+Del mob guy	0,0,0 loc=null holds=1
+Del held	0,0,0 loc=null holds=
+fill/ left	
+fill/ refs	0 of 9
+late	null
+== /save other	
+Del box	5,5,1 loc=/turf holds=a,bag,e,guy
+Del a	0,0,0 loc=null holds=
+other	e loc=/obj/thing
+the box	loc=/turf holds 3, other's loc is it 1
+Del bag	0,0,0 loc=null holds=b,c
+Del b	0,0,0 loc=null holds=
+Del c	0,0,0 loc=null holds=d
+Del d	0,0,0 loc=null holds=
+Del mob guy	0,0,0 loc=null holds=1
+Del held	0,0,0 loc=null holds=
+/save other left	e@/turf
+/save other refs	1 of 9
+late	null
+== /kill other	
+Del box	5,5,1 loc=/turf holds=a,bag,e,guy
+Del a	0,0,0 loc=null holds=
+Del e	0,0,0 loc=/obj/thing holds=
+Del bag	0,0,0 loc=null holds=b,c
+Del b	0,0,0 loc=null holds=
+Del c	0,0,0 loc=null holds=d
+Del d	0,0,0 loc=null holds=
+Del mob guy	0,0,0 loc=null holds=1
+Del held	0,0,0 loc=null holds=
+/kill other left	
+/kill other refs	0 of 9
+late	null
+== /back	
+Del box	5,5,1 loc=/turf holds=a,bag,e,guy
+Del a	0,0,0 loc=null holds=
+Del bag	0,0,0 loc=null holds=b,c
+Del b	0,0,0 loc=null holds=
+Del c	0,0,0 loc=null holds=d
+Del d	0,0,0 loc=null holds=
+Del e	0,0,0 loc=null holds=
+Del mob guy	0,0,0 loc=null holds=1
+Del held	0,0,0 loc=null holds=
+/back left	
+/back refs	0 of 9
+late	null
+== a mob with things	
+Del mob guy	0,0,0 loc=/obj/thing holds=1
+Del held	0,0,0 loc=null holds=
+mob left	a@/obj/thing b@/obj/thing bag@/obj/thing box@/turf c@/obj/thing d@/obj/thing e@/obj/thing
+mob refs	7 of 9
+== turf replaced	
+turf	/turf/other 1
+turf left	a@/obj/thing b@/obj/thing bag@/obj/thing box@/turf/other c@/obj/thing d@/obj/thing e@/obj/thing guy@/obj/thing held@/mob/guy
+turf refs	9 of 9
+Del mob guy	0,0,0 loc=/obj/thing holds=1
+== no loc, no ref	
+loose left	in loose box@/obj/thing loose box@null
+loose refs	0 of 0

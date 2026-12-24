@@ -358,8 +358,23 @@ public class DreamObject {
             return;
         }
 
+        // Things that leave it let go of it. It must not go before the last one has.
+        _runningDel = true;
+        try {
+            DeleteContents();
+        } finally {
+            _runningDel = false;
+        }
+
+        if (Deleted)
+            return;
+
         DropFromHolders();
         HandleDeletion();
+    }
+
+    /// <summary>What it holds is deleted after its Del() and before it goes itself</summary>
+    protected virtual void DeleteContents() {
     }
 
     protected virtual bool ShouldDelete() {
