@@ -75,6 +75,30 @@ public sealed partial class RaySight {
         /// <summary>The box round its opaque tiles (tile indices), when known; a line that misses it is not walked</summary>
         public bool HasBox;
         public int MinX, MinY, MaxX, MaxY;
+        /// <summary>The tiles in the box, while Known. Asking the delegate over and over is most of a fill's time.</summary>
+        public bool[] Tiles = Array.Empty<bool>();
+        public bool Known;
+
+        public bool At(int x, int y) => Known && x >= MinX && x <= MaxX && y >= MinY && y <= MaxY
+            ? Tiles[(x - MinX) * (MaxY - MinY + 1) + y - MinY]
+            : Opaque(x, y);
+
+        public void Learn() {
+            if (!HasBox || MinX > MaxX || MinY > MaxY)
+                return;
+            var height = MaxY - MinY + 1;
+            var size = (MaxX - MinX + 1) * height;
+            if (size > 1 << 14)
+                return;
+            if (Tiles.Length < size)
+                Tiles = new bool[size];
+            for (var x = MinX; x <= MaxX; x++) {
+                for (var y = MinY; y <= MaxY; y++)
+                    Tiles[(x - MinX) * height + y - MinY] = Opaque(x, y);
+            }
+
+            Known = true;
+        }
     }
 
     private readonly List<Grid> _grids = new();
@@ -115,6 +139,7 @@ public sealed partial class RaySight {
 
         g.Opaque = opaque;
         g.HasBox = false;
+        g.Known = false;
         _grids.Add(g);
         return _grids.Count - 1;
     }
@@ -123,6 +148,7 @@ public sealed partial class RaySight {
     /// none is.</summary>
     public void SetOpaqueBox(int grid, int minX, int minY, int maxX, int maxY) {
         var g = _grids[grid];
+        g.Known = false;
         g.HasBox = true;
         g.MinX = minX;
         g.MinY = minY;
@@ -139,6 +165,8 @@ public sealed partial class RaySight {
         LeanDirs = 0;
         _eyeX = x;
         _eyeY = y;
+        _eyeGridX = x;
+        _eyeGridY = y;
         (_eyeWX, _eyeWY) = ToWorld(_grids[grid], x, y);
     }
 
@@ -151,6 +179,8 @@ public sealed partial class RaySight {
         _eyeX = TileOf(x);
         _eyeY = TileOf(y);
         var g = _grids[grid];
+        _eyeGridX = x;
+        _eyeGridY = y;
         (_eyeWX, _eyeWY) = ToWorld(g, x, y);
         // The corners of the shader's eye square (engine_walls.swsl seenAreaSized; it looks at the side points only when
         // the centre and the corners do not all agree, so a pixel they all miss stays black); a point in a wall is
@@ -160,6 +190,7 @@ public sealed partial class RaySight {
             double sx = x + ((i & 1) == 0 ? -EyeSpread : EyeSpread), sy = y + ((i & 2) == 0 ? -EyeSpread : EyeSpread);
             if (Opaque(g, TileOf(sx), TileOf(sy), int.MinValue, 0))
                 continue;
+            (_sampleGridX[_eyeSamples], _sampleGridY[_eyeSamples]) = (sx, sy);
             (_sampleWX[_eyeSamples], _sampleWY[_eyeSamples]) = ToWorld(g, sx, sy);
             _eyeSamples++;
         }
@@ -171,6 +202,7 @@ public sealed partial class RaySight {
             if (!LeanCorner(g, _eyeX, _eyeY, dx, dy))
                 continue;
             LeanDirs |= 1 << i;
+            (_sampleGridX[_eyeSamples], _sampleGridY[_eyeSamples]) = (_eyeX + dx * LeanReach, _eyeY + dy * LeanReach);
             (_sampleWX[_eyeSamples], _sampleWY[_eyeSamples]) = ToWorld(g, _eyeX + dx * LeanReach, _eyeY + dy * LeanReach);
             _eyeSamples++;
         }
@@ -240,6 +272,8 @@ public sealed partial class RaySight {
         if (_eyeGrid < 0)
             return;
         var g = _grids[_eyeGrid];
+        if (WallShortcut)
+            g.Learn();
         var visited = _fillVisited;
         if (visited.GetLength(0) != width || visited.GetLength(1) != height)
             visited = _fillVisited = new bool[width, height];
@@ -286,11 +320,14 @@ public sealed partial class RaySight {
     private bool EdgeSeen(int grid, int x, int y) {
         if (PointsSeen(grid, x, y))
             return true;
-        if (TilePointsSeen(grid, x, y, 5))
+        var shortcut = WallShortcut && grid == _eyeGrid;
+        if (!(shortcut && BehindOneWall(_eyeGridX, _eyeGridY, x, y)) && TilePointsSeen(grid, x, y, 5))
             return true;
         double eyeWX = _eyeWX, eyeWY = _eyeWY;
         var seen = false;
         for (var s = 0; s < _eyeSamples && !seen; s++) {
+            if (shortcut && BehindOneWall(_sampleGridX[s], _sampleGridY[s], x, y))
+                continue;
             _eyeWX = _sampleWX[s];
             _eyeWY = _sampleWY[s];
             seen = TilePointsSeen(grid, x, y, 0);
@@ -299,6 +336,64 @@ public sealed partial class RaySight {
         _eyeWX = eyeWX;
         _eyeWY = eyeWY;
         return seen;
+    }
+
+    /// <summary>Skip the lines to tiles that are fully behind one straight wall. Never changes the result.</summary>
+    public bool WallShortcut = true;
+
+    // The eye point and its samples in the eye grid's tiles
+    private double _eyeGridX, _eyeGridY;
+    private readonly double[] _sampleGridX = new double[8], _sampleGridY = new double[8];
+
+    /// <summary>
+    /// A straight row of opaque tiles stops every line from a point of the eye grid to the tile. What's hidden behind a
+    /// box is a convex shape, so only the corners of the tile have to be checked.
+    /// </summary>
+    private bool BehindOneWall(double ax, double ay, int x, int y) {
+        var g = _grids[_eyeGrid];
+        return FirstOpaque(g, ax, ay, x, y, out var wallX, out var wallY) &&
+               (BehindWall(g, ax, ay, x, y, wallX, wallY, 1, 0) || BehindWall(g, ax, ay, x, y, wallX, wallY, 0, 1));
+    }
+
+    private static bool BehindWall(Grid g, double ax, double ay, int x, int y, int wallX, int wallY, int stepX, int stepY) {
+        int minX = wallX, minY = wallY, maxX = wallX, maxY = wallY;
+        // The tile a line starts in doesn't stop it
+        int startX = TileOf(ax), startY = TileOf(ay);
+        for (var i = 0; i < 32 && Stops(minX - stepX, minY - stepY); i++) {
+            minX -= stepX;
+            minY -= stepY;
+        }
+
+        for (var i = 0; i < 32 && Stops(maxX + stepX, maxY + stepY); i++) {
+            maxX += stepX;
+            maxY += stepY;
+        }
+
+        // A little smaller, to stay away from lines along the edge
+        const double edge = 0.499;
+        double lowX = minX - edge, lowY = minY - edge, highX = maxX + edge, highY = maxY + edge;
+        return Meets(ax, ay, x - EdgeInset, y - EdgeInset, lowX, lowY, highX, highY) &&
+               Meets(ax, ay, x + EdgeInset, y - EdgeInset, lowX, lowY, highX, highY) &&
+               Meets(ax, ay, x - EdgeInset, y + EdgeInset, lowX, lowY, highX, highY) &&
+               Meets(ax, ay, x + EdgeInset, y + EdgeInset, lowX, lowY, highX, highY);
+
+        bool Stops(int tileX, int tileY) => (tileX != startX || tileY != startY) && Opaque(g, tileX, tileY, x, y);
+    }
+
+    /// <summary>The first opaque tile on the way to the centre of tile (x, y), if there is one right on the line</summary>
+    private static bool FirstOpaque(Grid g, double ax, double ay, int x, int y, out int wallX, out int wallY) {
+        var steps = 2 * Math.Max(Math.Abs(x - TileOf(ax)), Math.Abs(y - TileOf(ay)));
+        int startX = TileOf(ax), startY = TileOf(ay);
+        for (var i = 1; i < steps; i++) {
+            var t = i / (double)steps;
+            wallX = TileOf(ax + (x - ax) * t);
+            wallY = TileOf(ay + (y - ay) * t);
+            if ((wallX != startX || wallY != startY) && Opaque(g, wallX, wallY, x, y))
+                return true;
+        }
+
+        wallX = wallY = 0;
+        return false;
     }
 
     /// <summary>Points from first of the tile's 13 (centre, 4 inner, 8 near the edge) are reached from the eye now</summary>
@@ -475,12 +570,15 @@ public sealed partial class RaySight {
             return false;
         if (g.HasBox && (x < g.MinX || x > g.MaxX || y < g.MinY || y > g.MaxY))
             return false;
-        return g.Opaque(x, y);
+        return g.At(x, y);
     }
 
     /// <summary>The segment meets the grid's opaque box (grown by half a tile: tiles are squares round their index)</summary>
-    private static bool SegmentNearBox(Grid g, double ax, double ay, double bx, double by) {
-        double lox = g.MinX - 0.51, loy = g.MinY - 0.51, hix = g.MaxX + 0.51, hiy = g.MaxY + 0.51;
+    private static bool SegmentNearBox(Grid g, double ax, double ay, double bx, double by) =>
+        Meets(ax, ay, bx, by, g.MinX - 0.51, g.MinY - 0.51, g.MaxX + 0.51, g.MaxY + 0.51);
+
+    /// <summary>The segment a -> b meets the box</summary>
+    private static bool Meets(double ax, double ay, double bx, double by, double lox, double loy, double hix, double hiy) {
         double t0 = 0, t1 = 1;
         double dx = bx - ax, dy = by - ay;
         if (!Clip(dx, ax, lox, hix, ref t0, ref t1) || !Clip(dy, ay, loy, hiy, ref t0, ref t1))

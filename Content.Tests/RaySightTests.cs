@@ -464,6 +464,52 @@ public sealed class RaySightTests {
         }
     }
 
+    [Test]
+    public void WallShortcutChangesNothing([Range(1, 12)] int seed) {
+        var random = new System.Random(seed);
+        const int radius = 11;
+        long walked = 0, shortcut = 0;
+        var time = new System.Diagnostics.Stopwatch[] { new(), new() };
+        for (var round = 0; round < 60; round++) {
+            var walls = new HashSet<(int, int)>();
+            // Rooms with doors, and some loose walls
+            for (var i = 0; i < 8; i++) {
+                int x = random.Next(-radius, radius), y = random.Next(-radius, radius), length = random.Next(2, 12);
+                var flat = random.Next(2) == 0;
+                for (var k = 0; k < length; k++)
+                    walls.Add(flat ? (x + k, y) : (x, y + k));
+            }
+
+            for (var i = 0; i < random.Next(15); i++) {
+                walls.Add((random.Next(-radius, radius), random.Next(-radius, radius)));
+                walls.Remove((random.Next(-radius, radius), random.Next(-radius, radius)));
+            }
+
+            var eyeX = random.NextDouble() * 4 - 2;
+            var eyeY = round % 3 == 0 ? random.Next(-2, 3) : random.NextDouble() * 4 - 2;
+            var seen = new bool[2][,];
+            for (var on = 0; on < 2; on++) {
+                var sight = new RaySight { WallShortcut = on == 1 };
+                sight.AddGrid(0, 0, round % 2 * 30, 0, 0, (x, y) => walls.Contains((x, y)));
+                sight.SetOpaqueBox(0, -radius - 12, -radius - 12, radius + 12, radius + 12);
+                sight.SetEyePoint(0, eyeX, eyeY);
+                seen[on] = new bool[2 * radius + 1, 2 * radius + 1];
+                time[on].Start();
+                sight.PartSeenFill(-radius, -radius, seen[on]);
+                time[on].Stop();
+                if (on == 1)
+                    shortcut += sight.Walks;
+                else
+                    walked += sight.Walks;
+            }
+
+            Assert.That(seen[1], Is.EqualTo(seen[0]), $"round {round} eye {eyeX},{eyeY}");
+        }
+
+        TestContext.Out.WriteLine($"lines walked: {walked} without, {shortcut} with, {time[0].Elapsed.TotalMilliseconds:F1} and {time[1].Elapsed.TotalMilliseconds:F1} ms");
+        Assert.That(shortcut, Is.LessThan(walked));
+    }
+
     /// <summary>The fill from the eye gives PartSeen of the tiles: never a tile PartSeen does not reach; it leaves out
     /// only tiles reached by a line along a wall corner through tiles whose points it misses (under 0.3 %)</summary>
     [Test]
