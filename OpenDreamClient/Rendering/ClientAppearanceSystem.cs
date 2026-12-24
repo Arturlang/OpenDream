@@ -693,7 +693,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     /// then scale its colour too: TGMC's lighting plate, masked by emissives, brightened lit machines 1.5x.</param>
     public ShaderInstance GetFilterShader(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup, bool premultiplied) {
         var shader = GetFilterShader(filter, renderSourceLookup);
-        if (!premultiplied || filter is not (DreamFilterAlpha or DreamFilterDropShadow or DreamFilterOutline or DreamFilterRays or DreamFilterRipple))
+        if (!premultiplied || filter is not (DreamFilterAlpha or DreamFilterColor or DreamFilterDropShadow or DreamFilterOutline or DreamFilterRays or DreamFilterRipple))
             return shader;
 
         // The copy is kept with its base: a new copy each draw was a quarter of a walking /tg/ client's garbage
@@ -708,7 +708,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         }
 
         var copy = shader.Duplicate();
-        copy.SetParameter("premultiplied", true);
+        copy.SetParameter(filter is DreamFilterColor ? "isPlaneMaster" : "premultiplied", true);
         PremultCopiesMade++;
         if (KeepPremultCopies)
             _premultFilterShaders[filter] = (shader, copy);
@@ -746,6 +746,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     instance.SetParameter("colorMatrix", color.Color.GetMatrix4());
                     instance.SetParameter("offsetVector", color.Color.GetOffsetVector());
                     // Spaces BYOND does not know are RGB
+                    instance.SetParameter("isPlaneMaster", false);
                     instance.SetParameter("colorSpace", color.Space is >= 0 and <= 3 ? (int)color.Space : 0);
                     break;
                 }

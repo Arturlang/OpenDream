@@ -498,7 +498,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             return frame;
         } else {
             if (textureOverride is not null) { //no caching in the presence of overrides
-                var texture = FullRenderTexture(viewOverlay, handle, iconMetaData, frame);
+                var texture = FullRenderTexture(viewOverlay, handle, iconMetaData, frame)!;
 
                 renderTargetPool.ReturnAtEndOfFrame(texture);
                 return texture.Texture;
@@ -1939,7 +1939,40 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             new Box2(Vector2.Zero, frame.Size), clear);
     }
 
-    private IRenderTexture FullRenderTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture frame) {
+    /// <summary>Runs a plane master's filters on the plane, straight into the master's render target if possible</summary>
+    /// <returns>The filtered plane if it still has to be copied there, null if not</returns>
+    internal Texture? FilterPlane(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData master, Texture plane, IRenderTexture into) {
+        master.TexelScale = 1;
+        var texture = FullRenderTexture(viewOverlay, handle, master, plane, into);
+        if (texture == null)
+            return null;
+        renderTargetPool.ReturnAtEndOfFrame(texture);
+        return texture.Texture;
+    }
+
+    private static bool ChangesNothing(DreamFilter filter) => filter switch {
+        DreamFilterBloom => true, // Not implemented, its shader is a copy
+        DreamFilterColor color => color.Space == 0 && color.Color.Equals(ColorMatrix.Identity),
+        DreamFilterOutline outline => outline.Size <= 0.01f,
+        _ => false
+    };
+
+    /// <summary>
+    /// Whether the filter leaves no colour where alpha is 0. The copy to the master's render target would remove it, so
+    /// other filters still need that copy.
+    /// </summary>
+    private static bool KeepsClear(DreamFilter filter) => filter switch {
+        DreamFilterBlur or DreamFilterColor or DreamFilterDropShadow or DreamFilterOutline or DreamFilterDisplace or
+            DreamFilterGreyscale => true,
+        DreamFilterAlpha alpha => (alpha.Flags & 2) == 0, // MASK_SWAP shows the mask's colour
+        _ => false
+    };
+
+    /// <param name="into">
+    /// The render target of a plane master with nothing but filters. The last filter is drawn into it if possible, and
+    /// null is returned then.
+    /// </param>
+    private IRenderTexture? FullRenderTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture frame, IRenderTexture? into = null) {
         Vector2 requiredRenderSpace = frame.Size;
         var filters = iconMetaData.NoFilters ? Array.Empty<DreamFilter>() : iconMetaData.MainIcon!.Appearance!.Filters;
         // A plane image with more texels a map pixel (smooth rotations): the filters' pixel sizes scale with it
@@ -1952,9 +1985,13 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         // A filter that does nothing in this frame is left out (only for render target images: they are drawn again
         // each frame, never cached). TGMC's game rendering plate: no displace pass, and a canvas of 1x, not 2x.
         var skipNoOps = iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource;
-        foreach (var filter in filters) {
-            if (skipNoOps && viewOverlay.IsNoOpFilter(filter))
+        var direct = into != null;
+        var last = -1;
+        for (var i = 0; i < filters.Length; i++) {
+            var filter = filters[i];
+            if (skipNoOps && viewOverlay.IsNoOpFilter(filter) || direct && ChangesNothing(filter))
                 continue;
+            last = i;
 
             var requiredSpace = filter.CalculateRequiredRenderSpace(frame.Size, viewOverlay.RenderSourceSize);
 
@@ -1969,15 +2006,28 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         var ping = renderTargetPool.Rent((Vector2i)requiredRenderSpace);
         var pong = renderTargetPool.Rent(ping.Size);
 
-        //we can use the color matrix shader here, since we don't need to blend
-        // The flag doubles as "source is premultiplied": plane masters and render-source
-        // relays bake their color matrix from render-target content.
-        DreamViewOverlay.BlitInto(handle, pong,
-            DreamViewOverlay.ColorMatrixShader(iconMetaData.ColorMatrixToApply, iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource),
-            DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, (pong.Size/2 - frame.Size/2 - shift)), frame,
-            new Box2(Vector2.Zero, frame.Size), Color.Black.WithAlpha(0));
+        TextureRenderOffset = -(pong.Size / 2 - frame.Size / 2) + shift;
+        if (last < 0 || !KeepsClear(filters[last]))
+            into = null;
 
-        foreach (DreamFilter filterId in filters) {
+        // The first filter can read the plane itself when it doesn't need more room
+        var source = pong.Texture;
+        if (direct && last >= 0 && pong.Size == frame.Size) {
+            source = frame;
+        } else {
+            //we can use the color matrix shader here, since we don't need to blend
+            // The flag doubles as "source is premultiplied": plane masters and render-source
+            // relays bake their color matrix from render-target content.
+            DreamViewOverlay.BlitInto(handle, pong,
+                DreamViewOverlay.ColorMatrixShader(iconMetaData.ColorMatrixToApply, iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource),
+                DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, (pong.Size/2 - frame.Size/2 - shift)), frame,
+                new Box2(Vector2.Zero, frame.Size), Color.Black.WithAlpha(0));
+        }
+
+        for (var i = 0; i < filters.Length; i++) {
+            var filterId = filters[i];
+            if (direct && ChangesNothing(filterId))
+                continue;
             var filterSource = DreamViewOverlay.FilterRenderSource(filterId);
             if (filterSource != null)
                 viewOverlay.NoteRenderSourceRead(filterSource);
@@ -1987,7 +2037,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             // A KEEP_TOGETHER group's image is premultiplied too. A drop shadow made on it as straight alpha added
             // its colour whole where its alpha was small: TGMC's jump shadow drew a light ring (scenes/ktshadow).
             ShaderInstance s = appearanceSystem.GetFilterShader(filterId, viewOverlay.RenderSourceLookup,
-                iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource || iconMetaData.TextureOverridePremultiplied);
+                iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource ||
+                iconMetaData.TextureOverridePremultiplied && filterId is not DreamFilterColor);
             if (!appearanceSystem.IsFilterReady(filterId)) {
                 _textureDirty = true; // Draw again once the filter's mask has loaded
                 DreamViewOverlay.RequestRedraw(); // And the map: the next frame is not held
@@ -2014,17 +2065,19 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 var target = renderTargetPool.Rent(pong.Size);
                 shadowH = target;
                 DreamViewOverlay.BlitInto(handle, target, h, DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero),
-                    pong.Texture, new Box2(Vector2.Zero, pong.Size), Color.Black.WithAlpha(0));
+                    source, new Box2(Vector2.Zero, pong.Size), Color.Black.WithAlpha(0));
                 s.SetParameter("shadow_h", target.Texture);
             }
 
-            for (var pass = 0; pass < passes; pass++) {
-                if (pass > 0)
-                    (ping, pong) = (pong, ping);
+            var final = i == last ? into : null;
 
-                // ping and pong are the same size
-                DreamViewOverlay.BlitInto(handle, ping, s, DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero),
-                    pong.Texture, new Box2(Vector2.Zero, pong.Size), Color.Black.WithAlpha(0));
+            for (var pass = 0; pass < passes; pass++) {
+                if (pass > 0) {
+                    (ping, pong) = (pong, ping);
+                    source = pong.Texture;
+                }
+
+                DrawFilter(viewOverlay, handle, s, source, ping, pass == passes - 1 && filterId.FilterType != "blur" ? final : null);
             }
 
             if (shadowH != null)
@@ -2034,19 +2087,28 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (filterId.FilterType == "blur") {
                 s = appearanceSystem.GetFilterShader(filterId with {FilterType = "blur_vertical"}, viewOverlay.RenderSourceLookup);
                 (ping, pong) = (pong, ping);
-
-                // ping and pong are the same size
-                DreamViewOverlay.BlitInto(handle, ping, s, DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero),
-                    pong.Texture, new Box2(Vector2.Zero, pong.Size), Color.Black.WithAlpha(0));
+                DrawFilter(viewOverlay, handle, s, pong.Texture, ping, final);
             }
 
             (ping, pong) = (pong, ping);
+            source = pong.Texture;
         }
 
         DreamViewOverlay.GpuTag(null);
         renderTargetPool.Return(ping);
-        TextureRenderOffset = -(pong.Texture.Size / 2 - frame.Size / 2) + shift;
-        return pong;
+        if (into == null)
+            return pong;
+        renderTargetPool.Return(pong);
+        return null;
+    }
+
+    /// <summary>Draws a filter into the next canvas, or into the plane master's render target if that's given</summary>
+    private void DrawFilter(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, ShaderInstance shader, Texture source, IRenderTexture canvas, IRenderTexture? final) {
+        // The plane has a margin of a tile that isn't in the render target
+        var offset = final != null ? TextureRenderOffset - new Vector2(viewOverlay.IconSize) : Vector2.Zero;
+        var target = final ?? canvas;
+        DreamViewOverlay.BlitInto(handle, target, shader, DreamViewOverlay.CreateRenderTargetFlipMatrix(target.Size, offset),
+            source, new Box2(Vector2.Zero, canvas.Size), Color.Black.WithAlpha(0));
     }
 
     /// <summary>

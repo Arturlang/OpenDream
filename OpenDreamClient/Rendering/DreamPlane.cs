@@ -186,6 +186,24 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         return true;
     }
 
+    /// <summary>Whether the master only filters the plane, so it doesn't need a pass for its colour or place</summary>
+    private bool FiltersOnly(DreamViewOverlay overlay) {
+        if (Master?.MainIcon?.Appearance?.Filters.Length is null or 0 || Master.NoFilters || !Enabled || !overlay.DirectPlaneFiltersOn ||
+            !Master.ColorMatrixToApply.Equals(ColorMatrix.Identity) || Master.AlphaToApply != 1f ||
+            Master.ColorToApply != Color.White || DreamViewOverlay.TransformsPlane(Master))
+            return false;
+
+        foreach (var sprite in Sprites) {
+            if (sprite.EngineLight)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Planes whose last filter was drawn straight into the master's render target (test probe)</summary>
+    public static long FilteredDirect;
+
     /// <summary>
     /// PERF-16 part 2, test probe "planepasses": full-view passes of planes since start: an empty plane's target
     /// cleared, icons straight into the master's target, icons into the plane's own target, the master's copy of it
@@ -374,7 +392,19 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             // Draw again, but with the color applied
             Texture? texture = null;
             var transformed = false;
-            if (Master != null && Enabled) {
+            if (FiltersOnly(overlay)) {
+                texture = Master!.MainIcon!.FilterPlane(overlay, handle, Master, mainRenderTarget.Texture, _temporaryRenderTarget);
+                if (texture == null) { // The last filter was drawn there already
+                    FilteredDirect++;
+                    if (Master.RenderTarget != null)
+                        overlay.NoteRenderTargetFilled(Master.RenderTarget, _temporaryRenderTarget);
+                    overlay.NotePlaneDrawn(this);
+                    _drawOverlay = null;
+                    _drawHandle = null;
+                    _drawTarget = null;
+                    return;
+                }
+            } else if (Master != null && Enabled) {
                 Master.TextureOverride = mainRenderTarget.Texture;
                 Master.TexelScale = overlay.TexelScaleOf(mainRenderTarget.Texture);
                 texture = Master.GetTexture(overlay, handle);

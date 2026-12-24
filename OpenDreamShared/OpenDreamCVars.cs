@@ -172,6 +172,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.kept_sort_verify", false, CVar.CLIENTONLY);
 
     /// <summary>
+    /// Draw the filters of a plane master straight from the plane into its render target, and leave out the ones that
+    /// don't change anything
+    /// </summary>
+    public static readonly CVarDef<bool> DirectPlaneFilters =
+        CVarDef.Create("opendream.direct_plane_filters", true, CVar.CLIENTONLY);
+
+    /// <summary>
     /// Client: draw the turfs a movable shows in its vis_contents (/tg/'s z_holders: the level below under the solid
     /// neighbours of a hole, seen at the hole's rim when the lower level is scaled). Off changes the picture at the rim
     /// of multi-z holes; for measurement and the user's choice.

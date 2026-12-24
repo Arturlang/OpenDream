@@ -59,6 +59,9 @@ internal sealed partial class DreamViewOverlay {
     private bool _planeHoldMain;
 
     private bool PlaneHoldOn => _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.PlaneHold);
+    /// <summary>Not in the second draw of the check, or for a map drawn at another scale</summary>
+    internal bool DirectPlaneFiltersOn => !_planeHoldReference && MapScale == 1 &&
+                                          _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DirectPlaneFilters);
     private bool PlaneHoldVerifyOn => PlaneHoldVerify || _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.PlaneHoldVerify);
 
     /// <summary>This frame has no keys: no plane is held in it, nor in the next one</summary>
