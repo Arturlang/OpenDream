@@ -161,6 +161,76 @@ public sealed partial class DMTests {
         obj.Delete();
     }
 
+    /// <summary>Objects with the same vars share them, and a change to one never shows in another</summary>
+    [Test]
+    public void SharedVarsNeverSeeEachOther() {
+        TestFiles(System.IO.Path.Join("List", "LazyEmptyList.dm"), DMTestFlags.NoError, -1);
+        Assert.That(_objectTree.TryGetTreeEntry("/datum/holder", out var type));
+        string[] names = ["a", "b", "c", "d", "e", "filled"];
+        var random = new Random(5);
+        var target = _objectTree.CreateObject(_objectTree.Datum);
+        DreamValue[] values = [new(1), new(2), new("text"), new(target), DreamValue.Null];
+        var objects = new DreamObject[60];
+        var models = new DreamValue[objects.Length, names.Length];
+        for (int i = 0; i < objects.Length; i++) {
+            objects[i] = _objectTree.CreateObject(type!);
+            for (int n = 0; n < names.Length; n++) {
+                models[i, n] = values[(i % 3 + n) % values.Length];
+                objects[i].SetVariable(names[n], models[i, n]);
+            }
+        }
+
+        var shared = 0;
+        for (int step = 0; step < 2000; step++) {
+            if (step % 100 == 0) {
+                _dreamMan.MemoryPacker.PackAll();
+                shared += _dreamMan.MemoryPacker.LastPass.SharedVars;
+            }
+
+            var (at, name) = (random.Next(objects.Length), random.Next(names.Length));
+            models[at, name] = values[random.Next(values.Length)];
+            objects[at].SetVariable(names[name], models[at, name]);
+            for (int i = 0; i < objects.Length; i++) {
+                for (int n = 0; n < names.Length; n++) {
+                    using var value = objects[i].GetVariable(names[n]);
+                    if (!value.Equals(models[i, n]))
+                        Assert.Fail($"step {step}: {names[n]} of {i} is {value}, not {models[i, n]}");
+                }
+            }
+        }
+
+        Assert.That(shared, Is.GreaterThan(50));
+        foreach (var obj in objects)
+            obj.Delete();
+        Assert.That(target.RefCount, Is.EqualTo(1));
+    }
+
+    /// <summary>A list that is made on the first read is made for that object only</summary>
+    [Test]
+    public void SharedVarsMakeListsApart() {
+        TestFiles(System.IO.Path.Join("List", "LazyEmptyList.dm"), DMTestFlags.NoError, -1);
+        Assert.That(_objectTree.TryGetTreeEntry("/datum/holder", out var type));
+        var objects = new DreamObject[20];
+        for (int i = 0; i < objects.Length; i++) {
+            objects[i] = _objectTree.CreateObject(type!);
+            objects[i].InitSpawn(new());
+            objects[i].SetVariable("filled", DreamValue.Null);
+        }
+
+        _dreamMan.MemoryPacker.PackAll();
+        Assert.That(_dreamMan.MemoryPacker.LastPass.SharedVars, Is.GreaterThanOrEqualTo(objects.Length - 1));
+        using var first = objects[0].GetVariable("a");
+        first.MustGetValueAsDreamList().AddValue(new DreamValue(1));
+        using var second = objects[1].GetVariable("a");
+        Assert.That(second, Is.Not.EqualTo(first));
+        Assert.That(second.MustGetValueAsDreamList().GetLength(), Is.Zero);
+        using var again = objects[0].GetVariable("a");
+        Assert.That(again, Is.EqualTo(first));
+        foreach (var obj in objects)
+            obj.Delete();
+        Assert.That(first.MustGetValueAsDreamList().RefCount, Is.EqualTo(2)); // first and again
+    }
+
     private sealed class ListModel {
         public readonly List<DreamValue> Items = new();
         public readonly List<(DreamValue Key, DreamValue Value)> Assoc = new();

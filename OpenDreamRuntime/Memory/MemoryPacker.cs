@@ -7,17 +7,26 @@ namespace OpenDreamRuntime.Memory;
 
 /// <summary>
 /// Goes over all objects a little each tick and gives back what they don't use: room for more items in lists, lists
-/// that are empty and only in one var, and the storage of lists with the same content (they share it until one is
-/// changed). Nothing a game can see changes.
+/// that are empty and only in one var, and the storage of lists with the same content and of objects with the same vars
+/// (they share it until one is changed). Nothing a game can see changes.
 /// </summary>
 public sealed class MemoryPacker(DreamRefManager refs) {
-    /// <summary>The last list and assoc table seen by hash. Of fixed size: a twin that has been pushed out is missed.</summary>
+    /// <summary>The last list, assoc table and object seen by hash. Of fixed size: a twin that has been pushed out is missed.</summary>
     internal sealed class Seen {
         private const int Bits = 17;
         private readonly DreamList?[] _items = new DreamList?[1 << Bits];
         private readonly AssocTable?[] _assocs = new AssocTable?[1 << Bits];
 
-        public int SharedItems, SharedAssocs, DroppedLists;
+        private readonly DreamObject?[] _vars = new DreamObject?[1 << Bits];
+
+        public int SharedItems, SharedAssocs, DroppedLists, SharedVars;
+
+        public ref DreamObject? FindVars(ReadOnlySpan<int> slots, ReadOnlySpan<DreamValue> values) {
+            var hash = 0;
+            for (var i = 0; i < slots.Length; i++)
+                hash = HashCode.Combine(hash, slots[i], values[i].SameHash());
+            return ref _vars[(uint)hash * 0x9E3779B1u >> 32 - Bits];
+        }
 
         public ref DreamList? FindItems(ReadOnlySpan<DreamValue> items) {
             var hash = items.Length;
@@ -40,7 +49,7 @@ public sealed class MemoryPacker(DreamRefManager refs) {
     public int Passes { get; private set; }
 
     /// <summary>What the last whole pass did</summary>
-    public (int SharedItems, int SharedAssocs, int DroppedLists, double Ms) LastPass { get; private set; }
+    public (int SharedItems, int SharedAssocs, int DroppedLists, int SharedVars, double Ms) LastPass { get; private set; }
 
     /// <summary>Works for about this long. Passes are minutes apart, sooner when many objects were made.</summary>
     public void Work(TimeSpan time) {
@@ -70,7 +79,7 @@ public sealed class MemoryPacker(DreamRefManager refs) {
     }
 
     private void EndPass() {
-        LastPass = (_seen!.SharedItems, _seen.SharedAssocs, _seen.DroppedLists, _passTicks * 1000.0 / Stopwatch.Frequency);
+        LastPass = (_seen!.SharedItems, _seen.SharedAssocs, _seen.DroppedLists, _seen.SharedVars, _passTicks * 1000.0 / Stopwatch.Frequency);
         Passes++;
         _passTicks = 0;
         _objects = null;
@@ -88,7 +97,7 @@ public sealed class MemoryPacker(DreamRefManager refs) {
 
     private static void PackOne(DreamObject obj, Seen seen) {
         if (obj is not DreamList list)
-            seen.DroppedLists += obj.PackVars();
+            seen.DroppedLists += obj.PackVars(seen);
         else if (list.GetType() == typeof(DreamList))
             list.Pack(seen);
     }

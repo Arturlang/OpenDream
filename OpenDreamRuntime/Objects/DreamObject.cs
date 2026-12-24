@@ -48,7 +48,7 @@ public class DreamObject {
     // A byte for all, as the bools above leave room for one
     private State _state;
 
-    /// <summary>For a list: other lists have the same array of items</summary>
+    /// <summary>Other lists have the same array of items, or other objects the same arrays of vars: not to change in place</summary>
     private protected bool SharesStorage {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         get => (_state & State.SharesStorage) != 0;
@@ -244,6 +244,7 @@ public class DreamObject {
         _varSlots = null;
         StoredValues = null;
         StoredCount = 0;
+        SharesStorage = false;
         if (_rare?.VarsList is { } varsList) {
             varsList.DecRef();
             varsList.Delete();
@@ -432,6 +433,9 @@ public class DreamObject {
         }
 
         // Two arrays, 24 bytes of header each
+        if (SharesStorage)
+            return (0, lists);
+
         return (48 + _varSlots.Length * sizeof(int) + StoredValues.Length * (long)Unsafe.SizeOf<DreamValue>(), lists);
     }
 
@@ -500,6 +504,11 @@ public class DreamObject {
 
         // The arrays are kept: a turf that changed type is given variables again at once.
         StoredCount = 0;
+        if (SharesStorage) {
+            _varSlots = null;
+            StoredValues = null;
+            SharesStorage = false;
+        }
     }
 
     /// <summary>Gives another object of the same definition each var this one set (a turf that moves to a ship)</summary>
@@ -684,6 +693,9 @@ public class DreamObject {
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private DreamValue MakeEmptyList(int index) {
+        if (SharesStorage)
+            OwnVars();
+
         // The var takes over the reference
         var value = new DreamValue(ObjectTree.CreateList());
         StoredValues![index] = value;
@@ -707,30 +719,78 @@ public class DreamObject {
     /// <summary>
     /// Takes empty lists that only a var of this object holds out of the vars again, and gives back room for more vars.
     /// </summary>
+    /// <remarks>
+    /// Objects with the same vars set to the same values then have one set of arrays: a map has hundreds of thousands of
+    /// turfs that differ in nothing but their place. An object copies them before it changes a var.
+    /// </remarks>
     /// <returns>How many lists</returns>
-    internal int PackVars() {
+    internal int PackVars(Memory.MemoryPacker.Seen seen) {
+        if (_varSlots == null)
+            return 0;
+
         var dropped = 0;
-        for (var i = 0; _varSlots != null && i < StoredCount; i++) {
+        for (var i = 0; i < StoredCount; i++) {
             var value = StoredValues![i];
             if (value.Type != DreamValue.DreamValueType.DreamObject || value.GetRawDreamObject() is not DreamList { IsPlainEmpty: true })
                 continue;
 
+            // In place is fine: if other objects shared these vars, they'd have references to the list too
             StoredValues[i] = default;
             value.DecRef();
             dropped++;
         }
 
-        // Room for one more var isn't worth the copy
-        if (_varSlots != null && _varSlots.Length > StoredCount + 1) {
-            Array.Resize(ref _varSlots, StoredCount);
-            Array.Resize(ref StoredValues, StoredCount);
-            if (StoredCount == 0) {
-                _varSlots = null;
-                StoredValues = null;
-            }
+        if (StoredCount == 0) {
+            _varSlots = null;
+            StoredValues = null;
+            return dropped;
+        }
+
+        ref var twin = ref seen.FindVars(_varSlots.AsSpan(0, StoredCount), StoredValues.AsSpan(0, StoredCount));
+        if (twin == null || twin.Deleted || !HasSameVars(twin)) {
+            // Room for one more var isn't worth the copy
+            if (_varSlots.Length > StoredCount + 1)
+                TrimVars();
+            twin = this;
+        } else if (!ReferenceEquals(twin._varSlots, _varSlots)) {
+            twin.TrimVars();
+            twin.SharesStorage = true;
+            _varSlots = twin._varSlots;
+            StoredValues = twin.StoredValues;
+            SharesStorage = true;
+            seen.SharedVars++;
         }
 
         return dropped;
+    }
+
+    private void TrimVars() {
+        if (_varSlots!.Length == StoredCount)
+            return;
+
+        Array.Resize(ref _varSlots, StoredCount);
+        Array.Resize(ref StoredValues, StoredCount);
+    }
+
+    private bool HasSameVars(DreamObject other) {
+        if (StoredCount != other.StoredCount || other._varSlots == null)
+            return false;
+        if (ReferenceEquals(_varSlots, other._varSlots))
+            return true;
+
+        for (var i = 0; i < StoredCount; i++) {
+            if (_varSlots![i] != other._varSlots[i] || !StoredValues![i].IsSameAs(other.StoredValues![i]))
+                return false;
+        }
+
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void OwnVars() {
+        _varSlots = (int[])_varSlots!.Clone();
+        StoredValues = (DreamValue[])StoredValues!.Clone();
+        SharesStorage = false;
     }
 
     private protected bool HasRareFields => _rare != null;
@@ -751,6 +811,9 @@ public class DreamObject {
 
     /// <summary>index is from IndexOfSlot(). Takes over the reference that value is.</summary>
     private void StoreSlot(int slot, int index, DreamValue value) {
+        if (SharesStorage)
+            OwnVars();
+
         if (index >= 0) {
             StoredValues![index].DecRef();
             StoredValues[index] = value;
