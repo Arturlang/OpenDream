@@ -70,6 +70,21 @@
   path: "/Shaders/griderase_shape.swsl"
 
 - type: shader
+  id: ship_shadow
+  kind: source
+  path: "/Shaders/shipshadow.swsl"
+
+- type: shader
+  id: ship_shadow_shape
+  kind: source
+  path: "/Shaders/shipshadow_shape.swsl"
+
+- type: shader
+  id: ship_fade
+  kind: source
+  path: "/Shaders/shipfade.swsl"
+
+- type: shader
   id: blend_multiply
   kind: source
   path: "/Shaders/blendmultiply.swsl"

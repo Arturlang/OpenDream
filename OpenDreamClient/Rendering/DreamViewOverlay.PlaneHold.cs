@@ -109,7 +109,8 @@ internal sealed partial class DreamViewOverlay {
     /// (DreamPlane.Draw calls this after DrawRenderSourcesOf).
     /// </summary>
     internal bool CanHoldPlane(DreamPlane plane, int planeIndex) {
-        if (!_planeHoldMain)
+        // The keys don't show the ships' shadows
+        if (!_planeHoldMain || HasShipShadows || _hadShadows || ShipsFade)
             return false;
         if (!_planeHoldOn || _planeHoldReference || !plane.HoldValid || !plane.HasHeldTarget && plane.Master?.RenderTarget is { Length: > 0 }) {
             Why(PlaneHoldWhy, !_planeHoldOn ? "off" : !plane.HoldValid ? "no image" : "pool target");

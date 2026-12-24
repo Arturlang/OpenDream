@@ -1,0 +1,10 @@
+// A plane with a ship that fades out: a mix of the plane without the ships and with them (TEXTURE)
+light_mode unshaded;
+blend_mode none;
+
+uniform sampler2D without;
+uniform highp float part;
+
+void fragment() {
+    COLOR = mix(texture(without, UV), texture(TEXTURE, UV), part);
+}

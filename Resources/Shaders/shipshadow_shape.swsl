@@ -1,0 +1,9 @@
+// The hull tiles of a ship in the shadow image (DreamViewOverlay.DrawShadowMask). The alpha is how much light is
+// left: it's the one channel with no sRGB conversion.
+light_mode unshaded;
+blend_mode none;
+#include "/Shaders/freevertex.swsl"
+
+void fragment() {
+    COLOR = vec4(vec3(MODULATE.a), 1.0);
+}

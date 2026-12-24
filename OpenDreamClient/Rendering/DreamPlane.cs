@@ -374,6 +374,9 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         _drawWorldAABB = worldAABB;
         _drawTarget = target;
         _drawDirect = direct;
+        _drawShadow = overlay.HasShipShadows && TakesShadow();
+        if (_drawShadow)
+            overlay.DrawShadowMask(handle, (Vector2i)((worldAABB.Size + new Vector2(2)) * overlay.IconSize), -worldAABB.BottomLeft + Vector2.One);
         handle.RenderInRenderTarget(target, _drawSprites ??= DrawSprites, new Color());
         if (_fillAfter) {
             _fillAfter = false;
@@ -438,12 +441,25 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     private DrawingHandleWorld? _drawHandle;
     private Box2 _drawWorldAABB;
     private IRenderTexture? _drawTarget;
-    private bool _drawDirect, _copyTransformed, _fillAfter;
+    private bool _drawDirect, _drawShadow, _copyTransformed, _fillAfter;
     private RendererMetaData? _fovAfter;
     private Vector2 _fovOffset;
     private Vector2i _fovSize;
     private Texture? _copyTexture;
     private Action? _drawSprites, _drawCopy;
+
+    /// <summary>A ship's shadow darkens the ground and what stands on it: not the light, and nothing that's blended
+    /// into the map some other way</summary>
+    private bool TakesShadow() {
+        if (Master != null && Master.BlendMode is not (BlendMode.Default or BlendMode.Overlay))
+            return false;
+        foreach (var sprite in Sprites) {
+            if (sprite.EngineLight)
+                return false;
+        }
+
+        return true;
+    }
 
     private void DrawSprites() {
         var overlay = _drawOverlay!;
@@ -460,15 +476,33 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         var targetSize = overlay.NativeSize(target.Size);
         // Shuttles hide the host under them on every plane: the host's world sprites sort first, then erase
         var erase = overlay.HasGridFootprints;
+        var shadow = _drawShadow;
         var hostDrawn = false;
+        IRenderTexture? withoutShips = null;
         _besideHull.Clear();
         var besideAt = 0;
         foreach (var sprite in Sprites) {
-            if (erase) {
+            if (withoutShips != null && sprite.IsScreen) {
+                overlay.DrawShipFade(handle, target, withoutShips);
+                withoutShips = null;
+            }
+
+            if (erase || shadow) {
                 if (sprite.IsScreen || sprite.GridRank > 0) {
-                    if (hostDrawn)
+                    if (hostDrawn && shadow)
+                        overlay.DrawShadows(handle, targetSize, positionOffset);
+                    if (erase && overlay.ShipsFade)
+                        withoutShips = overlay.CopyPlane(handle, target);
+                    if (hostDrawn && erase)
                         overlay.EraseUnderGrids(handle, targetSize, positionOffset, shipFollows: sprite.GridRank > 0);
-                    erase = false;
+                    if (withoutShips != null && sprite.IsScreen) {
+                        overlay.DrawShipFade(handle, target, withoutShips);
+                        withoutShips = null;
+                    }
+
+                    erase = shadow = false;
+                } else if (!erase) {
+                    hostDrawn = true;
                 } else if (overlay.ReachesOverHull(sprite)) {
                     // Its own tile is beside the hull: not erased, drawn by layer among the ship's sprites
                     _besideHull.Add(sprite);
@@ -483,10 +517,18 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             DrawOne(overlay, handle, targetSize, positionOffset, sprite);
         }
 
-        if (erase && hostDrawn)
+        if (shadow && hostDrawn)
+            overlay.DrawShadows(handle, targetSize, positionOffset);
+        if (erase && hostDrawn) {
+            if (overlay.ShipsFade)
+                withoutShips = overlay.CopyPlane(handle, target);
             overlay.EraseUnderGrids(handle, targetSize, positionOffset);
+        }
+
         while (besideAt < _besideHull.Count)
             DrawOne(overlay, handle, targetSize, positionOffset, _besideHull[besideAt++]);
+        if (withoutShips != null)
+            overlay.DrawShipFade(handle, target, withoutShips);
         _besideHull.Clear();
     }
 
@@ -589,7 +631,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
             // The host under a shuttle is hidden (DreamViewOverlay.EraseUnderGrids), but the mouse map has every plane
             // in one image: a host sprite there can cover the ship. The mouse then takes the ship's own mouse map.
-            if (shipOnly && (sprite.GridRank == 0 || sprite.IsScreen))
+            if (shipOnly && (sprite.GridRank <= 0 || sprite.IsScreen))
                 continue;
 
             if (sprite.BakedLayer != null) {

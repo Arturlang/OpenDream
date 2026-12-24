@@ -1,0 +1,7 @@
+// A ship's shadow on what a plane has so far. The texture is 1 in the light; the plane's alpha stays.
+light_mode unshaded;
+blend_mode multiply;
+
+void fragment() {
+    COLOR = vec4(texture(TEXTURE, UV).rgb, 1.0);
+}

@@ -538,8 +538,8 @@ internal partial class DreamViewOverlay {
                 return opaque;
             });
             _rayGridIndex[owner] = index;
-            if (!rays && _levelSystem.IsHosted(owner) && _levelSystem.IsSightMoving(owner)) {
-                // BYOND's mode: a moving ship's walls hide nothing
+            if ((!rays && _levelSystem.IsHosted(owner) && _levelSystem.IsSightMoving(owner)) || HeightApart(owner)) {
+                // BYOND's mode: a moving ship's walls hide nothing. Nor do walls at another height than the eye's.
                 _raySight.SetOpaqueBox(index, 1, 1, 0, 0);
             } else if (_levelSystem.IsHosted(owner)) {
                 var b = comp.LocalAABB;
@@ -605,14 +605,17 @@ internal partial class DreamViewOverlay {
             if (!_otherGridFrames.TryGetValue(uid, out var frame))
                 return _raySight.AddGrid(0, 0, 0, 0, 0, opaque);
             var m = frame.ToView;
-            return _raySight.AddGrid(m.M31, m.M32, MathF.Atan2(m.M12, m.M11) * 180 / MathF.PI, 0, 0, opaque);
+            return _raySight.AddGrid(m.M31, m.M32, MathF.Atan2(m.M12, m.M11) * 180 / MathF.PI, 0, 0, opaque, ScaleOf(m));
         }
 
         if (!_levelSystem.IsHosted(uid))
             return _raySight.AddGrid(0, 0, 0, 0, 0, opaque);
         var (x, y, angle, px, py) = _levelSystem.GetSightPose(uid);
-        return _raySight.AddGrid(x, y, angle, px, py, opaque);
+        return _raySight.AddGrid(x, y, angle, px, py, opaque, HeightLook(uid).Scale);
     }
+
+    /// <summary>The grid is higher or lower than the eye's</summary>
+    private bool HeightApart(EntityUid grid) => _otherGridFrames.TryGetValue(grid, out var frame) && ScaleOf(frame.ToView) != 1;
 
     /// <summary>The most a tile of another grid is away from where it is drawn, in the poses the last ray sight used
     /// (test probe)</summary>
@@ -624,7 +627,7 @@ internal partial class DreamViewOverlay {
             return Matrix3x2.Identity;
         var (x, y, angle, px, py) = _levelSystem.GetSightPose(uid);
         var turn = Matrix3x2.CreateRotation(angle * MathF.PI / 180);
-        return Matrix3x2.CreateTranslation(-px, -py) * turn * Matrix3x2.CreateTranslation(x, y);
+        return Matrix3x2.CreateTranslation(-px, -py) * Matrix3x2.CreateScale(HeightLook(uid).Scale) * turn * Matrix3x2.CreateTranslation(x, y);
     }
 
     /// <summary>How far the other grids' tiles in the server's poses are from where they are drawn (their box corners)</summary>
@@ -646,7 +649,8 @@ internal partial class DreamViewOverlay {
 
     /// <summary>Tile pos of another grid is seen (RaySight of the last tile visibility, by the picture's rule)</summary>
     private bool RayTileSeen(EntityUid grid, Vector2 pos) {
-        if (_raySeeAll)
+        // A ship up in the air is seen over the walls on the ground
+        if (_raySeeAll || (HeightApart(grid) && ScaleOf(_otherGridFrames[grid].ToView) > 1))
             return true;
         if (!_raySightReady || !_rayGridIndex.TryGetValue(grid, out var index))
             return false;

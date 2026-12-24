@@ -212,8 +212,65 @@ public sealed partial class GridGlideSystem : EntitySystem {
 
     private static Vector2 PivotAt(Glide glide, Vector2 position, Angle rotation) => position + rotation.RotateVec(glide.Pivot);
 
+    #region Height
+    private sealed class HeightGlide {
+        public float From, To;
+        public int HostZ;
+        public TimeSpan Start;
+    }
+
+    private readonly Dictionary<EntityUid, HeightGlide> _heights = new();
+    private readonly List<EntityUid> _heightsGone = new();
+
+    /// <summary>The height a flying grid is drawn at now: a state's height is reached a tick after it came</summary>
+    public float DrawnHeight(EntityUid uid) {
+        if (_heights.TryGetValue(uid, out var glide))
+            return HeightNow(glide);
+        return _levelSystem.TryGetLevel(uid, out var level) && level.HostZ != 0 ? level.Height.Value : 0;
+    }
+
+    private float HeightNow(HeightGlide glide) {
+        var part = (float)Math.Clamp((_gameTiming.RealTime - glide.Start).TotalSeconds / TickLength, 0, 1);
+        return glide.From + (glide.To - glide.From) * part;
+    }
+
+    private void UpdateHeights() {
+        foreach (var uid in _heights.Keys) {
+            if (!_levelSystem.TryGetLevel(uid, out _))
+                _heightsGone.Add(uid);
+        }
+
+        foreach (var uid in _heightsGone)
+            _heights.Remove(uid);
+        _heightsGone.Clear();
+
+        var query = EntityQueryEnumerator<DreamLevelComponent>();
+        while (query.MoveNext(out var uid, out var level)) {
+            if (!_heights.TryGetValue(uid, out var glide)) {
+                if (level.HostZ != 0)
+                    _heights[uid] = new HeightGlide { From = level.Height.Value, To = level.Height.Value, HostZ = level.HostZ };
+                continue;
+            }
+
+            // Another level: the top of one is the bottom of the next, nothing to glide
+            if (glide.HostZ != level.HostZ) {
+                glide.HostZ = level.HostZ;
+                glide.From = glide.To = level.Height.Value;
+                continue;
+            }
+
+            if (glide.To == level.Height.Value)
+                continue;
+            glide.From = HeightNow(glide);
+            glide.To = level.Height.Value;
+            glide.Start = _gameTiming.RealTime;
+        }
+    }
+    #endregion
+
     public override void FrameUpdate(float frameTime) {
         UpdateClock();
+        UpdateHeights();
         var lastTick = (double)_gameTiming.LastRealTick.Value;
         for (var i = _glides.Count - 1; i >= 0; i--) {
             var glide = _glides[i];

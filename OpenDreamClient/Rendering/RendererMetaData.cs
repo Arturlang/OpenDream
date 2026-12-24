@@ -115,8 +115,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public Matrix3x2? GridToView;
     /// <summary>The grid the sprite is on (turf sprites too), invalid for screen objects</summary>
     public EntityUid GridUid;
-    /// <summary>Order of grids within a plane: a grid on another level's map draws over that level</summary>
+    /// <summary>Order of grids within a plane: a grid on another level's map draws over that level. Under 0: a level
+    /// further down, seen from on board (DreamViewOverlay.PlaceBelowSprites)</summary>
     public int GridRank;
+    /// <summary>Seen through that many open turfs, on a level further down</summary>
+    public int LevelsDown;
 
     public bool IsPlaneMaster => (AppearanceFlags & AppearanceFlags.PlaneMaster) != 0;
     public bool HasRenderSource => !string.IsNullOrEmpty(RenderSource);
@@ -198,6 +201,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         GridToView = null;
         GridUid = EntityUid.Invalid;
         GridRank = 0;
+        LevelsDown = 0;
         Flick = null;
     }
 
@@ -252,6 +256,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         GridToView = o.GridToView;
         GridUid = o.GridUid;
         GridRank = o.GridRank;
+        LevelsDown = o.LevelsDown;
     }
 
     public Texture? GetTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle) {

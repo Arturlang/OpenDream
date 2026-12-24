@@ -96,7 +96,10 @@ internal sealed partial class DreamViewOverlay {
 
     private PixelArt PixelArtFor(RendererMetaData sprite, Matrix3x2? gridPixels) {
         var free = gridPixels is { } grid && !IsUpright(grid);
-        if (!SmoothRotate || !NeedsPixelArt(sprite, gridPixels))
+        // A ship that climbs passes through all sizes: with plain sampling its pixels would crawl, so the filter is
+        // on without the option too
+        var resized = free && ScaleOf(gridPixels!.Value) != 1;
+        if (!resized && (!SmoothRotate || !NeedsPixelArt(sprite, gridPixels)))
             return new PixelArt(false, 0, free);
         return new PixelArt(true, gridPixels == null ? PixelArt.All : GridSpriteSides(sprite), free);
     }
@@ -137,6 +140,9 @@ internal sealed partial class DreamViewOverlay {
             grid.M31 = grid.M32 = 0;
             linear *= grid;
         }
+
+        if (sprite.GridToView is { } size && ScaleOf(size) != 1)
+            return true;
 
         const float epsilon = 0.001f;
         var axis = MathF.Abs(linear.M12) < epsilon && MathF.Abs(linear.M21) < epsilon;
