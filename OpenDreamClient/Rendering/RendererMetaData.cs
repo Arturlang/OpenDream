@@ -58,6 +58,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
 
     /// <summary>In the map's kept list (DreamViewOverlay.KeptList), or removed from it but not recycled yet</summary>
     public bool InList, Gone;
+    /// <summary>What it showed in the last hold check, for the ones in the list</summary>
+    internal DreamViewOverlay.ListMark HoldMark;
 
     public Texture? TextureOverride { get => Drawn.TextureOverride; set => Drawn.TextureOverride = value; }
     // The texture this sprite drew this frame. The mouse map uses it. Not on MainIcon: a maptext sprite shares the

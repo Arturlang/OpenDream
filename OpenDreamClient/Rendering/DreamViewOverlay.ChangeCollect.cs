@@ -310,7 +310,9 @@ internal sealed partial class DreamViewOverlay {
         }
 
         if (near) {
-            _changeNoted = true;
+            // What isn't in the list is compared in full
+            if (_tracks.TryGetValue(uid, out var known) && known.Entry != null)
+                _changeNoted = true;
             EntitiesInView.Add(uid);
             AddTrack(uid, sprite);
             return;

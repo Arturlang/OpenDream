@@ -3,12 +3,14 @@ namespace OpenDreamClient.Rendering;
 // Decides if a frame can show the last image again without comparing every sprite. The sprites in the kept list only
 // change with the list, with a change we were told about, or with the frames of their icon.
 internal sealed partial class DreamViewOverlay {
-    private readonly record struct ListMark(DreamIcon? Icon, object? Dmi, int Frame, bool Moving);
+    internal readonly record struct ListMark(DreamIcon? Icon, object? Dmi, int Frame, bool Moving);
 
     private KeyBuffer _looseKeys = new(), _looseKeysLast = new();
     private readonly List<int> _looseAt = new(), _looseAtLast = new();
-    private readonly List<ListMark> _listMarks = new();
-    private readonly List<int> _listClocks = new();
+    /// <summary>The sprites in the list whose icon has more than one frame</summary>
+    private readonly List<RendererMetaData> _listClocks = new();
+    /// <summary>Sprites put in the list since the last check</summary>
+    private readonly List<RendererMetaData> _listNew = new();
     private int _listVersion, _holdListVersion;
     /// <summary>Something in view may have changed in a way that the kept list doesn't show, like a loaded icon file</summary>
     private bool _changeNoted;
@@ -49,17 +51,23 @@ internal sealed partial class DreamViewOverlay {
         for (var i = 0; same && i < _looseAt.Count; i++)
             same = _looseAt[i] == _looseAtLast[i];
 
-        if (!_holdReady || _changeNoted || _holdListVersion != _listVersion) {
+        if (!_holdReady || _changeNoted) {
             same &= MarkList();
         } else {
-            foreach (var at in _listClocks) {
-                var mark = MarkOf(_listAll[at]);
-                if (mark == _listMarks[at])
+            if (_holdListVersion != _listVersion)
+                _listClocks.RemoveAll(static sprite => sprite.Gone);
+            foreach (var sprite in _listClocks)
+                same &= Mark(sprite);
+            foreach (var sprite in _listNew) {
+                if (sprite.Gone)
                     continue;
-                _listMarks[at] = mark;
-                same = false;
+                Mark(sprite);
+                if (sprite.MainIcon is { StateFrames: > 1 })
+                    _listClocks.Add(sprite);
             }
         }
+
+        _listNew.Clear();
 
         _holdReady = true;
         _holdListVersion = _listVersion;
@@ -70,26 +78,25 @@ internal sealed partial class DreamViewOverlay {
         ? new ListMark(icon, icon.DMI, icon.AnimationFrame, icon.ShowsMovementState)
         : default;
 
+    /// <returns>Whether the sprite looks like it did the last time</returns>
+    private static bool Mark(RendererMetaData sprite) {
+        var mark = MarkOf(sprite);
+        if (mark == sprite.HoldMark)
+            return true;
+        sprite.HoldMark = mark;
+        return false;
+    }
+
     /// <returns>Whether the whole list looks like it did the last time</returns>
     private bool MarkList() {
-        var same = _listMarks.Count == _listAll.Count;
+        var same = true;
         _listClocks.Clear();
-        for (var i = 0; i < _listAll.Count; i++) {
-            var sprite = _listAll[i];
-            var mark = MarkOf(sprite);
-            if (i < _listMarks.Count) {
-                same &= mark == _listMarks[i];
-                _listMarks[i] = mark;
-            } else {
-                _listMarks.Add(mark);
-            }
-
+        foreach (var sprite in _listAll) {
+            same &= Mark(sprite);
             if (sprite.MainIcon is { StateFrames: > 1 })
-                _listClocks.Add(i);
+                _listClocks.Add(sprite);
         }
 
-        if (_listMarks.Count > _listAll.Count)
-            _listMarks.RemoveRange(_listAll.Count, _listMarks.Count - _listAll.Count);
         return same;
     }
 }

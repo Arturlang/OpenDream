@@ -533,6 +533,8 @@ internal sealed partial class DreamViewOverlay {
 
         _listVersion++;
         ListPutIn += _listAdds.Count;
+        if (_changesOn && _holdReady)
+            _listNew.AddRange(_listAdds);
         ListTakenOut += _listGone;
         _listAdds.Sort();
         // The removed ones might still be in use by the last drawn frame
