@@ -87,6 +87,22 @@ public sealed class RaySightTests {
     }
 
     [Test]
+    public void LargerShip() {
+        // A ship up in the air, drawn twice as large about its middle: the tile 2 from its middle is 4 away
+        var sight = new RaySight();
+        sight.AddGrid(0, 0, 0, 0, 0, Walls((3, 3)));
+        sight.AddGrid(10, 0, 90, 5, 5, Walls(), 2);
+        sight.SetEye(0, 0, 0);
+        var (wx, wy) = sight.ToWorld(1, 7, 5);
+        Assert.That(wx, Is.EqualTo(10).Within(1e-9));
+        Assert.That(wy, Is.EqualTo(4).Within(1e-9));
+        Assert.That(sight.Seen(1, 7, 5), Is.True);
+        // Ship tile 7.5,7.5 is at 5,5, right behind the wall at 3,3
+        Assert.That(sight.ToWorld(1, 7.5, 7.5).X, Is.EqualTo(5).Within(1e-9));
+        Assert.That(sight.ToWorld(1, 7.5, 7.5).Y, Is.EqualTo(5).Within(1e-9));
+    }
+
+    [Test]
     public void TurnedShipWall() {
         // A ship turned 90 degrees (counterclockwise) about pivot 0,0 at world 5,0: its tile 0,1 is at world 4,0
         var sight = new RaySight();

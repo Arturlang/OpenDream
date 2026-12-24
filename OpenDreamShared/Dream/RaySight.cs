@@ -70,7 +70,7 @@ public sealed partial class RaySight {
     public delegate bool OpaqueAt(int x, int y);
 
     private sealed class Grid {
-        public double PosX, PosY, PivotX, PivotY, Cos, Sin;
+        public double PosX, PosY, PivotX, PivotY, Cos, Sin, Scale;
         public OpaqueAt Opaque = null!;
         /// <summary>The box round its opaque tiles (tile indices), when known; a line that misses it is not walked</summary>
         public bool HasBox;
@@ -126,12 +126,14 @@ public sealed partial class RaySight {
     /// Adds a grid and gives its index. Pose: a point p of the grid is at rotate(angle) * (p - pivot) + position in the
     /// world (angle in degrees, counterclockwise); a level that does not move is position 0, pivot 0, angle 0.
     /// </summary>
-    public int AddGrid(float posX, float posY, float angleDegrees, float pivotX, float pivotY, OpaqueAt opaque) {
+    /// <param name="scale">How much larger its tiles are than the world's (a ship at another height)</param>
+    public int AddGrid(float posX, float posY, float angleDegrees, float pivotX, float pivotY, OpaqueAt opaque, float scale = 1) {
         var g = _free.Count > 0 ? _free.Pop() : new Grid();
         g.PosX = posX;
         g.PosY = posY;
         g.PivotX = pivotX;
         g.PivotY = pivotY;
+        g.Scale = scale;
         var a = angleDegrees * Math.PI / 180;
         (g.Sin, g.Cos) = Math.SinCos(a);
         if (angleDegrees == 0) {
@@ -461,12 +463,12 @@ public sealed partial class RaySight {
     public (double X, double Y) ToWorld(int grid, double x, double y) => ToWorld(_grids[grid], x, y);
 
     private static (double X, double Y) ToWorld(Grid g, double x, double y) {
-        double dx = x - g.PivotX, dy = y - g.PivotY;
+        double dx = (x - g.PivotX) * g.Scale, dy = (y - g.PivotY) * g.Scale;
         return (g.PosX + dx * g.Cos - dy * g.Sin, g.PosY + dx * g.Sin + dy * g.Cos);
     }
 
     private static (double X, double Y) ToGrid(Grid g, double wx, double wy) {
-        double dx = wx - g.PosX, dy = wy - g.PosY;
+        double dx = (wx - g.PosX) / g.Scale, dy = (wy - g.PosY) / g.Scale;
         return (g.PivotX + dx * g.Cos + dy * g.Sin, g.PivotY - dx * g.Sin + dy * g.Cos);
     }
 
