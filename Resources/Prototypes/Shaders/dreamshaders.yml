@@ -294,6 +294,11 @@
   path: "/Shaders/engine_light14_sub.swsl"
 
 - type: shader
+  id: engine_light_kept
+  kind: source
+  path: "/Shaders/engine_light_kept.swsl"
+
+- type: shader
   id: engine_glow
   kind: source
   path: "/Shaders/engine_glow.swsl"

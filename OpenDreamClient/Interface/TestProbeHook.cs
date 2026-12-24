@@ -1528,6 +1528,47 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "keptlight": {
+                        // keptlight [reset|break lights|walls|off|dump]: kept static light counters, break makes it miss
+                        // changes, dump writes the pictures of the next frame that differs into keptlight/
+                        if (parts.Length > 3 && parts[2] == "break") {
+                            SetSwitch("KeptLightSources.Break", KeptLightSources.Break, v => KeptLightSources.Break = v, parts[3] == "lights");
+                            SetSwitch("KeptLightWalls.Break", KeptLightWalls.Break, v => KeptLightWalls.Break = v, parts[3] == "walls");
+                        }
+
+                        if (parts.Length > 2 && parts[2] == "reset") {
+                            DreamViewOverlay.KeptLightVerified = DreamViewOverlay.KeptLightDiffer = 0;
+                            DreamViewOverlay.KeptLightOff1 = DreamViewOverlay.KeptLightPixels = 0;
+                            DreamViewOverlay.KeptLightWorst = 0;
+                            DreamViewOverlay.KeptLightLastDiffer = null;
+                            DreamViewOverlay.KeptLightFallback.Clear();
+                        }
+
+                        if (parts.Length > 2 && parts[2] == "dump") {
+                            DreamViewOverlay.KeptLightDump = (kept, full) => {
+                                resources.UserData.CreateDir(root / "keptlight");
+                                using var a = resources.UserData.Open(root / "keptlight" / "kept.png", FileMode.Create);
+                                kept.SaveAsPng(a);
+                                using var b = resources.UserData.Open(root / "keptlight" / "full.png", FileMode.Create);
+                                full.SaveAsPng(b);
+                            };
+                        }
+
+                        var keptLightFallback = new Dictionary<string, object?>();
+                        foreach (var (k, v) in DreamViewOverlay.KeptLightFallback)
+                            keptLightFallback[k] = v;
+                        Write(resources, root, id, new() {
+                            ["on"] = cfg.GetCVar(OpenDreamCVars.LightKeep), ["verify"] = cfg.GetCVar(OpenDreamCVars.LightKeepVerify),
+                            ["verified"] = DreamViewOverlay.KeptLightVerified, ["differ"] = DreamViewOverlay.KeptLightDiffer,
+                            ["worst"] = DreamViewOverlay.KeptLightWorst, ["last"] = DreamViewOverlay.KeptLightLastDiffer,
+                            ["pixels_off"] = DreamViewOverlay.KeptLightOff1, ["pixels"] = DreamViewOverlay.KeptLightPixels,
+                            ["frames"] = DreamViewOverlay.KeptLightFrames, ["cells"] = DreamViewOverlay.KeptLightCellsDrawn,
+                            ["quads"] = DreamViewOverlay.KeptLightQuads, ["live"] = DreamViewOverlay.KeptLightLive,
+                            ["lights"] = DreamViewOverlay.Lights14Drawn, ["fallback"] = keptLightFallback,
+                            ["frames_rendered"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
                     case "holdskip": {
                         // holdskip on|off|get: hold keys skipped while the view moves (PERF-16; off: keys each frame)
                         if (parts.Length > 2 && parts[2] != "get")

@@ -1,4 +1,6 @@
 // PERF-11 C: a static light added to the light plane (the SS14 look). See engine_light14_body.swsl.
 // Inset with an alpha of 0 skips the clear parts, or the light plane's multiply would darken what the game doesn't light
 blend_mode inset;
+light_mode unshaded;
+const highp float outAlpha = 0.0;
 #include "/Shaders/engine_light14_body.swsl"

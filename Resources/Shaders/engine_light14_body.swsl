@@ -1,6 +1,5 @@
 // The Cast shadows look: one static light per pixel, added to (or taken from) the light the layers left black.
 // Averages tg's falloff over 8 points around the pixel, since tg only calculates it at tile corners.
-light_mode unshaded;
 
 uniform highp vec2 center; // the light, view tiles
 uniform highp vec2 origin; // where its shadows are cast from: the centre, kept inside its own tile
@@ -10,6 +9,7 @@ uniform highp float height;
 uniform highp float cone; // the fan's whole angle in degrees; 360 or more: none
 uniform highp float dirAngle; // the fan's middle, degrees clockwise from north in the view
 uniform highp vec4 lightColor; // colour times |power|
+uniform highp float pixels; // pixels in a tile, 0 when they don't line up with the tiles (a turned camera)
 uniform highp float lightSoft; // half the length of the light's line when feathering, 0 for hard shadows
 #include "/Shaders/engine_walls.swsl"
 
@@ -34,6 +34,10 @@ highp float falloffAt(highp vec2 d) {
 void fragment() {
     // UV.y goes up the map here (the quad is drawn into a flipped render target)
     highp vec2 p = center - vec2(extent) + UV * 2.0 * extent;
+    // Interpolating UV is slightly off depending on where the quad is, and a ray past a wall's corner then lands on
+    // either side of it. Use the exact middle of the pixel so that the light doesn't change with the view.
+    if (pixels > 0.0)
+        p = (floor(p * pixels) + 0.5) / pixels;
     highp float f = 0.0;
     for (int i = 0; i < 8; i++) {
         highp float a = (float(i) + 0.5) * 0.78539816;
@@ -45,5 +49,5 @@ void fragment() {
     highp float seen = seenLight(origin, p, lightSoft);
     if (seen <= 0.0)
         discard;
-    COLOR = vec4(lightColor.rgb * f * seen, 0.0);
+    COLOR = vec4(lightColor.rgb * f * seen, outAlpha);
 }

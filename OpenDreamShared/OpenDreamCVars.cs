@@ -354,6 +354,17 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.light_look", 0, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// Keep the static lights of the Cast shadows look in a picture that moves with the map, and only redraw the parts
+    /// that come into view or change
+    /// </summary>
+    public static readonly CVarDef<bool> LightKeep =
+        CVarDef.Create("opendream.light_keep", true, CVar.CLIENTONLY);
+
+    /// <summary>For testing: also draw the static lights in full every frame and compare them to the kept picture. Slow.</summary>
+    public static readonly CVarDef<bool> LightKeepVerify =
+        CVarDef.Create("opendream.light_keep_verify", false, CVar.CLIENTONLY);
+
+    /// <summary>
     /// Engine light effect (menu OpenDream > Light effects > Bloom, saved): a soft glow round each light source this
     /// player sees, added on top of the lit picture (the rest of the picture as with it off). Off by default: the look
     /// changes.

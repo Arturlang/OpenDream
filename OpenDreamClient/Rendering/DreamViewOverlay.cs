@@ -173,7 +173,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             EngineFovFade = "engine_fov_fade",
             EngineFillDown = "engine_fill_down",
             EngineFillBlur = "engine_fill_blur",
-            EngineFillCombine = "engine_fill_combine";
+            EngineFillCombine = "engine_fill_combine",
+            EngineLightKept = "engine_light_kept";
     }
 
     /// <summary>Map overlays made since start: one a connection (test probe)</summary>
@@ -710,6 +711,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             } finally {
                 _planeHoldMain = false;
             }
+            ReadKeptLightCheck();
             UnmarkCovered();
             SplitMark(11);
         }
