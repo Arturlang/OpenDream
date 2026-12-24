@@ -144,6 +144,17 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> HoldWalk =
         CVarDef.Create("opendream.hold_walk", false, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Change what animate() changes a fixed number of times a second, so that the frames in between can be kept. Pixel
+    /// offsets and gliding atoms still change every frame.
+    /// </summary>
+    public static readonly CVarDef<bool> StepAnimations =
+        CVarDef.Create("opendream.step_animations", false, CVar.CLIENTONLY);
+
+    /// <summary>How many times a second <see cref="StepAnimations"/> changes an animation</summary>
+    public static readonly CVarDef<int> StepAnimationsRate =
+        CVarDef.Create("opendream.step_animations_rate", 60, CVar.CLIENTONLY);
+
     /// <summary>For testing: draw the frames that would keep the last image too, and compare the two. Slow.</summary>
     public static readonly CVarDef<bool> HoldVerify =
         CVarDef.Create("opendream.hold_verify", false, CVar.CLIENTONLY);

@@ -325,6 +325,12 @@ internal sealed partial class DreamViewOverlay {
         if (!kept.MayList || (kind == ListKind.Movable && ++kept.StillFrames < ListStillFrames))
             return false;
 
+        // It would be back out at its next step, and each time costs a drawn frame
+        if (DreamIcon.AnimationStepTicks > 0 && Animates(kept)) {
+            kept.StillFrames = 0;
+            return false;
+        }
+
         entry = new ListEntry { Kind = kind, Kept = kept, Version = kept.Version, DrawPos = drawPos, SortPos = sortPos, Hidden = _hiddenTile };
         kept.Entry = entry;
         foreach (var item in kept.Items)
@@ -356,6 +362,15 @@ internal sealed partial class DreamViewOverlay {
     }
 
     private Vector2i _listTurf;
+
+    private static bool Animates(KeptSprites kept) {
+        foreach (var item in kept.Items) {
+            if (item.MainIcon?.LookAnimates == true)
+                return true;
+        }
+
+        return false;
+    }
 
     private static bool MayList(KeptSprites kept) {
         if (kept.DrawnTargets.Count > 0)

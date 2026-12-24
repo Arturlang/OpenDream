@@ -1,7 +1,9 @@
 ﻿using OpenDreamClient.Interface;
+using OpenDreamShared;
 using OpenDreamShared.Rendering;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
+using Robust.Shared.Configuration;
 using Robust.Shared.GameStates;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
@@ -16,6 +18,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;
     [Dependency] private IOverlayManager _overlayManager = default!;
     [Dependency] private IClyde _clyde = default!;
+    [Dependency] private IConfigurationManager _cfg = default!;
     [Dependency] private EntityLookupSystem _lookupSystem = default!;
     [Dependency] private TransformSystem _transformSystem = default!;
     [Dependency] private ClientScreenOverlaySystem _screenOverlaySystem = default!;
@@ -51,12 +54,19 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         SubscribeLocalEvent<DreamMobSightComponent, ComponentStartup>((uid, _, _) => SpriteChanges.Entity(uid, SpriteChanges.Source.Mob));
         SubscribeLocalEvent<DreamMobSightComponent, ComponentRemove>((uid, _, _) => SpriteChanges.Entity(uid, SpriteChanges.Source.Mob));
 
+        Subs.CVar(_cfg, OpenDreamCVars.StepAnimations, _ => UpdateAnimationStep(), true);
+        Subs.CVar(_cfg, OpenDreamCVars.StepAnimationsRate, _ => UpdateAnimationStep());
         DreamIcon.OwnerSizeChanged = OnIconSizeChanged;
         DreamIcon.OwnerBoxAnimates = uid => _boxAnimating.Add(uid);
         RenderTargetPool = new(_clyde);
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
         _mapOverlay = new DreamViewOverlay(RenderTargetPool);
         _overlayManager.AddOverlay(_mapOverlay);
+    }
+
+    private void UpdateAnimationStep() {
+        var rate = Math.Max(_cfg.GetCVar(OpenDreamCVars.StepAnimationsRate), 1);
+        DreamIcon.AnimationStepTicks = _cfg.GetCVar(OpenDreamCVars.StepAnimations) ? TimeSpan.TicksPerSecond / rate : 0;
     }
 
     public override void Shutdown() {

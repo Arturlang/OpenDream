@@ -161,6 +161,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private ImmutableAppearance? _animatedLook;
     private TimeSpan _animatedLookTime;
     private int _animatedLookVersion, _lookVersion;
+    /// <summary>The animated look stays the same until the next step (opendream.step_animations)</summary>
+    private bool _animatedLookHolds;
+    private TimeSpan _animatedLookStep;
+    private ImmutableAppearance? _visLookSeen;
+    /// <summary>Time between two steps of animate(), 0 if it isn't stepped</summary>
+    public static long AnimationStepTicks;
     /// <summary>Animated looks made since start (test probe)</summary>
     public static long AnimatedLooksMade, AnimatedLookCopies;
     /// <summary>Look changes put on (UpdateIcon) and overlay/underlay icons made for them, since start (test probe)</summary>
@@ -240,9 +246,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     private ImmutableAppearance? VisSourceLook() {
-        if (_visSource!.Animating)
+        var animating = _visSource!.Animating;
+        var look = _visSource.Appearance ?? _appearance;
+        if (animating && !(_visSource._animatedLookHolds && ReferenceEquals(look, _visLookSeen)))
             _textureDirty = true;
-        return _visSource.Appearance ?? _appearance;
+        _visLookSeen = look;
+        return look;
     }
 
     public AtomDirection Direction => _direction;
@@ -763,7 +772,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// <summary>An animate() step is still to run</summary>
     public bool Animating => _appearanceAnimations is { Count: > 0 };
 
-    /// <summary>It, or the vis_contents item it copies, has an animate() running (test probe)</summary>
+    /// <summary>It, or the vis_contents item it copies, has an animate() running</summary>
     public bool LookAnimates => Animating || _visSource?.Animating == true;
 
     /// <summary>The latest <see cref="SetAppearance"/> call: only its look is put on</summary>
@@ -1032,7 +1041,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     //three things to do here, chained animations, loops and parallel animations
     public void StartAppearanceAnimation(ImmutableAppearance endingAppearance, TimeSpan duration, AnimationEasing easing, int loops, AnimationFlags flags, int delay, bool chainAnim, string? tag, string? command, Action<string>? commandRunner, ImmutableAppearance? startAppearance = null) {
-        _appearance = CalculateAnimatedAppearance(); //Animation starts from the current animated appearance
+        _appearance = CalculateAnimatedAppearance(true); //Animation starts from the current animated appearance
         LookChanged();
         if (tag != null) {
             RemoveAppearanceAnimationsByTag(tag);
@@ -1169,7 +1178,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             return;
         }
 
-        _appearance = CalculateAnimatedAppearance();
+        _appearance = CalculateAnimatedAppearance(true);
         LookChanged();
         RemoveAppearanceAnimationsByTag(tag);
     }
@@ -1458,9 +1467,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     /// <summary>The part of a step's time that has gone, 0 to 1</summary>
-    private float TimeFactor(AppearanceAnimation animation) {
+    private static float TimeFactor(AppearanceAnimation animation, TimeSpan now) {
         var animationDurationTicks = Math.Max(animation.Duration.Ticks, 1);
-        return Math.Clamp((float)(gameTiming.CurTime - animation.Start).Ticks / animationDurationTicks, 0.0f, 1.0f);
+        return Math.Clamp((float)(now - animation.Start).Ticks / animationDurationTicks, 0.0f, 1.0f);
     }
 
     private static float EasedFactor(AnimationEasing easing, float timeFactor) {
@@ -1511,7 +1520,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 continue;
 
             // A step not started yet has all of its move still to go
-            var factor = gameTiming.CurTime < animation.Start ? 0f : EasedFactor(animation.Easing, TimeFactor(animation));
+            var factor = gameTiming.CurTime < animation.Start ? 0f : EasedFactor(animation.Easing, TimeFactor(animation, gameTiming.CurTime));
             var last = animation.Sequence.LastSentEnd ?? animation.EndAppearance;
             var now = Vector2.Lerp(animation.FromPixel, animation.EndAppearance.PixelOffset, factor);
             var now2 = Vector2.Lerp(animation.FromPixel2, animation.EndAppearance.PixelOffset2, factor);
@@ -1553,7 +1562,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// <summary>Animated looks used again: the values did not change since the last one (test probe)</summary>
     public static long AnimatedLooksKept;
 
-    private ImmutableAppearance? CalculateAnimatedAppearance() {
+    /// <param name="exact">Don't step, a new animation starts from here</param>
+    private ImmutableAppearance? CalculateAnimatedAppearance(bool exact = false) {
         if (_appearanceAnimations == null || _appearanceAnimations.Count == 0 || _appearance == null) {
             if (_additiveVars != AnimatedVars.None && _appearanceAnimations != null)
                 EndAdditiveOffsets();
@@ -1561,8 +1571,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             return _appearance;
         }
 
-        _textureDirty = true; //if we have animations, we need to recalculate the texture
         var now = gameTiming.CurTime;
+        // A gliding atom is drawn every frame anyway, so its animations don't have to wait for a step
+        var stepped = AnimationStepTicks > 0 && !exact && !IsMoving;
+        var stepTime = stepped ? new TimeSpan(now.Ticks - now.Ticks % AnimationStepTicks) : now;
+        if (stepped && _animatedLookHolds && _animatedLook != null && _animatedLookVersion == _lookVersion && _animatedLookStep == stepTime)
+            return _animatedLook;
+
+        _textureDirty = true; //if we have animations, we need to recalculate the texture
         if (_animatedLook != null && _animatedLookVersion == _lookVersion && _animatedLookTime == now)
             return _animatedLook;
 
@@ -1582,16 +1598,23 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         // A kept set (PERF-16: a new one each frame was a quarter of the animated looks' garbage)
         var busy = BusySequences;
         busy.Clear();
+        var holds = stepped;
         for(int i = 0; i < _appearanceAnimations.Count; i++) {
             AppearanceAnimation animation = _appearanceAnimations[i];
             // One step of each sequence at a time, the first in the list. A step of a parallel sequence after the
             // first was not parallel itself, so it stopped all steps after it (a jitter beside a turn).
+            var time = stepTime;
+            if ((animation.Vars & PixelVars) != 0) { // Moving things stay smooth, and only change on whole pixels
+                holds = false;
+                time = now;
+            }
+
             if (_appearanceAnimations.Count > 1 && !busy.Add(animation.Sequence))
                 continue;
-            if (gameTiming.CurTime < animation.Start) // Not started: at factor 0 it put back the base over a running step
+            if (time < animation.Start) // Not started: at factor 0 it put back the base over a running step
                 continue;
 
-            var timeFactor = TimeFactor(animation);
+            var timeFactor = TimeFactor(animation, time);
             var factor = EasedFactor(animation.Easing, timeFactor);
 
             var endAppearance = animation.EndAppearance;
@@ -1775,6 +1798,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             _setAfterAppearance = null;
         }
 
+        // The end of a step is shown for one frame, then the next step or pass has already begun
+        _animatedLookHolds = holds && toRemove == null;
+        _animatedLookStep = stepTime;
         _animatedFilters = filtersTouched;
         // The same values as the last look of the same base (a step that holds, a time-0 step done): that look again,
         // not a new one each frame (PERF-16). Caches compare looks by reference: it is the same look, so that is right.
