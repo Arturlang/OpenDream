@@ -544,7 +544,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         var size = (Vector2)texture.Size / scale;
         var targetSize = overlay.NativeSize(_temporaryRenderTarget.Size);
         var offset = (Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero) / scale - new Vector2(overlay.IconSize);
-        handle.UseShader(overlay.GetBlendAndColorShader(Master, useOverlayMode: true));
+        // The texture has the colour matrix already
+        handle.UseShader(overlay.GetBlendAndColorShader(Master, ignoreColor: true, useOverlayMode: true));
         handle.SetTransform(overlay.ToTargetMatrix(transformed
             ? DreamViewOverlay.CalculateDrawingMatrix(Master.TransformToApply, offset, texture.Size, targetSize, scale != 1 ? size / 2 : null)
             : DreamViewOverlay.CreateRenderTargetFlipMatrix(targetSize, offset)));
