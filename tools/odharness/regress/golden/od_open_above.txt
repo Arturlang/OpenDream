@@ -1,0 +1,7 @@
+before	1: /turf/hull 4,4 ship 0
+in the air	1: /turf/ground 4,4 ship 0
+beside	1: /turf/ground 2,4 ship 0
+elsewhere	1: /turf/hull 4,4 ship 1
+screen	/turf/hull ship 1
+landed	1: /turf/hull 4,4 ship 0
+landed beside	1: /turf/ground 2,4 ship 0

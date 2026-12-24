@@ -1941,6 +1941,30 @@ public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted 
         });
     }
 
+    /// <summary>Another turf takes the place of one in this list</summary>
+    public void SwapTurf(DreamObjectTurf old, DreamObjectTurf turf) {
+        var index = _visContents.IndexOf(old);
+        if (index == -1)
+            return;
+        if (_visContents.Contains(turf)) {
+            Remove(old);
+            return;
+        }
+
+        Unlink(old);
+        turf.IncRef();
+        _visContents[index] = turf;
+        old.DecRef();
+        VisTurfRef.TryEncode(turf.X, turf.Y, turf.Z, out var place);
+        var ownerZ = OwnerZ;
+        (_turfLinks ??= new())[turf] = ownerZ;
+        (turf.VisHolders ??= new()).Add(this);
+        var visTurfView = EntityManager.System<VisTurfViewSystem>();
+        visTurfView.AddLink(ownerZ, turf.Z);
+        visTurfView.AddHolderTurf(_owner, turf);
+        AtomManager.UpdateAppearance(_owner, appearance => appearance.VisContents[index] = place);
+    }
+
     /// <summary>The owner moved to another level: the links of its turfs are from the new level</summary>
     public void OwnerMoved() {
         if (_turfLinks == null || _turfLinks.Count == 0)

@@ -23,6 +23,17 @@ public sealed partial class DreamMapManager {
     private readonly HashSet<DreamObjectMovable> _coverMovables = new();
     private readonly List<(int X, int Y, int Z, DreamObjectTurf Turf)> _lightMoves = new();
 
+    private readonly List<(DreamVisContentsList Holder, DreamObjectTurf Turf, Vector2i Pos, int Z)> _seenFromAbove = new();
+
+    /// <summary>An open turf shows the turf under it by its vis_contents. A ship that leaves takes its turf objects along;
+    /// the open turf goes on showing that place, not the ship.</summary>
+    private void NoteSeenFromAbove(DreamObjectTurf turf) {
+        foreach (var holder in turf.VisHolders!) {
+            if (holder.Owner is DreamObjectTurf above && above.X == turf.X && above.Y == turf.Y && above.Z != turf.Z && !_movedTurfs.Contains(above))
+                _seenFromAbove.Add((holder, turf, new Vector2i(turf.X, turf.Y), turf.Z));
+        }
+    }
+
     /// <summary>
     /// Puts each cell at its place, all at once: the cell arrays, the turfs' x/y/z, the grid tiles, the movables'
     /// entities (no Enter/Exit: a cell moves with all on it), area caches, views, and what clients hold by a turf's
@@ -50,9 +61,12 @@ public sealed partial class DreamMapManager {
         _movedAreas.Clear();
         _coverMovables.Clear();
         _lightMoves.Clear();
+        _seenFromAbove.Clear();
         foreach (var (cell, level, pos) in moves) {
             var turf = cell.Turf;
             var oldZ = turf.Z;
+            if (turf.VisHolders != null)
+                NoteSeenFromAbove(turf);
             _lightMoves.Add((turf.X, turf.Y, oldZ, turf));
             turf.SetPlace(pos.X, pos.Y, level.Z);
             QueueTile(level, pos, turf);
@@ -90,6 +104,12 @@ public sealed partial class DreamMapManager {
             GridProbe.AddTicks("put.movables_entities", movablesTicks, movablesCount);
         }
 
+        foreach (var (holder, turf, pos, z) in _seenFromAbove) {
+            if (TryGetTurfAt(pos, z, out var now) && now != turf)
+                holder.SwapTurf(turf, now);
+        }
+
+        _seenFromAbove.Clear();
         t = GridProbe.Start();
         foreach (var area in _movedAreas)
             area.ResetCoordinateCache();
