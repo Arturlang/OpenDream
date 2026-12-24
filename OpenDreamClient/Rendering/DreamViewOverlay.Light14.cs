@@ -27,8 +27,12 @@ internal sealed partial class DreamViewOverlay {
     private void CollectLights14(MapId mapId) {
         _lights14.Clear();
         _light14Infos.Clear();
-        if (!EngineLightOn || !Look14)
+        if (!EngineLightOn || !Look14) {
+            if (_lastLights14.Count > 0)
+                RequestRedraw();
+            _lastLights14.Clear();
             return;
+        }
 
         _light14Plane = _lightLayers.TryGetValue(_currentLightEyeGrid, out var eyeLayer) ? eyeLayer.Plane : 0;
         foreach (var (light, xform, uid) in LightCandidates(mapId)) {
