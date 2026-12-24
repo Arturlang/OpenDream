@@ -4358,7 +4358,7 @@ internal static class DreamProcNativeRoot {
             format = "DDD MMM DD hh:mm:ss YYYY";
         }
 
-        long ticks = (long)(timestamp * TimeSpan.TicksPerSecond / 10);
+        long ticks = (long)((double)timestamp * TimeSpan.TicksPerSecond / 10);
 
         // The DM reference says this is 0-864000. That's wrong, it's actually a 7-day range instead of 1
         if (timestamp >= 0 && timestamp < 864000*7) {

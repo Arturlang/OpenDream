@@ -50,7 +50,8 @@ public sealed partial class DreamObjectWorld : DreamObject {
 
     private static readonly double TimestampToMilliseconds = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
 
-    public int TimeOfDay => (int)DateTime.UtcNow.TimeOfDay.TotalMilliseconds / 100;
+    /// <summary>Tenths of a second since midnight GMT</summary>
+    public float TimeOfDay => (float)(DateTime.UtcNow.TimeOfDay.TotalSeconds * 10);
 
     // As BYOND: the mean usage of the last 16 ticks, not the last tick only
     public float Cpu { get; private set; }
@@ -209,7 +210,7 @@ public sealed partial class DreamObjectWorld : DreamObject {
                 return true;
 
             case "realtime":
-                value = new DreamValue((DateTime.Now - new DateTime(2000, 1, 1)).Milliseconds / 100);
+                value = new DreamValue((float)((DateTime.UtcNow - new DateTime(2000, 1, 1)).TotalSeconds * 10));
                 return true;
 
             case "tick_usage":
