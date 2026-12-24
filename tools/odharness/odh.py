@@ -49,6 +49,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from probe import read_state, state_file, write_state  # noqa: E402
+import roundlock  # noqa: E402
+import safestart  # noqa: E402
 STATE = state_file(HERE / "state.json")  # one per slot (HARNESS-8)
 OUT = HERE / "out"
 OD = Path(os.environ.get("OD_ROOT", HERE.parents[1]))
@@ -196,6 +198,8 @@ def spawn(args, log, cwd, env=None, user_config=False):
             os.replace(log, Path(log).with_suffix(".prev.log"))
         except OSError:
             pass
+    safestart.wait_memory("round" if any(safestart.is_round(x.split("=", 1)[-1]) for x in args if x.endswith(".json"))
+                          else "scene", f"({Path(args[0]).name})")
     f = open(log, "w", encoding="utf-8", errors="replace")
     # Fully detached, so a calling shell never waits on the child's inherited handles
     p = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, close_fds=True,
@@ -357,10 +361,15 @@ def cmd_od_server(a):
 
 
 def cmd_od_client(a):
+    locked = safestart.is_round(js) and not safestart.by_hand()
+    if locked:
+        safestart.take_lock(f"{game.name} slot {SLOT}")
     game = Path(a[0]).resolve()
     second = "--second" in a
     key = "od_client2" if second else "od_client"
     log = OUT / f"{key}.log"
+    if locked:
+        roundlock.set_game(pid)
     address = a[a.index("--address") + 1] if "--address" in a else "127.0.0.1"
     # --scene: join the running scene's server
     port = load().get("scene_od_port", SCENE_OD_PORT) if "--scene" in sys.argv else OD_PORT
@@ -1351,6 +1360,7 @@ if __name__ == "__main__":
         i = argv.index("--title")
         TITLE = argv[i + 1]
         del argv[i:i + 2]
+    roundlock.free_stale()
     fn = globals().get("cmd_" + sys.argv[1].replace("-", "_"))
     if not fn:
         raise SystemExit(f"unknown command {sys.argv[1]}\n{__doc__}")
