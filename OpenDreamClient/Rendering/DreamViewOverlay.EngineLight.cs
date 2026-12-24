@@ -295,7 +295,7 @@ internal sealed partial class DreamViewOverlay {
             _keptSprites.Clear();
             _keptTurfs.Clear();
             _keptEpoch++;
-            RequestRedraw();
+            RequestRedraw("light hiding");
         }
     }
 
@@ -403,7 +403,7 @@ internal sealed partial class DreamViewOverlay {
         foreach (var uid in _lightLayersGone) {
             DisposeLayer(_lightLayers[uid]);
             _lightLayers.Remove(uid);
-            RequestRedraw();
+            RequestRedraw("light level gone");
         }
 
         _lightLayersGone.Clear();
@@ -913,7 +913,7 @@ internal sealed partial class DreamViewOverlay {
             layer.LastMaskVersion = maskVersion;
             layer.LastRank = rank;
             layer.Sprite.Plane = layer.Plane;
-            RequestRedraw();
+            RequestRedraw("light field");
         }
 
         stageAt = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1025,7 +1025,7 @@ internal sealed partial class DreamViewOverlay {
         if (layer.PixCount == 0) {
             if (layer.LastPixel.Count > 0) {
                 layer.LastPixel.Clear();
-                RequestRedraw();
+                RequestRedraw("pixel lights");
             }
 
             return;
@@ -1144,7 +1144,7 @@ internal sealed partial class DreamViewOverlay {
         layer.LastPixel.Clear();
         layer.LastPixel.AddRange(layer.Pixel);
         if (placesChanged)
-            RequestRedraw();
+            RequestRedraw("pixel lights");
         if (!fieldsChanged && layer.AtlasHi != null)
             return;
 
@@ -1217,7 +1217,7 @@ internal sealed partial class DreamViewOverlay {
                 LightAtlasBlocks++;
         }
 
-        RequestRedraw();
+        RequestRedraw("light atlas");
     }
 
     /// <summary>

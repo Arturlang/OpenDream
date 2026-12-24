@@ -59,7 +59,7 @@ internal sealed partial class DreamViewOverlay {
             }
 
             _coneSide = dmi.IconSize.X / (float)IconSize;
-            RequestRedraw();
+            RequestRedraw("light cone");
         });
     }
 
@@ -148,7 +148,7 @@ internal sealed partial class DreamViewOverlay {
         if (!same) {
             _lastDynamicLights.Clear();
             _lastDynamicLights.AddRange(_dynamicLights);
-            RequestRedraw();
+            RequestRedraw("dynamic lights");
         }
     }
 

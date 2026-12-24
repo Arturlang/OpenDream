@@ -87,6 +87,18 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
     }
 
+    /// <summary>How long each frame of the state drawn now is shown (test probe)</summary>
+    public TimeSpan[] StateDelays() {
+        if (DMI == null || Appearance == null || CurrentParsedState(out _) is not { } state)
+            return Array.Empty<TimeSpan>();
+
+        var frames = state.GetFrames(_direction);
+        var delays = new TimeSpan[frames.Length];
+        for (var i = 0; i < frames.Length; i++)
+            delays[i] = frames[i].Delay;
+        return delays;
+    }
+
     /// <summary>animate() steps are running on this icon</summary>
     public bool AnimatesValues => _appearanceAnimations is { Count: > 0 };
 
@@ -750,6 +762,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     /// <summary>An animate() step is still to run</summary>
     public bool Animating => _appearanceAnimations is { Count: > 0 };
+
+    /// <summary>It, or the vis_contents item it copies, has an animate() running (test probe)</summary>
+    public bool LookAnimates => Animating || _visSource?.Animating == true;
 
     /// <summary>The latest <see cref="SetAppearance"/> call: only its look is put on</summary>
     private int _appearanceRequest;

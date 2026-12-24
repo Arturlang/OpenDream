@@ -29,7 +29,7 @@ internal sealed partial class DreamViewOverlay {
         _light14Infos.Clear();
         if (!EngineLightOn || !Look14) {
             if (_lastLights14.Count > 0)
-                RequestRedraw();
+                RequestRedraw("static lights");
             _lastLights14.Clear();
             return;
         }
@@ -55,7 +55,7 @@ internal sealed partial class DreamViewOverlay {
         if (!same) {
             _lastLights14.Clear();
             _lastLights14.AddRange(_lights14);
-            RequestRedraw();
+            RequestRedraw("static lights");
         }
     }
 

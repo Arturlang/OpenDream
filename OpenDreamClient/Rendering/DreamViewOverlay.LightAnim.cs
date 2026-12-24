@@ -24,7 +24,7 @@ internal sealed partial class DreamViewOverlay {
     private void EndLightAnim() {
         AnimatedLights = _animSeen;
         if (_animSeen > 0 && AnimOn)
-            RequestRedraw();
+            RequestRedraw("animated lights");
     }
 
     /// <summary>The factor on the light's power now; 1 with no animation or Animated lights off</summary>

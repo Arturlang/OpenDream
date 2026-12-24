@@ -723,7 +723,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
         if (mapControlId == null)
             PlaneHoldFrameStart();
+        if (HoldWhyOn)
+            WhyBeforeHold();
         _heldThisFrame = CanHoldFrame(viewportSize, drawBox, mapControlId);
+        if (HoldWhyOn && mapControlId == null)
+            NoteHoldWhy(drawBox);
         SplitMark(6);
         var holdCheck = _heldThisFrame && HoldVerifyOn ? StartHoldCheck() : null;
         if (_heldThisFrame) {

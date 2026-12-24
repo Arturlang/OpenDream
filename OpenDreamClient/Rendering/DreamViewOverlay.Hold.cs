@@ -16,7 +16,11 @@ internal sealed partial class DreamViewOverlay {
     private static int _redrawEpoch;
 
     /// <summary>The next frame of the map is drawn in full</summary>
-    public static void RequestRedraw() => _redrawEpoch++;
+    public static void RequestRedraw(string asker = "other") {
+        _redrawEpoch++;
+        if (HoldWhyOn)
+            RedrawAskers.Add(asker);
+    }
 
     /// <summary>A frame is drawn at least this often, also if nothing changed</summary>
     private static readonly TimeSpan MaxHold = TimeSpan.FromSeconds(1);

@@ -1979,6 +1979,32 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, misses);
                         break;
                     }
+                    case "holdwhy": {
+                        // holdwhy on|off|get: what changed in the frames that were not held, by kind and by sprite, and
+                        // the animated icon states in view. "on" starts the counts again
+                        if (parts.Length > 2 && parts[2] != "get") {
+                            SetSwitch("DreamViewOverlay.HoldWhyOn", DreamViewOverlay.HoldWhyOn, v => DreamViewOverlay.HoldWhyOn = v, parts[2] == "on");
+                            if (parts[2] == "on")
+                                DreamViewOverlay.ResetHoldWhy();
+                        }
+
+                        static Dictionary<string, object?> Most(Dictionary<string, int> counts) {
+                            var most = new Dictionary<string, object?>();
+                            foreach (var (k, v) in System.Linq.Enumerable.Take(System.Linq.Enumerable.OrderByDescending(counts, x => x.Value), 80))
+                                most[k] = v;
+                            return most;
+                        }
+
+                        var animated = IoCManager.Resolve<IOverlayManager>().TryGetOverlay<DreamViewOverlay>(out var whyView)
+                            ? whyView.AnimatedStates() : new Dictionary<string, int>();
+                        Write(resources, root, id, new() {
+                            ["frames"] = DreamViewOverlay.HoldWhyFrames, ["held"] = DreamViewOverlay.HoldWhyHeld,
+                            ["kinds"] = Most(DreamViewOverlay.HoldWhyKinds), ["alone"] = Most(DreamViewOverlay.HoldWhyAlone),
+                            ["sets"] = Most(DreamViewOverlay.HoldWhySets), ["what"] = Most(DreamViewOverlay.HoldWhyWhat),
+                            ["animated"] = Most(animated), ["animated_lights"] = DreamViewOverlay.AnimatedLights
+                        });
+                        break;
+                    }
                     case "planestats": {
                         // planestats on|off|get: the planes of the last drawn map frame
                         if (parts.Length > 2 && parts[2] != "get")

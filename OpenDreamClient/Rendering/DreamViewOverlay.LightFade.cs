@@ -135,12 +135,12 @@ internal sealed partial class DreamViewOverlay {
         var t = (float)(_gameTiming.RealTime - _fadeStart).TotalSeconds / LightFadeSeconds;
         if (t >= 1) {
             EndLightFade();
-            RequestRedraw();
+            RequestRedraw("light fade");
             return;
         }
 
         _fadeShare = _fadeGhostFirst ? t : 1 - t;
-        RequestRedraw();
+        RequestRedraw("light fade");
     }
 
     private void EndLightFade() {
