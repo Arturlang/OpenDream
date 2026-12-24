@@ -111,8 +111,8 @@ internal sealed partial class DreamViewOverlay {
         NoteRenderTargetFilled(sprite.RenderTarget!, target);
         var pair = new ReadPair();
         var name = $"{sprite.RenderTarget} {sprite.MainIcon?.Appearance?.Name} {sprite.MainIcon?.IconState}";
-        target.CopyPixelsToMemory<Rgba32>(image => pair.First = image);
-        again.CopyPixelsToMemory<Rgba32>(image => CompareAtomTarget(pair, image, name));
+        pair.ReadFirst(target);
+        pair.ReadSecond(again, image => CompareAtomTarget(pair, image, name));
     }
 
     private void CompareAtomTarget(ReadPair pair, Image<Rgba32> image, string name) {

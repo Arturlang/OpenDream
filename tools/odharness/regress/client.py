@@ -60,8 +60,7 @@ if os.environ.get("STEP_ANIMATIONS"):
     SCENE_CVARS += ["--cvar", "opendream.step_animations=true"]
 
 # ATOM_TARGETS=1 draws each kept atom render target again and compares them; a difference is a client log warning ("Kept
-# render target changed"). zholes and zcover fail with it:
-# their own check then compares images of two different frames
+# render target changed")
 if os.environ.get("ATOM_TARGETS"):
     SCENE_CVARS += ["--cvar", "opendream.keep_atom_targets_verify=true"]
 

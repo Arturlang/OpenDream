@@ -635,7 +635,6 @@ internal sealed partial class DreamViewOverlay {
 
     // Verify mode: the frame drawn with every sprite, read back, then drawn as the cull wants; the two compared
     private readonly List<(RendererMetaData Sprite, List<RendererMetaData> Members)> _coverGroups = new();
-    private Image<Rgba32>? _coverReference;
 
     private void DrawPlanesVerified(DrawingHandleWorld handle, Box2 drawBox) {
         SaveGroups();
@@ -648,10 +647,8 @@ internal sealed partial class DreamViewOverlay {
             return;
         }
 
-        target.CopyPixelsToMemory<Rgba32>(image => {
-            _coverReference?.Dispose();
-            _coverReference = image;
-        });
+        var pair = new ReadPair();
+        pair.ReadFirst(target);
 
         RestoreGroups();
         foreach (var plane in Planes.Values)
@@ -660,13 +657,12 @@ internal sealed partial class DreamViewOverlay {
             sprite.Culled = true;
         DrawPlanes(handle, drawBox);
         var culled = _coverCulled.Count;
-        target.CopyPixelsToMemory<Rgba32>(image => CompareCover(image, culled));
+        pair.ReadSecond(target, image => CompareCover(pair, image, culled));
     }
 
-    private void CompareCover(Image<Rgba32> image, int culled) {
+    private void CompareCover(ReadPair pair, Image<Rgba32> image, int culled) {
         using (image) {
-            var reference = _coverReference;
-            _coverReference = null;
+            var reference = pair.First;
             if (reference == null)
                 return;
 

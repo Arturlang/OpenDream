@@ -27,14 +27,14 @@ internal sealed partial class DreamViewOverlay {
 
     private ReadPair StartHoldCheck() {
         var pair = new ReadPair();
-        _baseRenderTarget!.CopyPixelsToMemory<Rgba32>(image => pair.First = image);
+        pair.ReadFirst(_baseRenderTarget!);
         _heldThisFrame = false;
         NoPlaneKeys();
         return pair;
     }
 
     private void EndHoldCheck(ReadPair pair) {
-        _baseRenderTarget!.CopyPixelsToMemory<Rgba32>(image => CompareHold(pair, image));
+        pair.ReadSecond(_baseRenderTarget!, image => CompareHold(pair, image));
     }
 
     private void CompareHold(ReadPair pair, Image<Rgba32> image) {

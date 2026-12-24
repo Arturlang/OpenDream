@@ -306,9 +306,27 @@ internal sealed partial class DreamViewOverlay {
 
     // Verify mode: the frame drawn with held planes (and empty planes with filters skipped), read back, then drawn again
     // in full with neither (the hold's state kept), compared
-    // The two read-backs of one frame (they can come back after later frames are drawn)
+    // The two read-backs of one frame. They can come back after later frames are drawn, and the second one first.
     private sealed class ReadPair {
         public Image<Rgba32>? First;
+        private Image<Rgba32>? _second;
+        private Action<Image<Rgba32>>? _compare;
+
+        public void ReadFirst(IRenderTexture target) => target.CopyPixelsToMemory<Rgba32>(image => {
+            First = image;
+            if (_second != null)
+                _compare!(_second);
+        });
+
+        public void ReadSecond(IRenderTexture target, Action<Image<Rgba32>> compare) {
+            _compare = compare;
+            target.CopyPixelsToMemory<Rgba32>(image => {
+                if (First == null)
+                    _second = image;
+                else
+                    compare(image);
+            });
+        }
     }
 
     private void DrawPlanesHoldVerified(DrawingHandleWorld handle, Box2 drawBox) {
@@ -322,7 +340,7 @@ internal sealed partial class DreamViewOverlay {
 
         var held = PlanesHeldThisFrame;
         var pair = new ReadPair();
-        target.CopyPixelsToMemory<Rgba32>(image => pair.First = image);
+        pair.ReadFirst(target);
 
         RestoreGroups();
         foreach (var plane in Planes.Values)
@@ -338,7 +356,7 @@ internal sealed partial class DreamViewOverlay {
             DreamPlane.EmptyFiltersOn = emptyFilters;
         }
 
-        target.CopyPixelsToMemory<Rgba32>(image => ComparePlaneHold(pair, image, held));
+        pair.ReadSecond(target, image => ComparePlaneHold(pair, image, held));
     }
 
     private static long CountDifferent(ReadOnlySpan<Rgba32> a, ReadOnlySpan<Rgba32> b, out int first) {
