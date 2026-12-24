@@ -123,6 +123,48 @@ def _gather_rate(p, secs):
     return (b["made"] - a["made"]) / updates, updates
 
 
+def run_lightholdfield(case, golden, odh, Probe, ProbeError, server_log):
+    """A walk reuses the light of the tiles around the view, and the pictures are the same as without that.
+    LIGHTHOLD_OLD=1 should make it fail."""
+    fails = []
+    steps = ["east"] * 6 + ["north"] * 2 + ["west"] * 6 + ["south"] * 2
+    use = "false" if os.environ.get("LIGHTHOLD_OLD") == "1" else "true"
+    try:
+        p = _start("lightcut", odh, Probe)
+        p.set_cvar("opendream.light_anim", "false")
+        shots, builds = {}, {}
+        for hold in (use, "false"):
+            p.set_cvar("opendream.engine_light_hold_field", hold)
+            time.sleep(0.6)
+            p.framewatch(10)
+            a = p.send("status")["light_builds"]
+            pictures = [_frame(p)]
+            for step in steps:
+                _run(p, server_log, f"step_to {step}", f"LIGHTCUT step {step}")
+                time.sleep(0.7)  # The glide and the pad for it
+                pictures.append(_frame(p))
+            builds[len(builds)] = p.send("status")["light_builds"] - a
+            shots[len(builds)] = pictures
+        worst = [_diff(a, b) for a, b in zip(shots[1], shots[2])]
+        print(f"  {case}: {len(steps)} steps: {builds[0]} light builds, {builds[1]} without; largest difference {max(worst)}")
+        if max(worst):
+            fails.append(f"{case}: pictures differ at steps {[i for i, d in enumerate(worst) if d]}: {worst}")
+        if builds[0] * 2 > builds[1]:
+            fails.append(f"{case}: {builds[0]} light builds, {builds[1]} without reuse (want half or less)")
+        if any(_diff(shots[1][0], x) == 0 for x in shots[1][3:5]):
+            fails.append(f"{case}: the view didn't move")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.set_cvar("opendream.engine_light_hold_field", "true")
+            light_defaults(p)
+            p.set_cvar("opendream.engine_lighting", "false")
+        except Exception:  # noqa: BLE001 - the client may be gone
+            pass
+    return fails
+
+
 def run_lightgather(case, golden, odh, Probe, ProbeError, server_log):
     """Light sources must be reused while nothing changes. LIGHTGATHER_OLD=1 should make it fail."""
     fails = []

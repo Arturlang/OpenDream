@@ -95,7 +95,8 @@ CASE_CATS = {
     "alloccuts": "perf render", "keptlist": "perf render", "keptlistside": "perf render",
     "keptlistcount": "perf render", "changedrop": "perf render", "lazymouse": "input render perf",
     "drawcuts": "perf render", "lookmarks": "perf render", "farmarks": "light sight perf",
-    "levelmemo": "light perf", "lightgather": "light perf", "lightlookup": "light perf", "lookorder": "light",
+    "levelmemo": "light perf", "lightgather": "light perf", "lightholdfield": "light perf",
+    "lightlookup": "light perf", "lookorder": "light",
     # throw, lightpace, pod, boomcost, isbanned, boomspike, reboot, drag, hudgap, net, pvs, zup
     "throwspin": "movement anim", "lightpace": "light perf", "podfall": "anim render", "podhigh": "anim render",
     "bigicons": "perf resources", "lookchurn": "perf resources", "isbanned": "net", "login": "net", "loginhooks": "net",
