@@ -338,6 +338,20 @@ internal sealed partial class DreamViewOverlay {
         target.CopyPixelsToMemory<Rgba32>(image => ComparePlaneHold(pair, image, held));
     }
 
+    private static long CountDifferent(ReadOnlySpan<Rgba32> a, ReadOnlySpan<Rgba32> b, out int first) {
+        long differ = 0;
+        first = -1;
+        for (var i = 0; i < a.Length; i++) {
+            if (a[i] == b[i])
+                continue;
+            differ++;
+            if (first < 0)
+                first = i;
+        }
+
+        return differ;
+    }
+
     /// <summary>Planes held in the frame being drawn (verify mode)</summary>
     internal static int PlanesHeldThisFrame;
 
@@ -358,15 +372,7 @@ internal sealed partial class DreamViewOverlay {
 
                 var a = withHold.GetPixelSpan();
                 var b = image.GetPixelSpan();
-                long differ = 0;
-                var first = -1;
-                for (var i = 0; i < a.Length; i++) {
-                    if (a[i] == b[i])
-                        continue;
-                    differ++;
-                    if (first < 0)
-                        first = i;
-                }
+                var differ = CountDifferent(a, b, out var first);
 
                 if (differ == 0)
                     return;

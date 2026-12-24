@@ -50,6 +50,8 @@ internal sealed partial class DreamViewOverlay {
 
     private Vector2 DrawnEyePoint(TransformComponent eyeXform, EntityUid gridUid, TileRef eyeTile) {
         var local = eyeXform.ParentUid == gridUid ? eyeXform.LocalPosition : ToView(_transformSystem.GetWorldPosition(eyeXform));
+        if (HoldWalkOn && !HoldWalkBreak)
+            local = WholePixels(local);
         // An atom on tile t is at t in its grid's frame
         return new Vector2(OffEdge(local.X, eyeTile.GridIndices.X), OffEdge(local.Y, eyeTile.GridIndices.Y));
     }

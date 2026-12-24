@@ -98,6 +98,8 @@ internal sealed partial class DreamViewOverlay {
 
             // Where the holder is drawn now (the glide), in the view's tiles
             var origin = ToView(_transformSystem.GetWorldPosition(xform));
+            if (HoldWalkOn && lightGrid == _currentLightEyeGrid)
+                origin = WholePixels(origin);
             // The holder's dir, turned with its grid into the view
             var dir = DirVector(light.DirAngle);
             if (_spriteQuery.TryGetComponent(xform.ParentUid, out var holderSprite) && holderSprite.Icon.Appearance is { } look)

@@ -137,6 +137,17 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> EngineLightHoldField =
         CVarDef.Create("opendream.engine_light_hold_field", true, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Keep the last image of the map during a glide until the glide has moved something by a whole pixel. Line of sight
+    /// and carried lights then move by whole pixels too, like the sprites.
+    /// </summary>
+    public static readonly CVarDef<bool> HoldWalk =
+        CVarDef.Create("opendream.hold_walk", false, CVar.CLIENTONLY);
+
+    /// <summary>For testing: draw the frames that would keep the last image too, and compare the two. Slow.</summary>
+    public static readonly CVarDef<bool> HoldVerify =
+        CVarDef.Create("opendream.hold_verify", false, CVar.CLIENTONLY);
+
     /// <summary>For testing: rebuild all the map's sprites every frame and compare them to the kept list. Slow.</summary>
     public static readonly CVarDef<bool> KeptListVerify =
         CVarDef.Create("opendream.kept_list_verify", false, CVar.CLIENTONLY);

@@ -1568,6 +1568,22 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "holdwalk": {
+                        // holdwalk [reset|break on|off]: frames held and drawn, and the held ones that hold_verify checked
+                        if (parts.Length > 3 && parts[2] == "break")
+                            SetSwitch("DreamViewOverlay.HoldWalkBreak", DreamViewOverlay.HoldWalkBreak, v => DreamViewOverlay.HoldWalkBreak = v, parts[3] == "on");
+                        if (parts.Length > 2 && parts[2] == "reset") {
+                            DreamViewOverlay.HoldVerified = DreamViewOverlay.HoldDiffer = DreamViewOverlay.HoldDifferPixels = 0;
+                            DreamViewOverlay.HoldLastDiffer = null;
+                        }
+
+                        Write(resources, root, id, new() {
+                            ["verified"] = DreamViewOverlay.HoldVerified, ["differ"] = DreamViewOverlay.HoldDiffer,
+                            ["differ_pixels"] = DreamViewOverlay.HoldDifferPixels, ["last"] = DreamViewOverlay.HoldLastDiffer,
+                            ["held"] = DreamViewOverlay.FramesHeld, ["drawn"] = DreamViewOverlay.FramesRendered
+                        });
+                        break;
+                    }
                     case "keptlight": {
                         // keptlight [reset|break lights|walls|off|dump]: kept static light counters, break makes it miss
                         // changes, dump writes the pictures of the next frame that differs into keptlight/

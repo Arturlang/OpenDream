@@ -725,6 +725,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             PlaneHoldFrameStart();
         _heldThisFrame = CanHoldFrame(viewportSize, drawBox, mapControlId);
         SplitMark(6);
+        var holdCheck = _heldThisFrame && HoldVerifyOn ? StartHoldCheck() : null;
         if (_heldThisFrame) {
             FramesHeld++;
         } else {
@@ -752,6 +753,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 _planeHoldMain = false;
             }
             ReadKeptLightCheck();
+            if (holdCheck != null)
+                EndHoldCheck(holdCheck);
             UnmarkCovered();
             SplitMark(11);
         }

@@ -79,7 +79,7 @@ internal sealed partial class DreamViewOverlay {
         if (_spriteQuery.HasComponent(parent) && _xformQuery.TryGetComponent(parent, out var movableXform)) {
             local = LogicalLocal(parent, movableXform);
             if (movableXform.ParentUid == lightGrid)
-                glide = movableXform.LocalPosition - local;
+                glide = (HoldWalkOn ? WholePixels(movableXform.LocalPosition) : movableXform.LocalPosition) - local;
         }
 
         var tileOnGrid = new Vector2(MathF.Floor(local.X + 0.001f), MathF.Floor(local.Y + 0.001f)) + glide;

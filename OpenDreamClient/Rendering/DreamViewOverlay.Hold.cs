@@ -22,7 +22,8 @@ internal sealed partial class DreamViewOverlay {
     private static readonly TimeSpan MaxHold = TimeSpan.FromSeconds(1);
 
     private readonly record struct ViewKey(Box2 WorldAABB, Vector2i ViewportSize, string? MapControlId, int Epoch,
-        bool MouseMap, bool ScreenOverlay, int DebugPlane, bool DebugPlaneAlpha, int IconSize, Matrix3x2 WorldFromView);
+        bool MouseMap, bool ScreenOverlay, int DebugPlane, bool DebugPlaneAlpha, int IconSize, Matrix3x2 WorldFromView,
+        Vector2 EyePoint, Box2 SightArea);
 
     /// <summary>What a sprite draws. Icons and looks are compared by reference: a new look is a new frame.</summary>
     private struct SpriteKey {
@@ -132,7 +133,8 @@ internal sealed partial class DreamViewOverlay {
     private bool CanHoldFrame(Vector2i viewportSize, Box2 worldAABB, string? mapControlId) {
         var view = new ViewKey(worldAABB, viewportSize, mapControlId, _redrawEpoch, MouseMapRenderEnabled,
             ScreenOverlayEnabled, _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlane),
-            _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlaneAlpha), IconSize, _worldFromView);
+            _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlaneAlpha), IconSize, _worldFromView,
+            HoldWalkOn && SightRaysOn && !HoldWalkBreak ? _drawnEyePoint : default, _fovReady ? _fovArea : default);
         var lastView = _lastView;
         _lastView = view;
 
@@ -153,7 +155,7 @@ internal sealed partial class DreamViewOverlay {
         // The view moved (the eye glides): this frame is drawn, and its keys are of no use while the view moves on.
         // PERF-16: the keys of a walking /tg/ frame cost 0.5-0.65 ms. The next frame with the same view is drawn too
         // (no keys to match), then frames are held as before.
-        if (HoldKeysSkipOn && lastView != null && lastView != view) {
+        if (HoldKeysSkipOn && lastView != null && lastView != view && !(HoldWalkOn && ChangeHoldOn)) {
             if (HoldMissWanted)
                 HoldMisses["view (no keys)"] = HoldMisses.GetValueOrDefault("view (no keys)") + 1;
             HoldKeysSkipped++;
@@ -249,7 +251,7 @@ internal sealed partial class DreamViewOverlay {
     private bool CanHoldMapControl(MapControlRenderState state, Vector2i viewportSize, string mapControlId, bool sameSize) {
         var view = new ViewKey(default, viewportSize, mapControlId, _redrawEpoch, false, false,
             _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlane),
-            _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlaneAlpha), IconSize, Matrix3x2.Identity);
+            _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.DebugPlaneAlpha), IconSize, Matrix3x2.Identity, default, default);
 
         _frameKeys.Count = 0;
         var holdable = sameSize && ProbeMapControlRequest == null && _gameTiming.RealTime - state.LastFullDraw < MaxHold;
