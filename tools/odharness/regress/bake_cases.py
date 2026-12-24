@@ -15,9 +15,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from fov_cases import settled
+from still import still
 
 OUT = Path(__file__).resolve().parent.parent / "out" / "turfbake"
+
+
+def settled(p):
+    """A picture with no glide in it. The animated floor changes each 0.1 s, so it is still only for less than that"""
+    return still(p, 0.05, lead=0.1)
 
 
 def frame(p, bake):
@@ -27,14 +32,12 @@ def frame(p, bake):
 
 
 def moving_mask(p, shape, bake=False):
-    """Pixels that change by themselves (the animated floor): six frames about 0.1 s apart"""
+    """Pixels that change by themselves (the animated floor, 0.1 s a frame) in 0.8 s"""
     p.send("chunkbake", "on" if bake else "off")
-    shots = []
-    for _ in range(6):
-        img = settled(p)
-        if img is not None and img.shape == shape:
-            shots.append(img)
-        time.sleep(0.07)  # Another frame of the 0.1 s animation
+    n = min(150, max(6, int(800 / getattr(p, "frame_ms", 50.0))))  # 0.8 s
+    p.framedump(n, n)
+    shots = [np.asarray(Image.open(f).convert("RGB")).astype(np.int16) for f in sorted((p.dir / "framedump").glob("*.png"))]
+    shots = [img for img in shots if img.shape == shape]
     mask = np.zeros(shape[:2], bool)
     for a in shots[1:]:
         mask |= np.abs(a - shots[0]).max(axis=2) > 0

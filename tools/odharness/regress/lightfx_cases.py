@@ -25,6 +25,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from still import still
+
 OUT = Path(__file__).resolve().parent.parent / "out" / "lightfx"
 GOLDEN = Path(__file__).resolve().parent / "golden"
 EYE = (12, 12)
@@ -61,20 +63,7 @@ def tiles(img, tx0, tx1, ty0, ty1):
 
 
 def settled(p, timeout=6.0):
-    dump_dir = p.dir / "framedump"
-    last, deadline = None, time.time() + timeout
-    while time.time() < deadline:
-        for f in dump_dir.glob("*.png"):
-            f.unlink()
-        p.framedump(1, 1)
-        frames = sorted(dump_dir.glob("*.png"))
-        if frames:
-            img = np.asarray(Image.open(frames[-1]).convert("RGB")).astype(np.int16)
-            if last is not None and last.shape == img.shape and np.array_equal(last, img):
-                return img
-            last = img
-        time.sleep(0.1)
-    return last
+    return still(p, 0.1, timeout)
 
 
 def film(p, n, command=None):

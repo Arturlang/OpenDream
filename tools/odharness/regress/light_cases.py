@@ -19,6 +19,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from still import still
+
 OUT = Path(__file__).resolve().parent.parent / "out" / "enginelight"
 STEPS = (("plain", None), ("nv", "nv"), ("lampoff", "lampoff"), ("lampon", "lampon"))
 MAX_DIFF = 3      # of 255, any channel
@@ -44,21 +46,8 @@ def verify_end(p, case, fails, lines):
 
 
 def settled(p, timeout=6.0):
-    """A frame dump that equals the one before (the change has arrived and is drawn)"""
-    dump_dir = p.dir / "framedump"
-    last, deadline = None, time.time() + timeout
-    while time.time() < deadline:
-        for f in dump_dir.glob("*.png"):
-            f.unlink()
-        p.framedump(1, 1)
-        frames = sorted(dump_dir.glob("*.png"))
-        if frames:
-            img = np.asarray(Image.open(frames[-1]).convert("RGB")).astype(np.int16)
-            if last is not None and last.shape == img.shape and np.array_equal(last, img):
-                return img
-            last = img
-        time.sleep(0.3)
-    return last
+    """A picture that no longer changes (the change has arrived and is drawn)"""
+    return still(p, 0.15, timeout)
 
 
 def run_mode(case, odh, Probe, ProbeError, engine, fails, extra=(), steps=STEPS):

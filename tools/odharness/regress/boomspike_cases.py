@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -26,7 +27,10 @@ def _wait_log(log, start, text, secs):
 def _frames(p, start, secs, cmd, log, done, wait, load=0):
     """Runs cmd, waits for the log line done, then wait s; returns the recorded frames from then on. load: so many
     busy processes (one core each) for that time, as a blast keeps the server and other programs busy"""
-    loaders = [subprocess.Popen([sys.executable, "-I", str(HERE / "cpuload.py"), str(secs)]) for _ in range(load)]
+    def loader(_):
+        return subprocess.Popen([sys.executable, "-I", str(HERE / "cpuload.py"), str(secs)])
+    with ThreadPoolExecutor(8) as pool:
+        loaders = list(pool.map(loader, range(load)))
     try:
         p.send("dips", "on", "0", "0")
         s = log.stat().st_size
@@ -95,7 +99,8 @@ def run_soundburst(case, golden, odh, Probe, ProbeError, server_log):
             print(f"  {case} {mode}: quiet (3 sounds and music): AudioSystem {a}; music step gap {gap} s")
             if serial == "on" and gap > 0.1:
                 fails.append(f"{case}: the music's position strayed {gap} s from the clock (main thread update)")
-            for verb, load in (("burstatom", 0), ("burst", LOAD)):
+            # Only the main thread update has a limit in the bursts
+            for verb, load in (("burstatom", 0), ("burst", LOAD)) if serial == "on" else ():
                 wait = 2 if verb != "burstatom" else 4.5
                 dips = _frames(p, 0, 10, f"{verb} {SOUND_N}", log, f"{verb.upper()} {SOUND_N}", wait, load)
                 a = _system(dips, "AudioSystem")
