@@ -122,11 +122,6 @@ public sealed partial class MemoryCensus {
                (path.Length == prefix.Length || path[prefix.Length] == '/');
     }
 
-    private static void Trim(MemoryTable table, int top) {
-        if (top > 0 && table.Rows.Count > top)
-            table.Rows.RemoveRange(top, table.Rows.Count - top);
-    }
-
     public sealed class TypeCounts {
         public required MemoryTable Rows;
         /// <summary>Objects and types in the filter, those past the top ones too</summary>
@@ -146,16 +141,15 @@ public sealed partial class MemoryCensus {
         };
 
         if (measured == null) {
-            foreach (var type in types.OrderByDescending(type => type.LiveCount).ThenBy(type => type.Path, StringComparer.Ordinal))
+            foreach (var type in types.OrderByDescending(type => type.LiveCount).ThenBy(type => type.Path, StringComparer.Ordinal).Take(top))
                 result.Rows.Add(type, type.LiveCount);
         } else {
             result.ListItems = measured.ListItems;
             foreach (var type in types.OrderByDescending(type => measured.Own[type.Id] + measured.Lists[type.Id])
-                         .ThenBy(type => type.Path, StringComparer.Ordinal))
+                         .ThenBy(type => type.Path, StringComparer.Ordinal).Take(top))
                 result.Rows.Add(type, type.LiveCount, measured.Own[type.Id] / Kb, measured.Lists[type.Id] / Kb);
         }
 
-        Trim(result.Rows, top);
         return result;
     }
 
@@ -259,9 +253,8 @@ public sealed partial class MemoryCensus {
         }
 
         var typeTable = new MemoryTable("type", "change", "now", "then");
-        foreach (var (type, now, then) in types.OrderByDescending(row => row.Now - row.Then).ThenBy(row => row.Type.Path, StringComparer.Ordinal))
+        foreach (var (type, now, then) in types.OrderByDescending(row => row.Now - row.Then).ThenBy(row => row.Type.Path, StringComparer.Ordinal).Take(top))
             typeTable.Add(type, now - then, now, then);
-        Trim(typeTable, top);
 
         var procs = new List<(DreamProc Proc, int Now, int Then)>();
         var waiting = _scheduler.CountWaiting();
@@ -273,9 +266,8 @@ public sealed partial class MemoryCensus {
         }
 
         var procTable = new MemoryTable("proc", "change", "now", "then");
-        foreach (var (proc, now, then) in procs.OrderByDescending(row => row.Now - row.Then))
+        foreach (var (proc, now, then) in procs.OrderByDescending(row => row.Now - row.Then).Take(top))
             procTable.Add(proc, now - then, now, then);
-        Trim(procTable, top);
 
         var totals = new MemoryTable("name", "change", "now", "then");
         AddChanges(totals, Now(), mark.Now);
@@ -296,9 +288,8 @@ public sealed partial class MemoryCensus {
         sleeping = waiting.Values.Sum(count => count.Sleeping);
         spawned = waiting.Values.Sum(count => count.Spawned);
         var table = new MemoryTable("proc", "sleeping", "spawned");
-        foreach (var (proc, count) in waiting.OrderByDescending(row => row.Value.Sleeping + row.Value.Spawned))
+        foreach (var (proc, count) in waiting.OrderByDescending(row => row.Value.Sleeping + row.Value.Spawned).Take(top))
             table.Add(proc, count.Sleeping, count.Spawned);
-        Trim(table, top);
         return table;
     }
 
@@ -313,7 +304,8 @@ public sealed partial class MemoryCensus {
             table.Add(proc, ms, proc.ProfileResumes, ms / Math.Max(proc.ProfileResumes, 1));
         }
 
-        Trim(table, top);
+        if (top < table.Rows.Count)
+            table.Rows.RemoveRange(top, table.Rows.Count - top);
         return table;
     }
 

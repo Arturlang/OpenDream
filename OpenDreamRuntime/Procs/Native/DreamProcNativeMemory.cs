@@ -22,8 +22,7 @@ internal static class DreamProcNativeMemory {
     }
 
     private static int Top(NativeProc.Bundle bundle, int position) {
-        bundle.GetArgument(position, "Top").TryGetValueAsInteger(out var top);
-        return top;
+        return bundle.GetArgument(position, "Top").TryGetValueAsInteger(out var top) && top > 0 ? top : int.MaxValue;
     }
 
     /// <summary>A path or a text</summary>
