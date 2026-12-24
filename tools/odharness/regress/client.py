@@ -10251,6 +10251,7 @@ CASES["keptlist"] = lambda case, golden: keptlist_cases.run_keptlist(case, golde
 CASES["keptlistside"] = lambda case, golden: keptlist_cases.run_keptlist(case, golden, odh, Probe, ProbeError, server_log,
                                                                          side=True)
 CASES["keptlistcount"] = lambda case, golden: keptlist_cases.run_keptlistcount(case, golden, odh, Probe, ProbeError)
+CASES["changedrop"] = lambda case, golden: keptlist_cases.run_changedrop(case, golden, odh, Probe, ProbeError, server_log)
 CASES["drawcuts"] = lambda case, golden: keptlist_cases.run_drawcuts(case, golden, odh, Probe, ProbeError, server_log)
 import keptlight_cases  # noqa: E402
 CASES["keptlight"] = lambda case, golden: keptlight_cases.run_keptlight(case, golden, odh, Probe, ProbeError, server_log)

@@ -56,6 +56,19 @@
 	transform = matrix(0.7, 0, 0, 0, 0.7, 0)
 	layer = 4
 
+/obj/shower // Shows an atom that is moved and changed elsewhere
+	vis_flags = 0
+
+/particles/dots
+	icon = 'tiles.dmi'
+	icon_state = "white"
+	width = 64
+	height = 64
+	count = 5
+	spawning = 1
+	lifespan = 10
+	velocity = list(0, 1)
+
 /obj/master
 	plane = 5
 	screen_loc = "CENTER"
@@ -79,6 +92,7 @@ var/list/crates = list()
 var/obj/walker/walker
 var/obj/walker/below
 var/obj/master/master
+var/obj/crate/shown
 var/image/onturf
 var/image/onobj
 
@@ -241,6 +255,51 @@ var/image/onobj
 				var/obj/O = crates[k]
 				if(O)
 					O.pixel_x = O.x % 3
+		if("particles")
+			at(19, 17).particles = new /particles/dots
+		if("particlesoff")
+			at(19, 17).particles = null
+		if("visadd")
+			shown = new(null)
+			shown.pixel_y = 10
+			at(9, 17).vis_contents += shown
+		if("vislook")
+			shown.icon_state = "red"
+		if("visanim")
+			animate(shown, pixel_x = 10, time = 3)
+		if("visimage")
+			onobj = image('tiles.dmi', shown, "white", 4)
+			client.images += onobj
+		if("visimageoff")
+			client.images -= onobj
+		if("viscut")
+			at(9, 17).vis_contents.Cut()
+		if("belowanim")
+			animate(locate(18, 12, 1), color = "#00FFFF", time = 3)
+		if("belowobjanim")
+			animate(at(19, 12, 1), pixel_x = 12, time = 3)
+		if("belownew")
+			crate(18, 13, 1)
+		if("belowdel")
+			del(at(18, 13, 1))
+		if("ungroup")
+			at(21, 15).appearance_flags = 0
+		if("crossout") // Out of the view and back, over chunk borders
+			walker.loc = locate(22, 14, 2)
+			for(var/i in 1 to 4)
+				step(walker, EAST)
+				sleep(2)
+		if("crossin")
+			for(var/i in 1 to 5)
+				step(walker, WEST)
+				sleep(2)
+		if("faraway")
+			at(9, 13).loc = locate(4, 4, 1)
+		if("animstop")
+			var/obj/O = at(19, 19)
+			animate(O, pixel_y = 8, time = 5, loop = -1)
+			sleep(4)
+			animate(O)
 		if("eyeeast")
 			for(var/i in 1 to 3)
 				step(src, EAST)

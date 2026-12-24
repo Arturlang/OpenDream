@@ -24,6 +24,10 @@ ACTS = [
     ("wall", 0, False), ("seeturfs", 0, False), ("seeall", 0, True), ("seeless", 0, False),
     ("area", 0, False), ("areagrow", 0, True), ("del", 0, False), ("new", 0, False),
     ("group", 0, False), ("target", 0, False), ("maptext", 0, False), ("many", 0, True),
+    ("ungroup", 0, False), ("particles", 0, False), ("particlesoff", 0, True),
+    ("visadd", 0, False), ("vislook", 0, False), ("visanim", 0.4, False), ("visimage", 0, False), ("visimageoff", 0, True),
+    ("viscut", 0, False), ("belowanim", 0.4, False), ("belowobjanim", 0.4, True), ("belownew", 0, False),
+    ("belowdel", 0, False), ("crossout", 0.4, False), ("crossin", 0.4, True), ("faraway", 0, False), ("animstop", 0.2, True),
     ("eyeeast", 0.4, True), ("eyewest", 0.4, False), ("rays", 0, True), ("dimturf", 0, False), ("dimarea", 0, True), ("dimopen", 0, False), ("dimeast", 0.4, True),
     ("raysoff", 0, False), ("down", 0, False), ("up", 0, True),
 ]
@@ -190,11 +194,58 @@ def run_keptlist(case, golden, odh, Probe, ProbeError, server_log, side=False):
     return fails
 
 
+# Which changes go unnoticed when a source's notices are dropped. A state also tells about its new look, and a deleted
+# atom is moved away first, so those are dropped together.
+DROPS = [
+    ("look,state", "overlayadd"), ("move", "jump"), ("removed,move", "del"), ("image", "objimage"), ("flick", "objflick"),
+    ("particles", "particles"), ("tile", "turfnew"), ("tile", "turfimage"),
+]
+
+
+def run_changedrop(case, golden, odh, Probe, ProbeError, server_log):
+    """Drops the notices of one source at a time, and expects the check to find the frames that are wrong"""
+    p = Probe("odprobe", timeout=15)
+    odh("scene", "keptlist", 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        settled(p)
+        for source, act in DROPS:
+            _use(p, True, True)
+            p.send("keptlist", "reset")
+            p.framewatch(8)
+            clean = p.send("keptlist")
+            if clean["differ"]:
+                fails.append(f"{case}: {source}: {clean['differ']} frames differ before the act: {clean['last']}")
+            p.send("keptlist", "drop", source)
+            p.command(f"act {act}")
+            _wait_done(server_log, act)
+            time.sleep(0.15)
+            p.framewatch(10)
+            now = p.send("keptlist", "drop", "off")
+            print(f"  {case}: no {source} notices, {act}: {now['differ']} of {now['verified']} frames differ")
+            if not now["differ"]:
+                fails.append(f"{case}: {source}: nothing differs without its notices after {act}")
+            # Start over with a list that has everything
+            _use(p, False)
+            p.framewatch(3)
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.send("keptlist", "drop", "off")
+            _use(p, True)
+        except Exception:  # noqa: BLE001 - the client may be gone
+            pass
+    return fails
+
+
 def run_keptlistcount(case, golden, odh, Probe, ProbeError):
     p = Probe("odprobe", timeout=15)
     odh("scene", "keptlist", 480, 480, "--od-only", "--wait", 0, "--cvar", p.cvar)
     fails = []
-    keys = ("list_sprites", "loose_sprites", "tiles_skipped", "put_in", "taken_out", "collects")
+    keys = ("list_sprites", "loose_sprites", "tiles_skipped", "put_in", "taken_out", "changed_atoms", "changed_tiles",
+            "track_lookups", "collects")
     try:
         p.wait_ready()
         _use(p, os.environ.get("KEPTLIST_OLD") != "1")
@@ -214,7 +265,12 @@ def run_keptlistcount(case, golden, odh, Probe, ProbeError):
         for name, r in (("still", still), ("walking", moving)):
             print(f"  {case}: {name}, a frame: {r['list_sprites']:.0f} sprites from the list, {r['loose_sprites']:.1f} "
                   f"loose, {r['tiles_skipped']:.0f} tiles not looked at, {r['put_in']:.2f} put in, "
-                  f"{r['taken_out']:.2f} taken out")
+                  f"{r['taken_out']:.2f} taken out, {r['changed_atoms']:.2f} atoms and {r['changed_tiles']:.2f} tiles "
+                  f"looked at, {r['track_lookups']:.2f} lookups")
+        # The eye's mob is always looked at
+        if still["changed_atoms"] > 1.5 or still["changed_tiles"] or still["track_lookups"]:
+            fails.append(f"{case}: still: {still['changed_atoms']:.2f} atoms, {still['changed_tiles']:.2f} tiles and "
+                         f"{still['track_lookups']:.2f} lookups a frame (want only the eye)")
         if still["loose_sprites"] > 40 or still["list_sprites"] < 300 or still["tiles_skipped"] < 180:
             fails.append(f"{case}: still: {still['list_sprites']:.0f} sprites from the list (want 300), "
                          f"{still['loose_sprites']:.0f} loose (at most 40), {still['tiles_skipped']:.0f} tiles not "
