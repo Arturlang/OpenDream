@@ -18,6 +18,8 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Held frames that were drawn anyway, and how many of them came out different (test probe)</summary>
     public static long HoldVerified, HoldDiffer, HoldDifferPixels;
     public static string? HoldLastDiffer;
+    /// <summary>Gets the held and the drawn image of the next frame that comes out different (test probe)</summary>
+    public static Action<Image<Rgba32>, Image<Rgba32>>? HoldDump;
 
     /// <summary>A place in tiles on whole pixels, where a sprite would be drawn</summary>
     private Vector2 WholePixels(Vector2 place) =>
@@ -51,6 +53,8 @@ internal sealed partial class DreamViewOverlay {
             HoldDiffer++;
             HoldDifferPixels += differ;
             HoldLastDiffer = $"{differ} px differ, first at {first % image.Width},{first / image.Width}: {a[first]} held, {b[first]} drawn";
+            HoldDump?.Invoke(held, image);
+            HoldDump = null;
         }
     }
 }

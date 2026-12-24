@@ -20,6 +20,7 @@ internal sealed partial class DreamViewOverlay {
     private KeyBuffer _whyKeys = new(), _whyKeysLast = new();
     private ViewKey? _whyView;
     private bool _whyListChanged, _whyNoted;
+    private readonly HashSet<string> _whyListed = new();
 
     public static void ResetHoldWhy() {
         HoldWhyFrames = HoldWhyHeld = 0;
@@ -32,6 +33,9 @@ internal sealed partial class DreamViewOverlay {
     private void WhyBeforeHold() {
         _whyListChanged = _holdListVersion != _listVersion;
         _whyNoted = _changeNoted;
+        _whyListed.Clear();
+        foreach (var sprite in _listNew)
+            _whyListed.Add($"put in the list: {sprite.MainIcon?.Appearance?.Name}|{sprite.MainIcon?.IconState}");
     }
 
     private void NoteHoldWhy(Box2 worldAABB) {
@@ -71,6 +75,7 @@ internal sealed partial class DreamViewOverlay {
             var why = _gameTiming.RealTime - _lastFullDraw >= MaxHold ? "nothing, 1 s over" : "nothing";
             _whyKinds.Add(why);
             _whyWhat.Add($"{why}: list {_whyListChanged} noted {_whyNoted} change hold {ChangeHoldOn}");
+            _whyWhat.UnionWith(_whyListed);
         }
 
         foreach (var kind in _whyKinds)

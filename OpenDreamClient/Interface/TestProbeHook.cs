@@ -1569,12 +1569,23 @@ internal static partial class TestProbeHook {
                         break;
                     }
                     case "holdwalk": {
-                        // holdwalk [reset|break on|off]: frames held and drawn, and the held ones that hold_verify checked
+                        // holdwalk [reset|break on|off|dump]: frames held and drawn, and the held ones that hold_verify checked,
+                        // dump writes the images of the next one that differs into holdwalk/
                         if (parts.Length > 3 && parts[2] == "break")
                             SetSwitch("DreamViewOverlay.HoldWalkBreak", DreamViewOverlay.HoldWalkBreak, v => DreamViewOverlay.HoldWalkBreak = v, parts[3] == "on");
                         if (parts.Length > 2 && parts[2] == "reset") {
                             DreamViewOverlay.HoldVerified = DreamViewOverlay.HoldDiffer = DreamViewOverlay.HoldDifferPixels = 0;
                             DreamViewOverlay.HoldLastDiffer = null;
+                        }
+
+                        if (parts.Length > 2 && parts[2] == "dump") {
+                            DreamViewOverlay.HoldDump = (held, drawn) => {
+                                resources.UserData.CreateDir(root / "holdwalk");
+                                using var a = resources.UserData.Open(root / "holdwalk" / "held.png", FileMode.Create);
+                                held.SaveAsPng(a);
+                                using var b = resources.UserData.Open(root / "holdwalk" / "drawn.png", FileMode.Create);
+                                drawn.SaveAsPng(b);
+                            };
                         }
 
                         Write(resources, root, id, new() {
