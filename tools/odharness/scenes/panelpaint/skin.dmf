@@ -1,0 +1,15 @@
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 640x480
+		is-default = true
+	elem "map"
+		type = MAP
+		pos = 400,0
+		size = 240x480
+		is-default = true
+	elem "panel"
+		type = BROWSER
+		pos = 0,0
+		size = 400x300
