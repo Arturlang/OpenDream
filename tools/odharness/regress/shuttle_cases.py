@@ -980,13 +980,15 @@ def held_picks(case, p, q):
 def held_walk(case, p, q):
     """A walk from the station through the dock onto the held ship and back: the drawn player stays on the server's
     path with no jump (walk_cases.film_desync)"""
-    from walk_cases import film_desync, where, TURN_STEP_DEG
+    from walk_cases import film_desync, wait_drawn_at, where, TURN_STEP_DEG
     fails = []
     inside = shipat(p, 18, 22)
     key_out = HELD_KEYS[(2 - q) % 4]  # The station's west in the ship's frame
-    for label, put, key in (("in", "13 22 1", 4), ("out", (inside or "").replace(",", " "), key_out)):
+    for label, put, at, key in (("in", "13 22 1", (13, 22), 4), ("out", (inside or "").replace(",", " "), (18, 22), key_out)):
         p.command(f"put {put}")
         where(p)
+        if not wait_drawn_at(p, *at):
+            fails.append(f"{case}: held at {q * 90}: walk {label}: the player is not drawn at the start place {at}")
         got = film_desync(p, f"hold {key} 4", label=f"held {q * 90} {label}")
         w = where(p)
         on_ship = bool(w) and int(w[2]) != 1

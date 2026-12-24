@@ -167,6 +167,16 @@ def check_hold(p, case, fails):
         fails.append(f"{case}: step off at 140 degrees: at {end}, want a host tile off the hull (not 33,28 under it)")
 
 
+def wait_drawn_at(p, x, y, timeout=5):
+    """Wait until the player is drawn at this world place (a put to the next tile glides there); False if it never is"""
+    end = time.time() + timeout
+    while time.time() < end:
+        row = p.send("track", "-", 1, "eye")["rows"][-1]
+        if row[11] is not None and math.hypot(row[11] - x, row[12] - y) < 0.01:
+            return True
+    return False
+
+
 def film_desync(p, hold_cmd, ticks=16, label="film"):
     """SHUTTLE-14: the player's drawn place (probe track eye: world place each frame) against the server's place
     each tick (scene verb trace), while hold_cmd runs. Gives px: most off the server's path, most back along the
