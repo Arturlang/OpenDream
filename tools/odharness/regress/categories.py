@@ -126,7 +126,7 @@ CASE_CATS = {
     "fovglide": "sight", "fovworldup": "sight", "fovlevels": "sight", "zlight": "sight light", "fovfeather": "sight",
     "sightlean": "sight", "sightdim": "sight light", "sightxray": "sight", "shipsmooth": "sight shuttle",
     "windowgap": "sight light", "turfbake": "render perf", "turfbakecount": "render perf", "xenoclick": "input",
-    "lyingclick": "input", "stateguard": "net", "tooltip": "input window", "walkhitch": "movement",
+    "lyingclick": "input", "stateguard": "net", "memtools": "perf net browser", "tooltip": "input window", "walkhitch": "movement",
     "diagwalk": "movement", "restpush": "movement", "filepick": "browser input", "moveonly": "anim",
     "rtanim": "anim render", "statusmarquee": "anim text window",
 }
@@ -215,6 +215,7 @@ PATH_CATS = [
     ("OpenDreamRuntime/Procs/DebugAdapter/*", "none"),
     ("OpenDreamRuntime/HotReload/*", "none"),
     ("OpenDreamRuntime/ByondApi/*", "none"),
+    ("OpenDreamRuntime/Memory/*", "perf"),
     ("OpenDreamRuntime/Stall*", "perf"),
     ("OpenDreamRuntime/TickLog.cs", "perf"),
     ("OpenDreamRuntime/GcEventLog.cs", "perf"),

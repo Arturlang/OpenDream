@@ -1,0 +1,4 @@
+// TOOLS-97: the memory windows for admins (see scene.dm)
+#include "skin.dmf"
+#include "od_memory_tools.dm"
+#include "scene.dm"

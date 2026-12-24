@@ -10397,6 +10397,8 @@ CASES["turfbakecount"] = lambda case, golden: bake_cases.run_turfbakecount(case,
 import click_cases  # noqa: E402
 CASES["xenoclick"] = lambda case, golden: click_cases.run_xenoclick(case, golden, odh, Probe, ProbeError)
 CASES["lyingclick"] = lambda case, golden: click_cases.run_lyingclick(case, golden, odh, Probe, ProbeError)
+import memory_cases  # noqa: E402
+CASES["memtools"] = lambda case, golden: memory_cases.run_memtools(case, golden, odh, Probe, ProbeError, server_log)
 import state_cases  # noqa: E402
 CASES["stateguard"] = lambda case, golden: state_cases.run_stateguard(case, golden, odh, Probe, ProbeError)
 import tooltip_cases  # noqa: E402
