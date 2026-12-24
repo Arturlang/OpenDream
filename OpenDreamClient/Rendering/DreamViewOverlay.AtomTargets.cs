@@ -115,7 +115,7 @@ internal sealed partial class DreamViewOverlay {
         again.CopyPixelsToMemory<Rgba32>(image => CompareAtomTarget(pair, image, name));
     }
 
-    private static void CompareAtomTarget(ReadPair pair, Image<Rgba32> image, string name) {
+    private void CompareAtomTarget(ReadPair pair, Image<Rgba32> image, string name) {
         using (image) {
             using var kept = pair.First;
             if (kept == null)
@@ -129,6 +129,8 @@ internal sealed partial class DreamViewOverlay {
             AtomTargetsDiffer++;
             AtomTargetLastDiffer = $"{name}: {differ} px differ, first at {first % image.Width},{first / image.Width}: " +
                                    $"{kept.GetPixelSpan()[first]} kept, {image.GetPixelSpan()[first]} drawn";
+            if (AtomTargetsDiffer <= 10)
+                _sawmill.Warning($"Kept render target changed: {AtomTargetLastDiffer}");
         }
     }
 
