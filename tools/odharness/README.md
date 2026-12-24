@@ -42,11 +42,13 @@ For every harness run, by a person or an agent (agent briefs point here):
 
 - **Cap: 30 minutes of wall time per run.** Every runner (client.py, regress.py, gate.py, harness_check.py, smoke,
   parity run/render, perf, tour, tground, tgdrift, tgboard) starts `runcap.py`. At the cap a watchdog thread kills
-  the processes this run started (its own children and the slot's harness PIDs that were new since the start; never
-  by name), prints the case that was running, the cases done with PASS/FAIL, the cases not run, and exits **124**
+  the processes this run started (never by name), prints the case that was running, the cases done with PASS/FAIL, the cases not run, and exits **124**
   with a last line `CAPPED after 30 min`. A hung case is cut too. Each case start prints
   `[cap] <runner>: <case> starts, N min gone, M min left`. A runner started by another (gate, shards) keeps to the
   parent's deadline less 20 s (env ODH_CAP_DEADLINE).
+- **A stopped run leaves nothing.** Each runner puts itself in a Windows job (`procjob.py`) with every process it starts,
+  detached clients, servers and browser helpers too. Killing the runner, or the shell it runs in, ends them all. Only a
+  run with `--keep` leaves its game running, and only after a normal end. `harness_check.py killrun` checks it.
 - `ODH_MAX_MINUTES=N` lowers the cap (fractions allowed). A value above 30 is refused unless
   `ODH_MAX_MINUTES_FORCE=1` is set too, and then the run prints a warning. **That override is for a run the user has
   agreed to; agents never set it.** A run that cannot fit in 30 minutes by shards or parts is reported to the main
@@ -57,6 +59,19 @@ For every harness run, by a person or an agent (agent briefs point here):
   run; work on the next thing meanwhile.
 - A slow shared tool is made faster, not waited on: look at the slowest cases (`client.py` prints seconds per case;
   out/client_case_times.json) and turn fixed sleeps into waits on a condition where the check stays the same.
+
+## Safe starts
+
+The harness checks before each start; scripts around it need no checks of their own (`safestart.py`, `roundlock.py`).
+
+- **Memory.** A server or client start waits until 3 GB is free, the server of a real game round until 9 GB
+  (`safestart.FLOOR_GB`). After 10 minutes (`ODH_MEM_WAIT_S`) it stops with `NOT STARTED: ...`.
+- **Round lock.** One real round (a compiled json over 15 MB) or sharded suite runs on the PC at a time. `od-server` and
+  `client.py --shards` take the lock themselves, wait up to 30 minutes for it (`ODH_LOCK_WAIT_S`), and free it at the
+  end, after the game is stopped. It is stale only when the process that took it and its game server are both gone.
+- By hand: `python -I roundlock.py show | take NAME [WAIT_S] | free NAME`. A run in the same script as the `take` counts
+  as the same owner; in another shell, set `ODH_ROUND_LOCK=NAME`. A lock taken by hand has no end of its own: free it.
+- A person at a terminal (play.cmd) is told about low memory and never held up.
 
 ## Client suite in shards
 
@@ -73,11 +88,22 @@ compiled in the copy is kept), with OD_ROOT at this build, so scene folders, com
 shared. Shared on purpose: RscCache (never emptied; the mobswap cases, which write and delete their own 16 files,
 stay in one shard: client.SHARD_GROUPS), golden files (read only), the binaries.
 
-Cases in `client.TIMED` (SOLO: films, frame times and wall-clock limits; driftfilm, driftship, walkhitch,
-shuttlewalk) run after the parallel phase, one at a time in the first tree, on a PC as quiet as in a serial run.
-The rest is balanced by case times (out/client_case_times.json, updated by every run; seed regress/case_times.json),
-each shard in suite order. Each shard's full output: out/shards/run_s<slot>.txt, run_serial.txt. The merged report
-has the usual blocks in suite order and the last line `N/M pass (Ns)`. A shard that hits the cap gives exit 124.
+The shards take their next case from one queue, the longest first, so they end together (case times:
+out/client_case_times.json, updated by every run; seed regress/case_times.json). Then, on a quiet PC, one at a time:
+
+1. the cases in `client.QUIET`: limits too close to what a loaded PC gives, and cases that load every core themselves;
+2. each case that failed beside the other shards, once more. If it passes now it is counted as `pass alone only`. For a
+   case in `client.TIMED` (a limit on time or frames) that is a pass; for any other case the run still exits with 1,
+   because the cause is not known.
+
+Each shard's full output: out/shards/run_s<slot>.txt, run_quiet.txt, run_alone.txt. The merged report ends with a line in
+which every case has one count, and the usual line:
+
+    331 cases: 327 pass, 2 pass alone only (animloop slowball), 1 fail (visxy), 1 cut off (walkhitch)
+    329/331 pass (1200s)
+
+`probe: slow reply to X: N s` in a case's output: the client answered, but later than the probe's own timeout. The probe
+waits up to 45 s as long as the client's process runs. A shard that hits the cap gives exit 124.
 
 ## Gate
 
@@ -107,7 +133,7 @@ input: resource files (.dmi, .ogg); a file added for a path the last compile cou
 Each check's line gives its seconds; the gate as a whole keeps to the 30 min cap (Time rules). Typical: regress
 1-6 min, smoke 1.5-4 min, parity 2 min, tground 5-8 min, the client check sharded about 21 min (one slot alone
 38-41 min). When the client check and headless checks (regress, smoke, parity) both have to run, the client check
-runs beside them (`--shards auto` with 2 GB kept for them, ODH_SHARD_RESERVE_GB) and its serial phase waits until
+runs beside them (`--shards auto` with 2 GB kept for them, ODH_SHARD_RESERVE_GB) and its quiet phase waits until
 they are done (ODH_SERIAL_HOLD), so the timed cases still run on a quiet PC.
 
 The result is the list of failing cases by name: `+` newly failing, `-` fixed. A count that stays the same can

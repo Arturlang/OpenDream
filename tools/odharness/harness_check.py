@@ -1,5 +1,12 @@
 """Checks of the harness itself. python -I harness_check.py [case ...]   (ODH_SLOT; prints PASS/FAIL, exit 0 or 1)
   capcut       runcap: a hung case is cut at the cap with a report and exit 124; a cap above 30 min is refused
+  killrun      a run that is capped, killed from outside, or whose shell is killed leaves no process, detached
+               grandchildren too, and no lock (HARNESS-85)
+  roundlock    the round lock: a second owner waits, a dead owner's lock is stale, a live server keeps it, a take in
+               the same script counts as the run's own, take/free/show from the command line (HARNESS-85)
+  memfloor     a scene or round start with too little free memory waits, then stops with a message (HARNESS-85)
+  suitecount   client.py --shards: each case is counted once (pass, pass alone only, fail, cut off, not run), a case
+               that fails beside the shards runs once more alone, a capped run says so (HARNESS-85)
   hostchild    server host and child: samples read the child, a reboot makes a new child, stop ends both and bin
                can be written at once (2026-12-18)
   failed_play  play whose client start fails stops the server it started (HARNESS-2)
@@ -877,6 +884,189 @@ def case_capcut():
     return "; ".join(errs)
 
 
+def case_killrun():
+    """HARNESS-85: a stopped suite left 31 processes. client.py selftest case captree starts a detached python with a
+    child of its own; the run is then capped, killed by its PID alone, or loses its shell"""
+    errs = []
+    tmp = Path(tempfile.mkdtemp(prefix="killrun_"))
+    tree = tmp / "tree.txt"
+    lock = tmp / "lock"
+    env = {**os.environ, "ODH_CAP_SELFTEST": "1", "ODH_STATE_DIR": str(tmp), "PYTHONIOENCODING": "utf-8",
+           "ODH_CAP_TREE": str(tree), "ODH_ROUND_LOCK_DIR": str(lock)}
+    for k in ("ODH_MAX_MINUTES", "ODH_MAX_MINUTES_FORCE", "ODH_CAP_DEADLINE", "ODH_ROUND_LOCK"):
+        env.pop(k, None)
+    client = [sys.executable, "-I", str(HERE / "regress" / "client.py"), "captree"]
+    shell = tmp / "shell.py"
+    shell.write_text("import subprocess, sys\nsubprocess.run(sys.argv[1:])\n", "utf-8")
+    try:
+        for how, args, more in (("capped", client, {"ODH_MAX_MINUTES": "0.15"}), ("killed", client, {}),
+                                ("shell killed", [sys.executable, "-I", str(shell), *client], {})):
+            tree.unlink(missing_ok=True)
+            p = subprocess.Popen(args, env={**env, **more}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            end = time.time() + 30
+            pids = []
+            while len(pids) < 3 and time.time() < end:
+                pids = [int(x) for x in tree.read_text("utf-8").split()] if tree.exists() else []
+                time.sleep(0.1)
+            if len(pids) < 3 or not all(map(odh.alive, pids)):
+                errs.append(f"{how}: the processes did not start: {pids}")
+            if not lock.exists():
+                errs.append(f"{how}: the run does not hold the lock")
+            if how != "capped":
+                odh._kill_one(p.pid)
+            out = p.communicate(timeout=60)[0].decode("utf-8", "replace")
+            left = [x for x in pids if not wait_dead(x, 5)]
+            if left:
+                errs.append(f"{how}: still running {left}")
+            for x in left:
+                odh._kill_one(x)
+            if how == "capped" and (p.returncode != 124 or "still running: none" not in out):
+                errs.append(f"capped: exit {p.returncode}, want 124 and 'still running: none'")
+            held = subprocess.run([sys.executable, "-I", str(HERE / "roundlock.py"), "take", "next"], env=env,
+                                  capture_output=True, text=True)
+            if held.returncode:
+                errs.append(f"{how}: the lock is not free for the next: {held.stdout.strip()}")
+            subprocess.run([sys.executable, "-I", str(HERE / "roundlock.py"), "free", "next"], env=env, capture_output=True)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return "; ".join(errs)
+
+
+def case_roundlock():
+    """HARNESS-85: the lock goes by its owner's process, not its age"""
+    errs = []
+    tmp = Path(tempfile.mkdtemp(prefix="roundlock_"))
+    env = {**os.environ, "ODH_ROUND_LOCK_DIR": str(tmp / "lock")}
+    env.pop("ODH_ROUND_LOCK", None)
+    lock = [sys.executable, "-I", str(HERE / "roundlock.py")]
+
+    def cli(*a, **more):
+        r = subprocess.run([*lock, *a], env={**env, **more}, capture_output=True, text=True)
+        return r.returncode, r.stdout.strip()
+
+    def script(name, text):
+        f = tmp / f"{name}.py"
+        f.write_text(f"import sys, time, subprocess\nsys.path.insert(0, {str(HERE)!r})\nimport roundlock, safestart\n"
+                     + text, "utf-8")
+        return [sys.executable, "-I", str(f)]
+
+    def start(args):
+        p = subprocess.Popen(args, env=env, stdout=subprocess.PIPE, text=True)
+        p.stdout.readline()
+        return p
+
+    def want(what, got, code, word=""):
+        if got[0] != code or word not in got[1]:
+            errs.append(f"{what}: exit {got[0]} {got[1]!r}, want {code} with {word!r}")
+    sleeper = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(120)"])
+    procs = [sleeper]
+    try:
+        want("show with no lock", cli("show"), 0, "free")
+        hold = script("hold", "roundlock.take('first'); print('ok', flush=True); time.sleep(120)")
+        procs.append(start(hold))
+        old = time.time() - 3 * 3600
+        os.utime(tmp / "lock", (old, old))
+        os.utime(tmp / "lock" / "owner.txt", (old, old))
+        want("take beside a 3 h old lock of a live run", cli("take", "second"), 1, "held by 'first'")
+        want("free of another's lock", cli("free", "second"), 1, "not yours")
+        odh._kill_one(procs[-1].pid)
+        want("take after the owner was killed", cli("take", "second"), 0, "taken")
+        want("take again by the same name", cli("take", "second"), 0, "taken")
+        want("free", cli("free", "second"), 0, "free")
+        procs.append(start(script("game", f"roundlock.take('round'); roundlock.set_game({sleeper.pid})\n"
+                                          "print('ok', flush=True); time.sleep(120)")))
+        odh._kill_one(procs[-1].pid)
+        want("take while the dead owner's server runs", cli("take", "third"), 1, "held by 'round'")
+        odh._kill_one(sleeper.pid)
+        want("take after that server ended", cli("take", "third"), 0, "taken")
+        inner = "roundlock.ours()"
+        other = subprocess.run(script("inner", f"print({inner})"), env=env, capture_output=True, text=True).stdout.strip()
+        named = subprocess.run(script("inner", f"print({inner})"), env={**env, "ODH_ROUND_LOCK": "third"},
+                               capture_output=True, text=True).stdout.strip()
+        cli("free", "third")
+        same = subprocess.run(script("outer", f"subprocess.run({[*lock, 'take', 'mine']!r}, capture_output=True)\n"
+                                              f"subprocess.run({script('inner', f'print({inner})')!r})"),
+                              env=env, capture_output=True, text=True).stdout.strip()
+        cli("free", "mine")
+        # In this check all commands have one shell above them, so "other" sees its own lock too
+        if (named, same) != ("True", "True"):
+            errs.append(f"own lock: by ODH_ROUND_LOCK {named}, in the same script {same}, want True (other {other})")
+        if list(tmp.glob("lock")):
+            errs.append("the lock is left")
+    finally:
+        for p in procs:
+            p.kill()
+        shutil.rmtree(tmp, ignore_errors=True)
+    return "; ".join(errs)
+
+
+def case_memfloor():
+    """HARNESS-85: the memory check is a hard stop in the harness's own start of a server or client"""
+    errs = []
+    for what, free, js, word in (("scene", "2.5", "scene.json", "a scene start needs 3 GB"),
+                                 ("round", "8.5", "big.json", "a round start needs 9 GB"), ("scene", "3.5", "scene.json", "")):
+        tmp = Path(tempfile.mkdtemp(prefix="memfloor_"))
+        try:
+            (tmp / "scene.json").write_text("{}", "utf-8")
+            with open(tmp / "big.json", "wb") as f:
+                f.truncate(20 * 2 ** 20)
+            t = tmp / "t.py"
+            t.write_text(f"import sys\nsys.path.insert(0, {str(HERE)!r})\nimport odh\n"
+                         f"pid = odh.spawn([sys.executable, '-I', '-c', 'pass', {str(tmp / js)!r}], {str(tmp / 'log')!r}, "
+                         f"{str(tmp)!r})\nprint('started')\n", "utf-8")
+            r = subprocess.run([sys.executable, "-I", str(t)], capture_output=True, text=True,
+                               env={**os.environ, "ODH_TEST_FREE_GB": free, "ODH_MEM_WAIT_S": "1"})
+            out = r.stdout + r.stderr
+            if word and (r.returncode == 0 or "NOT STARTED" not in out or word not in out or "started" in r.stdout):
+                errs.append(f"{what} start at {free} GB: exit {r.returncode} {out[-200:]!r}, want refused: {word}")
+            if not word and "started" not in out:
+                errs.append(f"{what} start at {free} GB refused: {out[-300:]}")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    return "; ".join(errs)
+
+
+def case_suitecount():
+    """HARNESS-85: a capped suite said 317 pass, 8 fail and 5 not run of 331 cases: the case cut off was in no count"""
+    errs = []
+    tmp = Path(tempfile.mkdtemp(prefix="suitecount_"))
+    slot = odh.SLOT + 1000
+    base = {**os.environ, "ODH_CAP_SELFTEST": "1", "ODH_STATE_DIR": str(tmp), "PYTHONIOENCODING": "utf-8",
+            "ODH_ROUND_LOCK_DIR": str(tmp / "lock"), "ODH_SLOT": str(slot)}
+    for k in ("ODH_MAX_MINUTES", "ODH_CAP_DEADLINE", "ODH_ROUND_LOCK"):
+        base.pop(k, None)
+    kept = {f: f.read_bytes() if f.exists() else None for f in (HERE / "out" / "client_case_times.json",
+                                                               HERE / "out" / "scene_plan.json")}
+
+    def run(names, mark, **more):
+        r = subprocess.run([sys.executable, "-I", str(HERE / "regress" / "client.py"), *names, "--shards", "2", "--slots",
+                            f"{slot},{slot + 1}"], env={**base, "ODH_CAP_TREE": str(tmp / mark), **more},
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        return r.returncode, r.stdout + r.stderr
+    try:
+        for names, mark, more, code, words in (
+                (["capquick", "capbad", "capflaky", "caplimit", "capafter"], "a", {}, 1,
+                 ["5 cases: 2 pass, 2 pass alone only (capflaky caplimit), 1 fail (capbad)", "4/5 pass (",
+                  "capflaky: FAILED beside the other shards, passed alone. It failed with: capflaky: first run"]),
+                (["capquick", "caplimit"], "b", {}, 0, ["2 cases: 1 pass, 1 pass alone only (caplimit), 0 fail"]),
+                (["capquick", "capflaky"], "c", {}, 1, ["2 cases: 1 pass, 1 pass alone only (capflaky), 0 fail"]),
+                (["capquick", "capsleep", "capafter"], "d", {"ODH_MAX_MINUTES": "0.6"}, 124,
+                 ["3 cases: 1 pass, 0 fail, 1 cut off (capsleep), 1 not run (capafter)", "CAPPED"])):
+            got, out = run(names, mark, **more)
+            errs += [f"{' '.join(names)}: no {w!r}" for w in words if w not in out]
+            if got != code:
+                errs.append(f"{' '.join(names)}: exit {got}, want {code}")
+            if errs:
+                print(out[-2500:])
+                break
+    finally:
+        for f, data in kept.items():
+            f.unlink(missing_ok=True) if data is None else f.write_bytes(data)
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(HERE / "out" / "shards" / f"s{slot + 1}", ignore_errors=True)
+    return "; ".join(errs)
+
+
 def case_hostchild():
     """Since world.Reboot() support OpenDreamServer.exe is a host with the server as its child, a new one at each
     reboot. A server that holds ~400 MB (its end takes a while, as a /tg/ server's) reboots once; samples read the
@@ -943,7 +1133,9 @@ def case_categories():
     return "; ".join(faults[:10]) + (f" (+{len(faults) - 10})" if len(faults) > 10 else "") or None
 
 
-CASES = {"capcut": case_capcut, "categories": case_categories, "hostchild": case_hostchild, "userconfig": case_userconfig, "resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
+CASES = {"capcut": case_capcut, "killrun": case_killrun, "roundlock": case_roundlock, "memfloor": case_memfloor,
+         "suitecount": case_suitecount,
+         "categories": case_categories, "hostchild": case_hostchild, "userconfig": case_userconfig, "resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
          "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash, "gateknown": case_gateknown,
          "noserver": case_noserver, "blackshot": case_blackshot, "lockedshot": case_lockedshot, "smokegame": case_smokegame, "storedzoom": case_storedzoom,
          "sceneimports": case_sceneimports, "stalecheck": case_stalecheck, "gamedefines": case_gamedefines}

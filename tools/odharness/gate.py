@@ -201,9 +201,12 @@ def check_smoke():
 def check_client():
     # Shards by free memory (regress/shards.py): one slot alone took 38-41 min, over the 30 min cap
     r = run_py([HERE / "regress" / "client.py", "--shards", os.environ.get("ODH_GATE_SHARDS", "auto")], HERE / "regress")
-    fails = set()
+    fails, case = set(), None
     for ln in (r.stdout or "").splitlines():
-        if ln.startswith("  ") and ": " in ln:
+        m = re.match(r"(PASS|FAIL) (\S+) \(", ln)
+        if m:
+            case = m[2] if m[1] == "FAIL" else None
+        elif case and ln.startswith(f"  {case}"):
             fails.add(ln.strip())
     return fails | runner_error(r, summary(r, r"^(\d+)/(\d+) pass \(")[1], fails)
 

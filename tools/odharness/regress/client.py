@@ -158,7 +158,7 @@ def timing_line(total):
     top = sorted(LINES.items(), key=lambda kv: -kv[1])[:12]
     lines = ", ".join(f"{k} {v:.1f}" for k, v in top if v >= 0.5)
     return "  time: " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(parts.items())) + f", other {rest:.1f}" + \
-        (f"\n  time parts: {sub}" if sub else "")
+        (f"\n  time parts: {sub}" if sub else "") + (f"\n  time lines: {lines}" if lines else "")
 
 
 def odh(*args):
@@ -4852,8 +4852,6 @@ def run_menukeys(case, golden):
     return run_drive_case(case, golden, (400, 400), ("menus", "calls", "keys"), Probe("odprobe").cvar, same)
 
 
-def mobswap_overlays(scene, limit, *server_cvars, before_go=None):
-    """Run scenes/mobswap, swap into the body with 16 overlays and return [(seconds, overlays with a texture)] at
 def mobswap_scene():
     """The scenes/mobswap folder with its 16 icon files made (they are not in git)"""
     scene = HERE.parent / "scenes" / "mobswap"
@@ -4862,6 +4860,8 @@ def mobswap_scene():
     return scene
 
 
+def mobswap_overlays(scene, limit, *server_cvars, before_go=None):
+    """Run scenes/mobswap, swap into the body with 16 overlays and return [(seconds, overlays with a texture)] at
     each change, up to all 16 or `limit` seconds. before_go(probe) runs after the first frame, before the swap."""
     # A go.txt left from an earlier run swaps the body before the clock starts
     (scene / "go.txt").unlink(missing_ok=True)
@@ -10513,14 +10513,21 @@ def select_cases(a):
 
 def main(a):
     golden = "--golden" in a
-    names, code = select_cases(a)
+    if "--queue" in a:  # one shard of shards.py: its cases come one by one
+        import shards
+        names, code = shards.take_cases(a[a.index("--queue") + 1], os.environ["ODH_SLOT"]), 0
+    else:
+        names, code = select_cases(a)
     if names is None:
         return code
-    cap = runcap.start("client.py", names, quiet="--shards" in a)
+    if "--shards" in a:
+        import safestart
+        safestart.take_lock(f"client.py on slot {os.environ.get('ODH_SLOT', '0')}")
+    cap = runcap.start("client.py", names if isinstance(names, list) else [], quiet="--shards" in a)
     if "--shards" in a and not golden:
         import shards
-        return shards.run(a, names, TIMED, SHARD_GROUPS)
-    failed = 0
+        return shards.run(a, names, QUIET, TIMED, SHARD_GROUPS)
+    failed = ran = 0
     timing = "--timing" in a
     total, subtotal = {}, {}
     t_all = time.time()
@@ -10531,15 +10538,20 @@ def main(a):
         except (OSError, ValueError):
             pass
     try:
-        for i, name in enumerate(names):
+        names = iter(names)
+        after = next(names, None)
+        while after:
+            name, after = after, next(names, None)
+            ran += 1
             if RUN["prestart"]:
                 RUN["prestart"].wait(60)  # its state is written before the next scene starts
                 RUN["prestart"] = None
-            RUN.update(case=name, next=names[i + 1] if i + 1 < len(names) else None, first=True)
+            RUN.update(case=name, next=after, first=True)
             cap.case(name)
             t0 = time.time()
             TIMES.clear()
             SUBTIMES.clear()
+            LINES.clear()
             try:
                 if name in FRESH_CLIENT:
                     odh("stop", "scene")
@@ -10585,7 +10597,6 @@ def main(a):
             pass
         if not golden:
             try:
-            LINES.clear()
                 plan = json.loads(PLAN_FILE.read_text("utf-8"))
             except (OSError, ValueError):
                 plan = {}
@@ -10598,7 +10609,7 @@ def main(a):
     if not golden and not os.environ.get("ODH_SHARD_CHILD"):  # case times for --shards balance
         import shards
         shards.save_times({n: round(s, 1) for n, (_ok, s) in cap.results.items()})
-    print(f"{len(names) - failed}/{len(names)} pass ({time.time() - t_all:.0f}s)")
+    print(f"{ran - failed}/{ran} pass ({time.time() - t_all:.0f}s)")
     cap.finish()
     return 1 if failed else 0
 
