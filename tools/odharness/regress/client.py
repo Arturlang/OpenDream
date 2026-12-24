@@ -10447,7 +10447,8 @@ if SELFTEST:
 # --shards: cases with a limit on time, frames or frame rate. One that fails beside the other shards and passes alone is
 # no failure (it is counted and named)
 TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "diagwalk", "restpush", "shuttlewalk", "glideburst",
-                "turfbakecount", "perfdisplay", "soundburst", "lookchurn", "outlinelag",
+                "turfbakecount", "perfdisplay", "soundburst", "lookchurn", "outlinelag", "madeicon",
+                "netstorm", "cefthread", "idlebrowser", "lossyenter", "moverate", "coldrsc",
                 # frames of one step on a link that loses 1% of its packets
                 "coldglide"}
 # --shards: run after the parallel phase, one at a time
