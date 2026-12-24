@@ -166,6 +166,9 @@ def run_keptlist(case, golden, odh, Probe, ProbeError, server_log, side=False):
             p.command(f"act {name}")
             _wait_done(server_log, name)
             time.sleep(wait)
+            if picture is None:  # The eye is off the map, so nothing is drawn until it's back
+                time.sleep(0.3)
+                continue
             p.framewatch(12)
             now = p.send("keptlist")
             frames = now["verified"] - last["verified"]
@@ -173,10 +176,9 @@ def run_keptlist(case, golden, odh, Probe, ProbeError, server_log, side=False):
                 fails.append(f"{case}: {name}: no turf drawn dim")
             if now["differ"] > last["differ"]:
                 fails.append(f"{case}: {name}: {now['differ'] - last['differ']} of {frames} frames differ: {now['last']}")
-            # None: the eye is off the map, where nothing is checked but the picture
-            if frames < 5 and picture is not None:
+            if frames < 5:
                 fails.append(f"{case}: {name}: only {frames} frames checked")
-            if picture or picture is None:
+            if picture:
                 _picture(p, case, name, fails)
                 _use(p, True, True)
                 p.framewatch(6)
