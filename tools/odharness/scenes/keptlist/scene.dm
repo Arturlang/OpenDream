@@ -321,6 +321,10 @@ var/image/onobj
 			for(var/x in 3 to 29)
 				var/obj/crate/C = new(locate(x, 13, 1))
 				C.pixel_x = x % 2 ? -29 : 29
+		if("boxless") // Nothing but maptext, inside and outside the view
+			for(var/x in 3 to 29 step 2)
+				var/obj/O = new(locate(x, 16, 2))
+				O.maptext = "m"
 		if("ungroup")
 			at(21, 15).appearance_flags = 0
 		if("crossout") // Out of the view and back, over chunk borders

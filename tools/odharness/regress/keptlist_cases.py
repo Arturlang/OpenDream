@@ -32,7 +32,7 @@ ACTS = [
     ("viscut", 0, False), ("belowanim", 0.4, False), ("belowobjanim", 0.4, True), ("belownew", 0, False),
     ("belowdel", 0, False), ("crossout", 0.4, False), ("crossin", 0.4, True), ("faraway", 0, False), ("animstop", 0.2, True),
     ("eyeeast", 0.4, True), ("eyewest", 0.4, False),
-    ("edgeholes", 0.2, False), ("eyeeast", 0.6, False), ("eyewest", 0.6, True), ("rays", 0, True), ("dimturf", 0, False), ("dimarea", 0, True), ("dimopen", 0, False), ("dimeast", 0.4, True),
+    ("boxless", 0, False), ("edgeholes", 0.2, False), ("eyeeast", 0.6, False), ("eyewest", 0.6, True), ("rays", 0, True), ("dimturf", 0, False), ("dimarea", 0, True), ("dimopen", 0, False), ("dimeast", 0.4, True),
     ("raysoff", 0, False), ("down", 0, False), ("up", 0, True),
 ]
 
