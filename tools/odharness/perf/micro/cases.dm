@@ -12,6 +12,13 @@
 	if(n)
 		a = n; b = "x"; c = 2; d = null; e = 3
 
+/datum/perf_lists
+	var/list/a = list()
+	var/list/b = list()
+	var/list/c = list()
+	var/list/d = new/list()
+	var/list/e = list()
+
 /datum/perf_thing/proc/get()
 	return value
 
@@ -43,6 +50,12 @@
 	var/list/L = list()
 	for(var/i in 1 to count)
 		L[keys[i]] = i
+	return L
+
+/proc/perf_list_fill(count)
+	var/list/L = list()
+	for(var/i in 1 to count)
+		L += i
 	return L
 
 /proc/perf_first(list/L)
@@ -254,11 +267,26 @@
 	PERF("assoc fill 0 keys", x = list())
 	PERF("assoc fill 2 keys", x = perf_assoc_fill(keys, 2))
 	PERF("assoc fill 5 keys", x = perf_assoc_fill(keys, 5))
+	PERF("assoc fill 12 keys", x = perf_assoc_fill(keys, 12))
+	var/list/twelve = perf_assoc_fill(keys, 12)
+	PERF("assoc lookup in 12 keys, the last", x = twelve["k12"])
+	PERF("assoc lookup in 12 keys, a miss", x = twelve["other"])
 	PERF("assoc fill 20 keys", x = perf_assoc_fill(keys, 20))
 	PERF("assoc fill 100 keys", x = perf_assoc_fill(keys, 100))
 	PERF("list add/remove", L += "z"; L -= "z")
 	PERF("list copy (100)", x = nums.Copy())
 	PERF("list Find (100)", x = nums.Find(-1))
+	PERF("list index read", x = nums[50])
+	PERF("list index write", nums[50] = y)
+	PERF("list fill 1", x = perf_list_fill(1))
+	PERF("list fill 5", x = perf_list_fill(5))
+	PERF("list fill 100", x = perf_list_fill(100))
+	PERF("list Insert and Cut at 1 (100)", nums.Insert(1, y); nums.Cut(1, 2))
+	PERF("list + list (10)", x = nums10 + nums10)
+	PERF("list empty and refill", nums10.len = 0; for(var/n in 1 to 10) nums10 += n)
+	PERF("list literal (10)", x = list(1, 2, 3, 4, 5, 6, 7, 8, 9, 10))
+	PERF("new/del datum with 5 empty list vars", x = new /datum/perf_lists)
+	PERF("empty list var made on use", var/datum/perf_lists/DL = new; DL.a += 1)
 	// "if(x in L) L -= x" and "if(!(x in L)) L += x", as SS13 code does on long lists
 	PERF("list in, -=, += (1000)", if("item500" in L) L -= "item500"; if(!("item500" in L)) L += "item500")
 	PERF("list in, -=, += obj (100)", if(D2 in things) things -= D2; if(!(D2 in things)) things += D2)
