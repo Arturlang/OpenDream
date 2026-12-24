@@ -376,6 +376,21 @@ def cmd_od_server(a):
     print(f"od-server pid={pid} ready in {dt:.1f}s: {line.strip()}", flush=True)
 
 
+def spawn_client(args, log, cwd, timeout, saved, **how):
+    """Start an OD client and wait until it draws; saved(pid) records it first. (pid, seconds). Windows can refuse a new
+    window's OpenGL context ("SDL_GL_MakeCurrent failed"), and the client ends: such a start is made once more"""
+    for again in (True, False):
+        pid = spawn(args, log, cwd, **how)
+        saved(pid)
+        try:
+            return pid, wait_log(log, "RENDERPERF", timeout, pid)[1]
+        except SystemExit:
+            if not again or alive(pid) or "SDL_GL_MakeCurrent failed" not in Path(log).read_text("utf-8", "replace"):
+                raise
+            print(f"client started again: Windows gave it no OpenGL context\n{log_end(log)}", flush=True)
+            time.sleep(1)
+
+
 def cmd_od_client(a):
     game = Path(a[0]).resolve()
     second = "--second" in a
@@ -401,12 +416,14 @@ def cmd_od_client(a):
     # The user's own session (play.cmd / play / od-client with no test probe) keeps the user's config; a client with
     # the test probe (play --cvar opendream.test_probe_dir=..., tour, regress cases) is a test client
     user_session = not any(x.startswith("opendream.test_probe_dir=") for x in args)
-    pid = spawn(args, log, game, user_config=user_session)
-    s = load(); s.update({key: pid, f"{key}_log": str(log), f"{key}_cvars": args[4:]}); save(s)
+    def saved(pid):
+        s = load(); s.update({key: pid, f"{key}_log": str(log), f"{key}_cvars": args[4:]}); save(s)
     if "--no-wait" in a or plain:
+        pid = spawn(args, log, game, user_config=user_session)
+        saved(pid)
         print(f"od-client pid={pid} started")
         return
-    _, dt = wait_log(log, "RENDERPERF", 300, pid)
+    pid, dt = spawn_client(args, log, game, 300, saved, user_config=user_session)
     print(f"od-client pid={pid} rendering after {dt:.1f}s")
 
 
@@ -969,16 +986,16 @@ def cmd_scene(a):
         reuse, log_from = None, 0
         s = load()
     if not reuse:
-        s["scene_od_client"] = spawn([str(OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
-                                      f"udp://127.0.0.1:{port}", "--cvar", "opendream.debug_renderperf=true",
-                                      *NO_FILE_LOG, *scene_client_cvars(a)],
-                                     client_log, d)
-        s["scene_od_client_cvars"] = scene_client_cvars(a)
+        def saved(pid):
+            s.update(scene_od_client=pid, scene_od_client_cvars=scene_client_cvars(a))
+            save(s)
+        spawn_client([str(OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
+                      f"udp://127.0.0.1:{port}", "--cvar", "opendream.debug_renderperf=true",
+                      *NO_FILE_LOG, *scene_client_cvars(a)], client_log, d, 180, saved)
         if not od_only:
             wait_by_port(by_port, s[PREFIX + "by_server"])
             s[PREFIX + "by_client"] = spawn([str(BYOND / "dreamseeker.exe"), f"byond://127.0.0.1:{by_port}"], OUT / f"{PREFIX}by_client.log", d)
-        save(s)
-        wait_log(client_log, "RENDERPERF", 180, s["scene_od_client"])
+            save(s)
         for e, pid in engines("od" if od_only else "both"):
             for _ in range(60):
                 try:

@@ -3,7 +3,8 @@
   killrun      a run that is capped, killed from outside, or whose shell is killed leaves no process, detached
                grandchildren too, and no lock (HARNESS-85)
   roundlock    the round lock: a second owner waits, a dead owner's lock is stale, a live server keeps it, a take in
-               the same script counts as the run's own, take/free/show from the command line (HARNESS-85)
+               the same script counts as the run's own, take/free/show from the command line, the longest waiter is
+               next and a dead one loses its place (HARNESS-85)
   memfloor     a scene or round start with too little free memory waits, then stops with a message; a round's server
                takes the round lock (HARNESS-85)
   suitecount   client.py --shards: each case is counted once (pass, pass alone only, fail, cut off, not run), a case
@@ -980,6 +981,26 @@ def case_roundlock():
         want("take while the dead owner's server runs", cli("take", "third"), 1, "held by 'round'")
         odh._kill_one(sleeper.pid)
         want("take after that server ended", cli("take", "third"), 0, "taken")
+        # Three waiters in a known order; the second dies in the queue; one that asks later without waiting gets nothing
+        line = []
+        for n in ("w1", "w2", "w3"):
+            line.append(subprocess.Popen([*lock, "take", n, "60"], env=env, stdout=subprocess.PIPE, text=True))
+            end = time.time() + 10
+            while n not in cli("show")[1] and time.time() < end:
+                time.sleep(0.1)
+        procs += line
+        want("show with waiters", cli("show"), 0, "waiting: w1, w2, w3")
+        odh._kill_one(line[1].pid)
+        cli("free", "third")
+        want("a take that skips the queue", cli("take", "late"), 1, "")
+        got = []
+        for n, p in (("w1", line[0]), ("w3", line[2])):
+            p.wait(20)
+            got.append(cli("show")[1].split("'")[1:2])
+            cli("free", n)
+        if got != [["w1"], ["w3"]]:
+            errs.append(f"queue order {got}, want w1 then w3 (w2 died)")
+        want("take with the queue empty", cli("take", "third"), 0, "taken")
         inner = "roundlock.ours()"
         other = subprocess.run(script("inner", f"print({inner})"), env=env, capture_output=True, text=True).stdout.strip()
         named = subprocess.run(script("inner", f"print({inner})"), env={**env, "ODH_ROUND_LOCK": "third"},

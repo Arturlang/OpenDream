@@ -186,7 +186,7 @@ def odh(*args):
         TIMES[f"odh {args[0]}"] = TIMES.get(f"odh {args[0]}", 0) + wall
     if r.returncode:
         raise RuntimeError(f"odh {' '.join(map(str, args))} failed:\n{r.stdout[-1500:]}{r.stderr[-1500:]}")
-    for ln in re.findall(r"^client replaced: .*$|^memory: .*$|^  probe: slow .*$", r.stdout, re.M):
+    for ln in re.findall(r"^client (?:replaced|started again): .*$|^memory: .*$|^  probe: slow .*$", r.stdout, re.M):
         print(ln)
     if args[0] == "scene":
         scene_started(args)
@@ -10424,7 +10424,7 @@ def _cap_tree(case, golden):
 
 
 def _cap_bad(case, golden):
-    return [f"{case}: always"]
+    raise SystemExit("as odh.py's own failures")
 
 
 def _cap_flaky(case, golden):
@@ -10447,7 +10447,7 @@ if SELFTEST:
 # --shards: cases with a limit on time, frames or frame rate. One that fails beside the other shards and passes alone is
 # no failure (it is counted and named)
 TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "diagwalk", "restpush", "shuttlewalk", "glideburst",
-                "turfbakecount", "perfdisplay", "soundburst", "lookchurn", "outlinelag", "agentswap",
+                "turfbakecount", "perfdisplay", "soundburst", "lookchurn", "outlinelag",
                 # frames of one step on a link that loses 1% of its packets
                 "coldglide"}
 # --shards: run after the parallel phase, one at a time
@@ -10560,7 +10560,7 @@ def main(a):
                 if name in FRESH_CLIENT:
                     odh("stop", "scene")
                 fails = CASES[name](name, golden) or []  # a case with no return passed
-            except Exception as e:  # noqa: BLE001 - report and go on with the next case
+            except (Exception, SystemExit) as e:  # noqa: BLE001 - report and go on with the next case
                 tb = e.__traceback__
                 while tb and tb.tb_next:
                     tb = tb.tb_next

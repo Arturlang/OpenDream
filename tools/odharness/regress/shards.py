@@ -276,7 +276,7 @@ def run(a, names, quiet, timed, groups):
                     m = RESULT.match(ln)
                     if m and m[1] == "FAIL" and any(c > time.time() - int(m[3]) - 60 for c in changes):
                         shaken.add(m[2])
-                    if m or ln.startswith(("CAPPED", "STOPPED", "memory:", "  probe: slow", "client replaced")):
+                    if m or ln.startswith(("CAPPED", "STOPPED", "memory:", "  probe: slow", "client replaced", "client started")):
                         print(f"[{tag}] {ln}", flush=True)
             if done:
                 break
@@ -310,11 +310,15 @@ def run(a, names, quiet, timed, groups):
             time.sleep(1)
     t0 = time.time()
     got.update(phase(alone_first, "quiet"))
-    failed = [c for c in names if got.get(c, ("NONE",))[0] in ("FAIL", "CUT") and (c not in quiet or c in shaken)]
+    failed = [c for c in names if got.get(c, ("NONE",))[0] in ("FAIL", "CUT", "NONE")
+              and (c not in quiet or c in shaken)]
     t_quiet = time.time() - t0
     t0 = time.time()
     alone = phase(failed, "alone")
     t_alone = time.time() - t0
+    for c in failed:  # one that no shard came to (a shard crashed) has its first run now
+        if c not in got and c in alone:
+            got[c] = alone.pop(c)
 
     status, ok = verdict(names, got, alone, timed | shaken)
     print("\n=== merged report (suite order) ===")
