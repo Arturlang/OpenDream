@@ -3488,6 +3488,18 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void CollectScreenObjects(sbyte seeVis, Vector2 viewOffset, string? mapControlId) {
         if (ScreenOverlayEnabled) {
             using var _ = _prof.Group("screen objects");
+            if (mapControlId == null) {
+                var firstKept = _spriteContainer.Count;
+                if (TryKeptScreenObjects(seeVis, viewOffset)) {
+                    if (ListVerifyOn)
+                        CheckKeptScreen(firstKept, seeVis, viewOffset);
+                    return;
+                }
+
+                StartKeptScreen();
+            }
+
+            var turnsWithMap = false;
             _perfScreenSprites = 0;
 
             // Kept lists and keys: made each frame they were 3 MB/s of garbage in /tg/ (206 screen objects, 100 plane
@@ -3528,6 +3540,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     uid = EntityUid.Invalid;
                 }
 
+                if (mapControlId == null)
+                    _screenUids.Add(uid); // Also the ones that aren't shown yet
                 if (sprite.Icon.Appearance == null)
                     pending++;
                 if (sprite.ScreenLocation == null) {
@@ -3587,31 +3601,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 _perfScreenSprites += repeat.X * repeat.Y;
 
                 int firstSprite = _spriteContainer.Count;
-                int tValue = 0;
                 var onScreen = position - viewOffset;
-                var cacheable = false;
-                if (mapControlId == null && TryKeptScreen(uid, sprite, position, onScreen, seeVis, out cacheable)) {
-                    if (SpriteCacheVerify)
-                        VerifyKeptScreen(uid, sprite, firstSprite, position, seeVis);
-                } else {
-                    var firstSort = _sortIndex;
-                    var visTurfsAt = VisTurfsDrawn;
-                    ProcessIconComponents(sprite.Icon, position, uid, true, ref tValue, _spriteContainer, seeVis);
-                    if (mapControlId == null && cacheable)
-                        StoreKeptScreen(uid, firstSprite, firstSort, position, onScreen, seeVis, visTurfsAt);
-                }
-
-                if (sprite.Icon.Appearance is { } turnLook && (turnLook.AppearanceFlags & AppearanceFlags.OdMapTurn) != 0)
+                AddScreenObject(uid, sprite, position, onScreen, seeVis, mapControlId == null);
+                if (mapControlId == null)
+                    KeepScreenEntry(uid, sprite, onScreen, repeat, dmiIconSize);
+                if (sprite.Icon.Appearance is { } turnLook && (turnLook.AppearanceFlags & AppearanceFlags.OdMapTurn) != 0) {
+                    turnsWithMap |= _cameraTurned || !_viewIsWorld;
                     TurnWithMap(firstSprite, viewOffset);
-
-                if (repeat.X > 1 || repeat.Y > 1) {
-                    // Overlays and underlays land in here too, and each tiles alongside
-                    // its parent, so the count applies to everything just added.
-                    for (int i = firstSprite; i < _spriteContainer.Count; i++) {
-                        _spriteContainer[i].RepeatX = repeat.X;
-                        _spriteContainer[i].RepeatY = repeat.Y;
-                    }
                 }
+
+                RepeatSprites(firstSprite, repeat);
             }
 
             // While a screen object is still on its way, a plane that just lost its master, or a render target its
@@ -3637,6 +3636,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             foreach (var (plane, now) in planeMastersNow)
                 held[plane] = now;
 
+            if (mapControlId == null)
+                EndKeptScreen(seeVis, pending == 0 && !turnsWithMap && _screenOverlaySystem.Kept.Count == 0);
             if (mapControlId == null)
                 CountScreenLoss(planeMastersNow.Count, screenObjects, totalScreenObjects, pending, nullSpriteOrLocation,
                     invisibleObjects, wrongMapControl, seeVis);

@@ -22,6 +22,9 @@ internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySys
     /// </summary>
     public readonly HashSet<NetEntity> ScreenObjects = new();
 
+    /// <summary>Incremented when ScreenObjects or Kept change</summary>
+    public int Version { get; private set; }
+
     /// <summary>client.screen as the server last sent it</summary>
     private readonly HashSet<NetEntity> _latest = new();
 
@@ -45,6 +48,7 @@ internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySys
         if (sprite.ScreenLocation == null || !TryGetNetEntity(uid, out var net) || !ScreenObjects.Contains(net.Value))
             return false;
 
+        Version++;
         Kept[net.Value] = sprite;
         _keptSince ??= _timing.RealTime;
         return true;
@@ -97,6 +101,7 @@ internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySys
         if (!ready && _timing.RealTime - _waitSince < TimeSpan.FromSeconds(_cfg.GetCVar(OpenDreamCVars.IconWait)))
             return;
 
+        Version++;
         ScreenObjects.Clear();
         ScreenObjects.UnionWith(_latest);
         _waitSince = null;
@@ -104,6 +109,7 @@ internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySys
     }
 
     private void DisposeKept() {
+        Version++;
         foreach (var sprite in Kept.Values)
             sprite.Icon.Dispose();
         Kept.Clear();

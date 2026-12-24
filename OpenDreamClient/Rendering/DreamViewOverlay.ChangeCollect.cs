@@ -161,8 +161,11 @@ internal sealed partial class DreamViewOverlay {
         _busyTiles.Clear();
 
         if (!fresh) {
-            foreach (var uid in SpriteChanges.Entities)
+            foreach (var uid in SpriteChanges.Entities) {
+                NoteScreenChange(uid);
                 NoteEntityChange(uid);
+            }
+
             var eyeZ = _levelSystem.GetZ(gridUid);
             foreach (var (tile, z) in SpriteChanges.Tiles) {
                 if (z == eyeZ)
@@ -191,6 +194,7 @@ internal sealed partial class DreamViewOverlay {
             return;
 
         _changesStarted = false;
+        _screenKept = false;
         foreach (var track in _tracks.Values)
             ForgetWatched(track);
         foreach (var watch in _tileWatches.Values)
