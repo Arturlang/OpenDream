@@ -10409,6 +10409,10 @@ CASES["sightlean"] = lambda case, golden: fov_cases.run_sightlean(case, golden, 
 CASES["sightdim"] = lambda case, golden: fov_cases.run_sightdim(case, golden, odh, Probe, ProbeError)
 CASES["sightxray"] = lambda case, golden: fov_cases.run_sightxray(case, golden, odh, Probe, ProbeError)
 CASES["shipsmooth"] = lambda case, golden: fov_cases.run_shipsmooth(case, golden, odh, Probe, ProbeError)
+import sightlevel_cases  # noqa: E402
+CASES["losblack"] = lambda case, golden: sightlevel_cases.run_losblack(case, golden, odh, Probe, ProbeError)
+CASES["loshides"] = lambda case, golden: sightlevel_cases.run_loshides(case, golden, odh, Probe, ProbeError)
+CASES["lospops"] = lambda case, golden: sightlevel_cases.run_lospops(case, golden, odh, Probe, ProbeError)
 CASES["windowgap"] = lambda case, golden: fov_cases.run_windowgap(case, golden, odh, Probe, ProbeError)
 import lightfx_cases  # noqa: E402
 CASES["lightfx"] = lambda case, golden: lightfx_cases.run_lightfx(case, golden, odh, Probe, ProbeError)

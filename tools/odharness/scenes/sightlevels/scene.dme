@@ -1,0 +1,3 @@
+// Line of sight over a level seen through open space
+#include "skin.dmf"
+#include "scene.dm"

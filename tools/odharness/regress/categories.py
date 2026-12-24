@@ -125,6 +125,7 @@ CASE_CATS = {
     # fov_cases.py, bake_cases.py, click_cases.py, state, tooltip, walkhitch, filepick, anim_cases.py
     "fovglide": "sight", "fovworldup": "sight", "fovlevels": "sight", "zlight": "sight light", "fovfeather": "sight",
     "sightlean": "sight", "sightdim": "sight light", "sightxray": "sight", "shipsmooth": "sight shuttle",
+    "losblack": "sight render", "loshides": "sight render", "lospops": "sight render",
     "windowgap": "sight light", "turfbake": "render perf", "turfbakecount": "render perf", "xenoclick": "input",
     "lyingclick": "input", "stateguard": "net", "memtools": "perf net browser", "tooltip": "input window", "walkhitch": "movement",
     "diagwalk": "movement", "restpush": "movement", "filepick": "browser input", "moveonly": "anim",
