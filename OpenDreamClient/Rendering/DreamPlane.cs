@@ -631,7 +631,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
             // The host under a shuttle is hidden (DreamViewOverlay.EraseUnderGrids), but the mouse map has every plane
             // in one image: a host sprite there can cover the ship. The mouse then takes the ship's own mouse map.
-            if (shipOnly && (sprite.GridRank <= 0 || sprite.IsScreen))
+            if (shipOnly && (sprite.GridRank == 0 || sprite.IsScreen))
                 continue;
 
             if (sprite.BakedLayer != null) {

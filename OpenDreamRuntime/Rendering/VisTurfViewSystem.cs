@@ -100,8 +100,11 @@ public sealed partial class VisTurfViewSystem : EntitySystem {
                 _ => (0, 0, 0)
             };
             var ownZ = eyeZ;
-            if (eyeZ > 0 && _mapManager is Map.DreamMapManager maps)
+            if (eyeZ > 0 && _mapManager is Map.DreamMapManager maps) {
                 (eyeX, eyeY, eyeZ) = maps.PlaceInWorld(eyeX, eyeY, eyeZ);
+                maps.AddShadowLevels(eyeX, eyeY, eyeZ, _wanted);
+            }
+
             if (eyeZ > 0 && _links.Count > 0)
                 CollectLevels(eyeZ, 0);
             if (eyeZ > 0 && WantsLevelLight(session))

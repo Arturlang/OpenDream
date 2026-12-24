@@ -247,7 +247,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         // A host sprite where a shuttle covers the host: the host is not drawn there (EraseUnderGrids), so the mouse
         // takes the ship's sprite there, else its turf. The clear part of a shaped hull tile keeps the host.
         var viewPos = _dreamViewOverlay.EngineToView(mapCoords.Position);
-        if (underMouse.GridRank <= 0 && !underMouse.IsScreen &&
+        if (underMouse.GridRank == 0 && !underMouse.IsScreen &&
             _dreamViewOverlay.HostHiddenAt(viewPos, new Vector2i((int)mousePos.X, (int)mousePos.Y), out var shipGrid, out var shipLocal, out var ship)) {
             if (ship == null) {
                 if (GetTurfOnGrid(shipGrid, shipLocal, out _) is not { } shipTurf)

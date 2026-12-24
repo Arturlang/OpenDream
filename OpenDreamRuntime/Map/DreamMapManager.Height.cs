@@ -69,6 +69,19 @@ public sealed partial class DreamMapManager {
         SendShadow(grid, level.Grid.Owner, grid.Height.BelowZ != 0 && IsMoving(grid));
     }
 
+    /// <summary>The levels over this one with a ship near this place: its shadow falls here only through open turfs,
+    /// so clients need that level's turfs</summary>
+    public void AddShadowLevels(int x, int y, int z, HashSet<int> levels) {
+        foreach (var grid in _grids) {
+            if (grid.Height.BelowZ != z || grid.Height.Shadow <= 0 || !IsMoving(grid))
+                continue;
+            if ((grid.State.Position - new Vector2(x, y)).Length() < ShadowRange + grid.Bounds.Width + grid.Bounds.Height)
+                levels.Add(grid.HostZ);
+        }
+    }
+
+    private const float ShadowRange = 24;
+
     /// <summary>Someone on the level below isn't sent the ship, only its grid for the shape of the shadow</summary>
     private void SendShadow(DreamObjectGrid grid, EntityUid uid, bool send) {
         if (send == grid.ShadowSent || !_entitySystemManager.TryGetEntitySystem<PvsOverrideSystem>(out var pvs))
@@ -97,7 +110,7 @@ public sealed partial class DreamMapManager {
             };
             var scale = 1f;
             var reach = 0f;
-            if (eyeZ > 0 && MovingGridOfShipZ(eyeZ) is { } ship && (ship.InAir || ship.ClimbRate != 0)) {
+            if (eyeZ > 0 && MovingGridOfShipZ(eyeZ) is { } ship && (ship.InAir || ship.Height.Value > 0 || ship.ClimbRate != 0)) {
                 scale = ship.Height.TopScale;
                 if (ship.Height.BelowZ != 0)
                     scale *= ship.Height.TopScale;

@@ -538,8 +538,8 @@ internal partial class DreamViewOverlay {
                 return opaque;
             });
             _rayGridIndex[owner] = index;
-            if ((!rays && _levelSystem.IsHosted(owner) && _levelSystem.IsSightMoving(owner)) || HeightApart(owner)) {
-                // BYOND's mode: a moving ship's walls hide nothing. Nor do walls at another height than the eye's.
+            if (!rays && _levelSystem.IsHosted(owner) && _levelSystem.IsSightMoving(owner)) {
+                // BYOND's mode: a moving ship's walls hide nothing
                 _raySight.SetOpaqueBox(index, 1, 1, 0, 0);
             } else if (_levelSystem.IsHosted(owner)) {
                 var b = comp.LocalAABB;
@@ -614,9 +614,6 @@ internal partial class DreamViewOverlay {
         return _raySight.AddGrid(x, y, angle, px, py, opaque, HeightLook(uid).Scale);
     }
 
-    /// <summary>The grid is higher or lower than the eye's</summary>
-    private bool HeightApart(EntityUid grid) => _otherGridFrames.TryGetValue(grid, out var frame) && ScaleOf(frame.ToView) != 1;
-
     /// <summary>The most a tile of another grid is away from where it is drawn, in the poses the last ray sight used
     /// (test probe)</summary>
     public static float RaySightPoseLag;
@@ -649,8 +646,7 @@ internal partial class DreamViewOverlay {
 
     /// <summary>Tile pos of another grid is seen (RaySight of the last tile visibility, by the picture's rule)</summary>
     private bool RayTileSeen(EntityUid grid, Vector2 pos) {
-        // A ship up in the air is seen over the walls on the ground
-        if (_raySeeAll || (HeightApart(grid) && ScaleOf(_otherGridFrames[grid].ToView) > 1))
+        if (_raySeeAll)
             return true;
         if (!_raySightReady || !_rayGridIndex.TryGetValue(grid, out var index))
             return false;

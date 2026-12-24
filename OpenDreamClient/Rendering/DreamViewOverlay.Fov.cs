@@ -427,18 +427,9 @@ internal sealed partial class DreamViewOverlay {
         FovFeatherPasses++;
     }
 
-    /// <summary>The walls at the eye's height: the others hide nothing</summary>
-    private readonly List<LightLayer> _fovWalls = new();
-
     private void DrawFov(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
         _fovShader ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFov).InstanceUnique();
-        _fovWalls.Clear();
-        foreach (var (uid, layer) in _lightLayers) {
-            if (_wallLayers.Contains(layer) && !HeightApart(uid))
-                _fovWalls.Add(layer);
-        }
-
-        SetDynamicWalls(_fovShader, _fovWalls, sides: true);
+        SetDynamicWalls(_fovShader, sides: true);
         _fovShader.SetParameter("maskOut", _fovMask ? 1f : 0f);
         _fovShader.SetParameter("hiddenShow", HiddenShow);
         _fovShader.SetParameter("softSamples", _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f);

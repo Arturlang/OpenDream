@@ -104,7 +104,8 @@ public sealed partial class RaySight {
                                 continue;
                             var (gx, gy) = ToGrid(grid, twx, twy);
                             // A tile's cells are within 0.71 of its centre; a wall tile reaches 0.5 past its index
-                            if (gx < grid.MinX - 1.25 || gx > grid.MaxX + 1.25 || gy < grid.MinY - 1.25 || gy > grid.MaxY + 1.25)
+                            var reach = 0.5 + 0.75 * eye.Scale / grid.Scale;
+                            if (gx < grid.MinX - reach || gx > grid.MaxX + reach || gy < grid.MinY - reach || gy > grid.MaxY + reach)
                                 continue;
                         }
 

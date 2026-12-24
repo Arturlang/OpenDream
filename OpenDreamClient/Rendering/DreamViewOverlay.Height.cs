@@ -7,7 +7,8 @@ namespace OpenDreamClient.Rendering;
 /// <summary>
 /// Ships up in the air (/datum/od_grid height). Everything is drawn at its size over the eye's own height: from the
 /// ground a ship is larger, from on board the ground is smaller. Both change about the middle of the ship, so its
-/// middle stays over the same place on the ground. The ship's shadow lies on the ground beside that place.
+/// middle stays over the same place on the ground. Its shadow is straight under it, as large, and softer the higher it
+/// is.
 /// </summary>
 internal sealed partial class DreamViewOverlay {
     private readonly GridGlideSystem _gridGlideSystem;
@@ -16,17 +17,19 @@ internal sealed partial class DreamViewOverlay {
     private Matrix3x2 _groundLens = Matrix3x2.Identity;
     private Matrix3x2 _groundLensInverse = Matrix3x2.Identity;
     private bool _groundLensOn;
-    /// <summary>The level under the host level, seen through its open turfs, is that much further down again (only on
-    /// board of a ship with a below_z)</summary>
-    private Matrix3x2 _belowLens = Matrix3x2.Identity;
-    private Matrix3x2 _belowLensInverse = Matrix3x2.Identity;
-    private bool _belowLensOn;
+    /// <summary>The eye is on a ship</summary>
+    private bool _onBoard;
 
+    /// <summary>A ship's size over its host level. On board of a ship it's over the ground: with a level in between that
+    /// is a whole level more, so nothing jumps when it goes from one to the other.</summary>
     private (float Scale, float Alpha) HeightLook(EntityUid grid) {
         if (!_levelSystem.TryGetLevel(grid, out var level) || level.HostZ == 0)
             return (1, 1);
         var h = _gridGlideSystem.DrawnHeight(grid);
-        return h <= 0 ? (1, 1) : (level.Height.ScaleAt(h), level.Height.AlphaAt(h));
+        var scale = level.Height.ScaleAt(h);
+        if (_onBoard && level.Height.BelowZ != 0)
+            scale *= level.Height.TopScale;
+        return (scale, level.Height.AlphaAt(h));
     }
 
     /// <summary>The point of a ship's tiles that the server places and turns, and its size changes about</summary>
@@ -40,34 +43,28 @@ internal sealed partial class DreamViewOverlay {
     private static Matrix3x2 ScaleAbout(Vector2 point, float scale) => Matrix3x2.CreateScale(scale, point);
 
     private void ResetHeights() {
-        _groundLens = _groundLensInverse = _belowLens = _belowLensInverse = Matrix3x2.Identity;
-        _groundLensOn = _belowLensOn = false;
+        _groundLens = _groundLensInverse = Matrix3x2.Identity;
+        _groundLensOn = false;
+        _onBoard = false;
         _shadows.Clear();
         _shadowMask = null;
     }
 
-    /// <summary>The lenses of the eye's grid, before the other grids are placed</summary>
+    /// <summary>Before the other grids are placed</summary>
     private void SetGroundLens(EntityUid eyeGrid) {
+        _onBoard = _levelSystem.IsHosted(eyeGrid);
         var (scale, _) = HeightLook(eyeGrid);
-        var middle = ShipMiddle(eyeGrid);
-        if (scale != 1) {
-            _groundLens = ScaleAbout(middle, 1 / scale);
-            _groundLensInverse = ScaleAbout(middle, scale);
-            _groundLensOn = true;
-        }
+        if (scale == 1)
+            return;
 
-        if (_levelSystem.TryGetLevel(eyeGrid, out var level) && level.HostZ != 0 && level.Height.BelowZ != 0) {
-            _belowLens = ScaleAbout(middle, 1 / level.Height.TopScale);
-            _belowLensInverse = ScaleAbout(middle, level.Height.TopScale);
-            _belowLensOn = true;
-        }
+        var middle = ShipMiddle(eyeGrid);
+        _groundLens = ScaleAbout(middle, 1 / scale);
+        _groundLensInverse = ScaleAbout(middle, scale);
+        _groundLensOn = true;
     }
 
     /// <summary>The part of the view's frame that can come on the screen, with the ground drawn smaller</summary>
-    private Box2 GroundBox(Box2 viewAABB) {
-        var box = _groundLensOn ? BoundsOf(viewAABB, _groundLensInverse) : viewAABB;
-        return _belowLensOn ? BoundsOf(box, _belowLensInverse) : box;
-    }
+    private Box2 GroundBox(Box2 viewAABB) => BoundsOf(viewAABB, _groundLensInverse);
 
     /// <summary>Another grid's tiles to the view, at the size it's drawn at</summary>
     private Matrix3x2 HeightToView(EntityUid grid, Matrix3x2 world, float scale) {
@@ -91,25 +88,9 @@ internal sealed partial class DreamViewOverlay {
         }
     }
 
-    /// <summary>A grid drawn at another size than the eye's own is above or below it</summary>
     private static float ScaleOf(in Matrix3x2 m) {
         var scale = MathF.Sqrt(m.M11 * m.M11 + m.M12 * m.M12);
         return MathF.Abs(scale - 1) < 1e-4f ? 1 : scale;
-    }
-
-    /// <summary>A sprite of the level under the host level (in an open turf's vis_contents): its own size</summary>
-    private void PlaceBelowSprites(int first, Matrix3x2 toView) {
-        for (var i = first; i < _spriteContainer.Count; i++) {
-            var sprite = _spriteContainer[i];
-            if (sprite.LevelsDown == 0)
-                continue;
-            var deeper = toView;
-            for (var n = 0; n < sprite.LevelsDown; n++)
-                deeper *= _belowLens;
-            sprite.GridToView = deeper;
-            // The open turfs no longer lie on what they show: all of the level below goes under all of this one
-            sprite.GridRank = -sprite.LevelsDown;
-        }
     }
 
     #region Fade
@@ -143,7 +124,8 @@ internal sealed partial class DreamViewOverlay {
     #endregion
 
     #region Shadow
-    private readonly record struct ShipShadow(GridFootprint Footprint, Matrix3x2 ToView, float Dark, float Blur);
+    /// <param name="RoofZ">The level the ship is on when that's the one above: only its open turfs let the shadow through</param>
+    private readonly record struct ShipShadow(GridFootprint Footprint, Matrix3x2 ToView, float Dark, float Blur, int RoofZ);
 
     private readonly List<ShipShadow> _shadows = new();
     private IRenderTexture? _shadowMask;
@@ -156,12 +138,6 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>For the test probe: the shadows of the last frame of the main map (middle in the view, size, darkness)</summary>
     public static readonly List<(Vector2 Middle, float Scale, float Dark)> ProbeShadows = new();
 
-    /// <summary>The shadow lies to the south-east. It has to come out from under the ship, which grows as it climbs.</summary>
-    private static Vector2 ShadowOffset(Box2 bounds, float topScale, float height) {
-        var length = MathF.Max(bounds.Width, bounds.Height) / 2 * (topScale - 1) + 1.5f;
-        return new Vector2(0.4f, -1f) * length * height;
-    }
-
     /// <summary>The ships whose shadow falls on what this view shows: those over the eye's level, and those over the
     /// level above it that have it as their below_z</summary>
     private void CollectShadows(EntityUid eyeGrid, Box2 viewAABB, bool mainMap) {
@@ -172,27 +148,25 @@ internal sealed partial class DreamViewOverlay {
         while (query.MoveNext(out var uid, out var level, out var grid, out var xform)) {
             if (level.HostZ == 0 || level.Height.Shadow <= 0)
                 continue;
-            var levelsUp = level.Height.BelowZ != 0 ? 1 : 0;
             var onBelow = level.HostZ != eyeZ;
-            if (onBelow && (levelsUp == 0 || level.Height.BelowZ != eyeZ))
+            if (onBelow && (level.Height.BelowZ == 0 || level.Height.BelowZ != eyeZ))
                 continue;
+            // For someone on a roof the ship is as high as it is over that roof
+            var levelsUp = level.Height.BelowZ != 0 && (onBelow || _onBoard) ? 1 : 0;
             var height = levelsUp + _gridGlideSystem.DrawnHeight(uid);
             if (height <= 0 || grid.ChunkCount == 0)
                 continue;
 
             var bounds = grid.LocalAABB;
-            var toView = _transformSystem.GetWorldMatrix(xform) *
-                         Matrix3x2.CreateTranslation(ShadowOffset(bounds, level.Height.TopScale, height)) * _viewFromWorld;
-            if (_groundLensOn)
-                toView *= _groundLens;
-            if (_belowLensOn && levelsUp > 0)
-                toView *= _belowLens;
+            var size = level.Height.ScaleAt(height - levelsUp) * (levelsUp > 0 ? level.Height.TopScale : 1);
+            var toView = HeightToView(uid, _transformSystem.GetWorldMatrix(xform), size);
             if (!BoundsOf(bounds.Translated(new Vector2(-0.5f)), toView).Enlarged(2).Intersects(viewAABB))
                 continue;
             if (_cameraTurned)
                 toView *= _camera;
             // Fainter and softer the further down it falls
-            _shadows.Add(new ShipShadow(GetFootprint(uid, grid), toView, level.Height.Shadow * (1 - 0.25f * height), 0.05f + 0.15f * height));
+            _shadows.Add(new ShipShadow(GetFootprint(uid, grid), toView, level.Height.Shadow * (1 - 0.25f * height), 0.1f + 0.3f * height,
+                onBelow ? level.HostZ : 0));
         }
 
         if (!mainMap)
@@ -270,11 +244,56 @@ internal sealed partial class DreamViewOverlay {
         var flip = CreateRenderTargetFlipMatrix(size, Vector2.Zero);
         BlitInto(handle, other, _shadowBlurX, flip, mask.Texture, box, Color.White);
         BlitInto(handle, mask, _shadowBlurY, flip, other.Texture, box, Color.White);
+        CutRoofs(handle, mask, targetSize, positionOffset, shrink);
         _shadowMask = mask;
         _shadowMaskOffset = positionOffset;
         _shadowMaskSize = targetSize;
     }
 
+    /// <summary>No shadow under a roof: a turf of the level above that shows nothing of this one stops it</summary>
+    private void CutRoofs(DrawingHandleWorld handle, IRenderTexture mask, Vector2i targetSize, Vector2 positionOffset, Matrix3x2 shrink) {
+        _roofs.Clear();
+        foreach (var shadow in _shadows) {
+            if (shadow.RoofZ == 0 || !_levelSystem.TryGetGrid(shadow.RoofZ, out var uid) || !_entityManager.TryGetComponent(uid, out MapGridComponent? grid))
+                continue;
+
+            if (!Matrix3x2.Invert(_viewFromWorld * _groundLens * _camera, out var fromView))
+                continue;
+            var lo = new Vector2(float.MaxValue);
+            var hi = new Vector2(float.MinValue);
+            foreach (var tile in shadow.Footprint.Tiles) {
+                var p = Vector2.Transform(Vector2.Transform(tile, shadow.ToView), fromView);
+                lo = Vector2.Min(lo, p);
+                hi = Vector2.Max(hi, p);
+            }
+
+            for (var x = (int)MathF.Floor(lo.X) - 3; x <= hi.X + 3; x++) {
+                for (var y = (int)MathF.Floor(lo.Y) - 3; y <= hi.Y + 3; y++) {
+                    var pos = new Vector2i(x, y);
+                    if (_mapSystem.TryGetTileRef(uid, grid, pos, out var turf) && !turf.Tile.IsEmpty &&
+                        TurfIconToDraw(pos, shadow.RoofZ, (uint)turf.Tile.TypeId).Appearance?.VisContents.Length == 0)
+                        _roofs.Add(pos);
+                }
+            }
+        }
+
+        if (_roofs.Count == 0)
+            return;
+
+        handle.RenderInRenderTarget(mask, () => {
+            handle.UseShader(_gridShadowShape);
+            handle.SetTransform(GridPixelMatrix(_viewFromWorld * _groundLens * _camera, positionOffset, IconSize) *
+                                CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero) * shrink);
+            foreach (var pos in _roofs) {
+                handle.DrawRect(Box2.FromDimensions((pos.X - 0.5f + positionOffset.X) * IconSize,
+                    (pos.Y - 0.5f + positionOffset.Y) * IconSize, IconSize, IconSize), Color.White);
+            }
+
+            handle.UseShader(null);
+        }, null);
+    }
+
+    private readonly HashSet<Vector2i> _roofs = new();
     private ShaderInstance? _gridShadowShape;
     private Vector2 _shadowMaskOffset;
     private Vector2i _shadowMaskSize;

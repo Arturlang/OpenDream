@@ -1669,7 +1669,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         VisTurfsDrawn++;
         NoteLightVisLevel(z);
-        var firstBelow = result.Count;
         tieBreaker++;
         ProcessIconComponents(GetVisIcon(turfIcon, icon, visFlags), current.Position + place, EntityUid.Invalid, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true);
 
@@ -1684,9 +1683,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
             tieBreaker++;
             ProcessIconComponents(sprite.Icon, current.Position + place + offset, entity, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true, footprintRows: BoundRows(sprite.BoundSize));
         }
-
-        for (var i = firstBelow; i < result.Count; i++)
-            result[i].LevelsDown++;
     }
 
     /// <summary>The tile of a shuttle on a host level's map over the host's tile, if a hull tile is there</summary>
@@ -3947,7 +3943,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         SetGroundLens(gridUid);
-        if (_groundLensOn || _belowLensOn)
+        if (_groundLensOn)
             lookupBox = BoundsOf(GroundBox(viewAABB), _worldFromView);
 
         if (mapControlId == null) {
@@ -3982,7 +3978,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         if (_viewGridRank > 0 && _otherGrids.Count > 0 && _entityManager.TryGetComponent(gridUid, out MapGridComponent? eyeGrid))
-            AddFootprint(gridUid, eyeGrid, Matrix3x2.Identity, _groundLensOn || _belowLensOn);
+            AddFootprint(gridUid, eyeGrid, Matrix3x2.Identity, _groundLensOn);
         CollectShadows(gridUid, viewAABB, mapControlId == null);
     }
 
@@ -4362,16 +4358,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
             return;
 
         // The grid's tiles under the view; a drawn tile (x, y) has its centre at grid point (x, y)
-        var below = _belowLensOn && rank == 0;
-        var local = BoundsOf(below ? BoundsOf(viewAABB, _belowLensInverse) : viewAABB, fromView).Enlarged(1f).Translated(new Vector2(0.5f));
+        var local = BoundsOf(viewAABB, fromView).Enlarged(1f).Translated(new Vector2(0.5f));
         var shown = viewAABB.Enlarged(1f);
         var tileRefs = _mapSystem.GetLocalTilesIntersecting(other.Owner, other.Comp, local);
         while (tileRefs.MoveNext(out var tileRef)) {
             var tilePos = tileRef.GridIndices;
             var viewPos = Vector2.Transform((Vector2)tilePos, toView);
-            // An open turf off the view can show one below that is in it
-            var offView = !shown.Contains(viewPos);
-            if (offView && (!below || !ShowsBelow(tilePos, z, (uint)tileRef.Tile.TypeId)))
+            if (!shown.Contains(viewPos))
                 continue;
             var hidden = (sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(other.Owner, tilePos, toView, tiles, eyeTile);
             if (hidden && _shadeLight == 0)
@@ -4398,12 +4391,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 flick: _appearanceSystem.GetTurfFlick(tilePos.X, tilePos.Y, z));
             AddAreaSprites(tilePos, z, (Vector2)tilePos - new Vector2(0.5f), seeVis);
             TagGrid(first, other.Owner, toView, rank);
-            if (below)
-                PlaceBelowSprites(first, toView);
         }
     }
-
-    private bool ShowsBelow(Vector2i tile, int z, uint look) => TurfIconToDraw(tile, z, look).Appearance?.VisContents.Length > 0;
 
     /// <summary>
     /// BYOND draws the area's appearance (icon, overlays) on each turf of the area, at its own plane and layer.

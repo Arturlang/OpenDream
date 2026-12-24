@@ -146,18 +146,20 @@
 
 	// Height. DM's z stays the real place of the ship; height is how far it is up from its host level to the next one, 0
 	// (the ground) to 1 (the top), and only the hull rules below and the look depend on it. Seen from the ground a ship
-	// is drawn larger the higher it is, with its shadow on the ground. On board the ground is drawn smaller. Clients see
-	// it change smoothly.
+	// is drawn larger the higher it is, with its shadow straight under it. On board the ground is drawn smaller. Clients
+	// see it change smoothly.
 	// Higher than low_height the hull is over what stands on the ground: it meets no objects (collide_objs), bumps
 	// nothing out, and nobody steps on board from the ground. Dense turfs still stop it.
-	// A ship at any height hides nothing with its walls, and from on board one looks over the walls on the ground.
+	// On a level over another one (below_z) sight goes by that level's turfs: a roof there hides the room under it, a
+	// turf with the one below in its vis_contents shows it.
 	var/height = 0 // Setting it is a jump, see climb()
 	var/climbing // Read-only: TRUE until climb() is done
 	var/low_height = 0
 	var/top_scale = 1.5 // How much larger than the ground it is drawn at height 1 (1 to 2). On board that much more of the map is sent
 	var/fade_height = 0.8 // From here up to height 1 it fades out for those off the ship. 1: it doesn't
 	var/shadow = 0.45 // How dark the shadow is, 0 (none) to 1
-	var/below_z = 0 // The level under the host level, if there is one: people there see only the shadow. 0: none
+	var/below_z = 0 // The level under the host level, if there is one: people there see only the shadow, and
+	// not under a turf that shows nothing of their level (a roof). 0: none
 
 // Lines across the hull (SHUTTLE-10). In flight a place of one level is seen from another level of the same world (a
 // flying ship's level and its host, or two ships over one host) in the frame of the level it is seen from.

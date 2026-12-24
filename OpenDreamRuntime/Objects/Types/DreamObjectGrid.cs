@@ -64,8 +64,8 @@ public sealed class DreamObjectGrid(DreamObjectDefinition objectDefinition) : Dr
     public float LowHeight;
     /// <summary>Over the heads of what is on the ground</summary>
     public bool IsAloft => Height.Value > LowHeight;
-    /// <summary>Off the ground at all: over a level that has another one under it, it's always</summary>
-    public bool InAir => Height.Value > 0 || Height.BelowZ != 0;
+    /// <summary>It's on a level over another one. There it counts as moving for sight also when it hovers.</summary>
+    public bool InAir => Height.BelowZ != 0;
     /// <summary>Its grid is sent to everyone for its shadow on below_z</summary>
     public bool ShadowSent;
 
