@@ -653,6 +653,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             RefreshRenderTargets(args.WorldHandle, viewportSize);
 
             DropLateMouseMap();
+            _changesOn = _screenKept = _holdReady = false; // Nothing reads the changes in these frames
             _spriteContainer.Clear();
             _sortIndex = 0;
             ClearDrawnTargetOwners();
