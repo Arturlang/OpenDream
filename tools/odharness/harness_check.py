@@ -4,7 +4,8 @@
                grandchildren too, and no lock (HARNESS-85)
   roundlock    the round lock: a second owner waits, a dead owner's lock is stale, a live server keeps it, a take in
                the same script counts as the run's own, take/free/show from the command line (HARNESS-85)
-  memfloor     a scene or round start with too little free memory waits, then stops with a message (HARNESS-85)
+  memfloor     a scene or round start with too little free memory waits, then stops with a message; a round's server
+               takes the round lock (HARNESS-85)
   suitecount   client.py --shards: each case is counted once (pass, pass alone only, fail, cut off, not run), a case
                that fails beside the shards runs once more alone, a capped run says so (HARNESS-85)
   hostchild    server host and child: samples read the child, a reboot makes a new child, stop ends both and bin
@@ -1004,24 +1005,35 @@ def case_memfloor():
     """HARNESS-85: the memory check is a hard stop in the harness's own start of a server or client"""
     errs = []
     for what, free, js, word in (("scene", "2.5", "scene.json", "a scene start needs 3 GB"),
-                                 ("round", "8.5", "big.json", "a round start needs 9 GB"), ("scene", "3.5", "scene.json", "")):
+                                 ("round", "8.5", "big.json", "a round start needs 9 GB"), ("scene", "3.5", "scene.json", ""),
+                                 ("round", "9.5", "big.json", "")):
         tmp = Path(tempfile.mkdtemp(prefix="memfloor_"))
         try:
             (tmp / "scene.json").write_text("{}", "utf-8")
             with open(tmp / "big.json", "wb") as f:
                 f.truncate(20 * 2 ** 20)
+            exe = tmp / "OpenDreamServer.exe"  # python under the server's name
+            shutil.copy(Path(sys.base_prefix) / "python.exe", exe)
+            for dll in Path(sys.base_prefix).glob("*.dll"):
+                shutil.copy(dll, tmp / dll.name)
             t = tmp / "t.py"
             t.write_text(f"import sys\nsys.path.insert(0, {str(HERE)!r})\nimport odh\n"
-                         f"pid = odh.spawn([sys.executable, '-I', '-c', 'pass', {str(tmp / js)!r}], {str(tmp / 'log')!r}, "
-                         f"{str(tmp)!r})\nprint('started')\n", "utf-8")
+                         f"pid = odh.spawn([{str(exe)!r}, '-I', '-c', 'import time; time.sleep(3)', {js!r}], "
+                         f"{str(tmp / 'log')!r}, {str(tmp)!r})\nimport roundlock\nprint('started', "
+                         f"roundlock.describe())\n", "utf-8")
             r = subprocess.run([sys.executable, "-I", str(t)], capture_output=True, text=True,
-                               env={**os.environ, "ODH_TEST_FREE_GB": free, "ODH_MEM_WAIT_S": "1"})
+                               env={**os.environ, "ODH_TEST_FREE_GB": free, "ODH_MEM_WAIT_S": "1",
+                                    "ODH_ROUND_LOCK_DIR": str(tmp / "lock"), "PYTHONHOME": sys.base_prefix})
             out = r.stdout + r.stderr
             if word and (r.returncode == 0 or "NOT STARTED" not in out or word not in out or "started" in r.stdout):
                 errs.append(f"{what} start at {free} GB: exit {r.returncode} {out[-200:]!r}, want refused: {word}")
+            held = what == "round" and not word
+            if held != ("held by" in r.stdout and "server" in r.stdout):
+                errs.append(f"{what} start at {free} GB: lock {out[-200:]!r}, want {'held' if held else 'free'}")
             if not word and "started" not in out:
                 errs.append(f"{what} start at {free} GB refused: {out[-300:]}")
         finally:
+            time.sleep(3.2 if not word else 0)  # the stand-in server ends
             shutil.rmtree(tmp, ignore_errors=True)
     return "; ".join(errs)
 

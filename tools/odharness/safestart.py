@@ -1,7 +1,7 @@
 """Checks before each game start (README, "Safe starts"): free memory, and the round lock for a real game round.
 
-odh.spawn asks for the memory of every server and client it starts. odh.cmd_od_server takes the round lock when the
-json is a real game's, and the runner keeps it until it ends; a sharded client.py run takes it for its duration.
+odh.spawn waits for the memory of every server and client it starts, and takes the round lock for a real game's server.
+The runner keeps the lock until it ends. A sharded client.py run takes it for its whole duration.
 """
 import atexit, ctypes, os, sys, time
 from pathlib import Path
@@ -12,7 +12,7 @@ import roundlock
 FLOOR_GB = {"scene": 3.0, "round": 9.0}
 MEM_WAIT_S = 600.0
 LOCK_WAIT_S = 1800.0
-ROUND_JSON_MB = 15.0  # a compiled json this large is a real game (TGMC 26 MB, /tg/ 77 MB, a test scene under 5)
+ROUND_JSON_MB = 15.0  # compiled games: TGMC 23 to 26 MB, /tg/ 77 MB, a test scene under 5
 
 
 class _Status(ctypes.Structure):
@@ -53,9 +53,12 @@ def wait_memory(kind, what=""):
     print(f"memory: {free:.1f} GB free after {time.time() - t0:.0f} s", flush=True)
 
 
-def is_round(js):
+def is_round(path):
+    """A compiled game (.json, .dmb) as large as a real one"""
+    if Path(path).suffix not in (".json", ".dmb"):
+        return False
     try:
-        return Path(js).stat().st_size > ROUND_JSON_MB * 2 ** 20
+        return Path(path).stat().st_size > ROUND_JSON_MB * 2 ** 20
     except OSError:
         return False
 

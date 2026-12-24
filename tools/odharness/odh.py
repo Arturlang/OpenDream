@@ -198,12 +198,18 @@ def spawn(args, log, cwd, env=None, user_config=False):
             os.replace(log, Path(log).with_suffix(".prev.log"))
         except OSError:
             pass
-    safestart.wait_memory("round" if any(safestart.is_round(x.split("=", 1)[-1]) for x in args if x.endswith(".json"))
-                          else "scene", f"({Path(args[0]).name})")
+    server = Path(args[0]).name.lower() in ("opendreamserver.exe", "dreamdaemon.exe")
+    is_round = server and any(safestart.is_round(Path(cwd) / str(x).split("=", 1)[-1]) for x in args[1:])
+    locked = is_round and not safestart.by_hand()
+    if locked:
+        safestart.take_lock(f"{Path(cwd).name} slot {SLOT}")
+    safestart.wait_memory("round" if is_round else "scene", f"({Path(args[0]).name})")
     f = open(log, "w", encoding="utf-8", errors="replace")
     # Fully detached, so a calling shell never waits on the child's inherited handles
     p = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, close_fds=True,
                          creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS)
+    if locked:
+        roundlock.set_game(p.pid)
     if Path(args[0]).name == "OpenDreamServer.exe" and LOG_CAP_MB > 0:
         subprocess.Popen([sys.executable, "-I", str(HERE / "odh.py"), "logguard", str(p.pid), str(log), str(LOG_CAP_MB)],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
@@ -361,15 +367,10 @@ def cmd_od_server(a):
     js = game / (a[a.index("--json") + 1] if "--json" in a else next(game.glob("*.json")).name)
     wait = a[a.index("--wait") + 1] if "--wait" in a else r"Initializations complete"
     log = OUT / "od_server.log"
-    locked = safestart.is_round(js) and not safestart.by_hand()
-    if locked:
-        safestart.take_lock(f"{game.name} slot {SLOT}")
     pid = spawn([str(OD / "bin/Content.Server/OpenDreamServer.exe"),
                  *LOCAL_ONLY, "--cvar", f"net.port={OD_PORT}", "--cvar", f"opendream.topic_port={OD_TOPIC}",
                  "--cvar", f"opendream.json_path={js}", "--cvar", "metrics.enabled=true",
                  "--cvar", f"metrics.port={METRICS}", *cvars(a)], log, game, envs(a))
-    if locked:
-        roundlock.set_game(pid)
     s = load(); s.update(od_server=pid, od_server_log=str(log), game=str(game)); save(s)
     line, dt = wait_log(log, wait, 900, pid, echo="--echo" in a)
     print(f"od-server pid={pid} ready in {dt:.1f}s: {line.strip()}", flush=True)
