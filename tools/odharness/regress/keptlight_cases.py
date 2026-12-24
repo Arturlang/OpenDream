@@ -92,6 +92,64 @@ def run_keptlight(case, golden, odh, Probe, ProbeError, server_log):
     return fails
 
 
+def run_holdwalk(case, golden, odh, Probe, ProbeError, server_log):
+    """Frames of a glide that move nothing by a whole pixel show the last image again, and it's the one a full draw gives.
+    HOLDWALK_OLD=1 draws them all, HOLDWALK_BREAK=1 doesn't put the eye on whole pixels: both should fail."""
+    p = Probe("odprobe", timeout=15)
+    fails = []
+
+    def act(name, wait):
+        seen = len(re.findall(rf"KEPTLIGHT did {name}\b", server_log().read_text("utf-8", "replace")))
+        p.command(f"act {name}")
+        end = time.time() + 6
+        while len(re.findall(rf"KEPTLIGHT did {name}\b", server_log().read_text("utf-8", "replace"))) == seen and time.time() < end:
+            time.sleep(0.03)
+        time.sleep(wait)
+
+    try:
+        _start(p, odh)
+        act("rays", 0.2)
+        p.set_cvar("opendream.hold_walk", "false" if os.environ.get("HOLDWALK_OLD") == "1" else "true")
+        p.send("holdwalk", "break", "on" if os.environ.get("HOLDWALK_BREAK") == "1" else "off")
+        p.framewatch(10)
+        # 3 tiles at 64 pixels a second, with several frames for each pixel
+        p.set_cvar("display.vsync", "false")
+        a = p.send("holdwalk")
+        act("slow", 0.1)
+        b = p.send("holdwalk")
+        drawn, held = b["drawn"] - a["drawn"], b["held"] - a["held"]
+        print(f"  {case}: a glide of 96 pixels: {drawn} frames drawn, {held} held")
+        if not 90 <= drawn <= 125 or held < 100:
+            fails.append(f"{case}: {drawn} frames drawn and {held} held for 96 pixels (want about 100 drawn, the rest held)")
+        p.set_cvar("opendream.hold_verify", "true")
+        p.send("holdwalk", "reset")
+        last = p.send("holdwalk")
+        for name, look in (("west", "1"), ("north", "1"), ("walls", "1"), ("cart", "1"), ("open", "1"), ("diagonal", "1"),
+                           ("torch", "1"), ("east", "1"), ("west", "0"), ("north", "0"), ("close", "0"), ("diagonal", "0")):
+            p.set_cvar("opendream.light_look", look)
+            act(name, 0.2)
+            now = p.send("holdwalk")
+            if now["differ"] > last["differ"]:
+                fails.append(f"{case}: {name}, look {look}: {now['differ'] - last['differ']} of {now['verified'] - last['verified']} "
+                             f"held frames differ: {now['last']}")
+            last = now
+        print(f"  {case}: {last['verified']} held frames drawn again, {last['differ']} differ")
+        if last["verified"] < 200:
+            fails.append(f"{case}: only {last['verified']} held frames checked")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.set_cvar("opendream.hold_verify", "false")
+            p.set_cvar("opendream.hold_walk", "false")
+            p.set_cvar("display.vsync", "true")
+            p.send("holdwalk", "break", "off")
+        except Exception:  # noqa: BLE001 - the client may be gone
+            pass
+        _end(p)
+    return fails
+
+
 def run_keptlightcount(case, golden, odh, Probe, ProbeError):
     """Counts how much is redrawn while standing and gliding. KEPTLIGHT_OLD=1 turns the kept picture off and should fail."""
     p = Probe("odprobe", timeout=15)

@@ -171,6 +171,15 @@ var/obj/lamp/dark
 			viewer.client.view = "25x19"
 		if("viewsmall")
 			viewer.client.view = "19x15"
+		if("slow")
+			viewer.client.fps = 500
+			glide(viewer, EAST, 3, 10)
+			viewer.client.fps = 120
+		if("rays")
+			od_sight_rays(1)
+		if("torch") // A light that the player carries
+			var/obj/lamp/M = new(viewer)
+			od_set_light(M, 4, 1, "#FFFF80", Holder = viewer)
 		if("walls")
 			for(var/i in 1 to 4)
 				var/turf/T = new /turf/wall(locate(viewer.x + 1, viewer.y + 2, viewer.z))
