@@ -75,6 +75,24 @@ class ProbeError(Exception):
     pass
 
 
+# A loaded PC can hold a client up for seconds. While the client's process runs, a reply is waited for this long; past
+# the probe's own timeout a line says so
+PATIENCE_S = 45.0
+# Commands that only read: asked again when a reply does not come (one can be lost in a join)
+READS = {"screen", "mapscreen", "status", "winget", "getcvar", "focus", "tiles", "menus", "popups", "jsreplies"}
+
+
+def _retry(fn, *args):
+    """A file operation the client can block for a moment by its own open file"""
+    for i in range(100):
+        try:
+            return fn(*args)
+        except PermissionError:
+            if i == 99:
+                raise
+            time.sleep(0.02)
+
+
 class Probe:
     _ids = itertools.count(1)
 
@@ -89,20 +107,39 @@ class Probe:
 
     def reset(self):
         for f in ("probe_cmd.txt", "probe_out.txt"):
-            (self.dir / f).unlink(missing_ok=True)
+            _retry((self.dir / f).unlink, True)
+
+    def client_runs(self):
+        """True while a client this harness slot started with this probe folder runs; None: none is known"""
+        s, known = read_state(state_file(HARNESS / "state.json")), None
+        for key in ("scene_od_client", "od_client", "od_client2"):
+            if self.cvar in s.get(f"{key}_cvars", []) and s.get(key):
+                import roundlock
+                if roundlock.started(s[key]):
+                    return True
+                known = False
+        return known
+
+    def _wait_more(self, t0, limit):
+        """Called past the timeout: whether to wait on"""
+        return time.time() - t0 < max(limit, self.timeout) and self.client_runs()
 
     def send(self, command, *args):
         cid = f"{os.getpid()}-{next(self._ids)}"
         line = "\t".join([cid, command, *map(str, args)]) + "\n"
-        tmp = self.dir / "probe_cmd.tmp"
-        tmp.write_text(line, "utf-8")
-        deadline = time.time() + self.timeout
-        while (self.dir / "probe_cmd.txt").exists():  # the hook has not taken the previous command yet
-            if time.time() > deadline:
-                raise ProbeError("client did not take the probe command (is opendream.test_probe_dir set?)")
-            time.sleep(0.02)
-        tmp.replace(self.dir / "probe_cmd.txt")
-        while time.time() < deadline:
+        t0 = time.time()
+        cids = {cid}
+        self._put(line, t0)
+        late = t0 + self.timeout
+        while True:
+            if time.time() > late:
+                if not self._wait_more(t0, PATIENCE_S):
+                    break
+                if command in READS and not (self.dir / "probe_cmd.txt").exists():
+                    cid = f"{os.getpid()}-{next(self._ids)}"
+                    cids.add(cid)
+                    self._put("\t".join([cid, command, *map(str, args)]) + "\n", t0)
+                late = time.time() + min(5.0, self.timeout)
             out = self.dir / "probe_out.txt"
             try:
                 text = out.read_text("utf-8", "replace") if out.exists() else ""
@@ -114,13 +151,25 @@ class Probe:
                         msg = json.loads(ln)
                     except ValueError:
                         continue
-                    if msg.get("id") == cid:
+                    if msg.get("id") in cids:
+                        if time.time() - t0 > max(5.0, self.timeout):
+                            print(f"  probe: slow reply to {command}: {time.time() - t0:.1f} s", flush=True)
                         res = msg["result"]
                         if isinstance(res, dict) and res.get("error"):
                             raise ProbeError(res["error"])
                         return res
             time.sleep(0.02)
-        raise ProbeError(f"no reply to {command} in {self.timeout}s")
+        raise ProbeError(f"no reply to {command} in {time.time() - t0:.1f}s"
+                         + ("" if self.client_runs() is not False else " (the client's process has ended)"))
+
+    def _put(self, line, t0):
+        tmp = self.dir / "probe_cmd.tmp"
+        _retry(tmp.write_text, line, "utf-8")
+        while (self.dir / "probe_cmd.txt").exists():  # the hook has not taken the previous command yet
+            if time.time() - t0 > self.timeout and not self._wait_more(t0, PATIENCE_S):
+                raise ProbeError("client did not take the probe command (is opendream.test_probe_dir set?)")
+            time.sleep(0.02)
+        _retry(tmp.replace, self.dir / "probe_cmd.txt")
 
     def wait_ready(self, timeout=60):
         """Wait until the client draws a frame with sprites."""
@@ -240,15 +289,17 @@ class Probe:
         script = ("(function(){var v;try{v=String(" + expr + ")}catch(e){v='ERROR '+e}"
                   "(new Image()).src='byond://odlog?text='+encodeURIComponent('probe:" + tag + " '+v)})()")
         self.send("js", control, script)
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        t0 = time.time()
+        while time.time() - t0 < timeout or self._wait_more(t0, 20.0):
             for r in self.send("jsreplies")["replies"]:
                 ctl, _, rest = r.partition(" ")
                 rtag, _, value = rest.partition(" ")
                 if rtag == tag:
+                    if time.time() - t0 > max(5.0, timeout):
+                        print(f"  probe: slow answer from the page of {control}: {time.time() - t0:.1f} s", flush=True)
                     return value
             time.sleep(0.05)
-        raise ProbeError(f"no answer from the page of {control} in {timeout}s")
+        raise ProbeError(f"no answer from the page of {control} in {time.time() - t0:.1f}s")
 
     def zoom(self, control, level=None):
         """A browser's page zoom level (CEF scale: 0 is 100%, a step is 1.2x); level sets it first"""

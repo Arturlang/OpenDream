@@ -250,6 +250,16 @@ def echo_log(log):
         sys.stdout.flush()
 
 
+def log_end(log, count=6):
+    """The last error lines of a log, or its last lines"""
+    try:
+        lines = [x for x in Path(log).read_text("utf-8", "replace").splitlines() if x.strip()]
+    except OSError:
+        return "(no log)"
+    bad = [x for x in lines if re.search(r"\[(ERRO|FATL)\]|Exception|out of memory", x, re.I)]
+    return "\n".join(f"  log: {x[:240]}" for x in (bad or lines)[-count:])
+
+
 def wait_log(log, pattern, timeout, pid=None, echo=False):
     rx = re.compile(pattern)
     t0 = last_alive = time.time()
@@ -266,7 +276,7 @@ def wait_log(log, pattern, timeout, pid=None, echo=False):
         if pid and time.time() - last_alive > 2:
             last_alive = time.time()
             if not alive(pid):
-                raise SystemExit(f"process {pid} exited; see {log}")
+                raise SystemExit(f"process {pid} exited; see {log}\n{log_end(log)}")
         time.sleep(0.1)
     raise SystemExit(f"timed out after {timeout}s waiting for /{pattern}/ in {log}")
 
@@ -351,25 +361,25 @@ def cmd_od_server(a):
     js = game / (a[a.index("--json") + 1] if "--json" in a else next(game.glob("*.json")).name)
     wait = a[a.index("--wait") + 1] if "--wait" in a else r"Initializations complete"
     log = OUT / "od_server.log"
+    locked = safestart.is_round(js) and not safestart.by_hand()
+    if locked:
+        safestart.take_lock(f"{game.name} slot {SLOT}")
     pid = spawn([str(OD / "bin/Content.Server/OpenDreamServer.exe"),
                  *LOCAL_ONLY, "--cvar", f"net.port={OD_PORT}", "--cvar", f"opendream.topic_port={OD_TOPIC}",
                  "--cvar", f"opendream.json_path={js}", "--cvar", "metrics.enabled=true",
                  "--cvar", f"metrics.port={METRICS}", *cvars(a)], log, game, envs(a))
+    if locked:
+        roundlock.set_game(pid)
     s = load(); s.update(od_server=pid, od_server_log=str(log), game=str(game)); save(s)
     line, dt = wait_log(log, wait, 900, pid, echo="--echo" in a)
     print(f"od-server pid={pid} ready in {dt:.1f}s: {line.strip()}", flush=True)
 
 
 def cmd_od_client(a):
-    locked = safestart.is_round(js) and not safestart.by_hand()
-    if locked:
-        safestart.take_lock(f"{game.name} slot {SLOT}")
     game = Path(a[0]).resolve()
     second = "--second" in a
     key = "od_client2" if second else "od_client"
     log = OUT / f"{key}.log"
-    if locked:
-        roundlock.set_game(pid)
     address = a[a.index("--address") + 1] if "--address" in a else "127.0.0.1"
     # --scene: join the running scene's server
     port = load().get("scene_od_port", SCENE_OD_PORT) if "--scene" in sys.argv else OD_PORT
@@ -954,9 +964,10 @@ def cmd_scene(a):
 
     client_log = OUT / "scene_od_client.log"
     log_from = client_log.stat().st_size if reuse and client_log.exists() else 0
-    if reuse:
-        reconnect_client(reuse, w, h, s)
-    else:
+    if reuse and not reconnect_client(reuse, w, h, s):
+        reuse, log_from = None, 0
+        s = load()
+    if not reuse:
         s["scene_od_client"] = spawn([str(OD / "bin/Content.Client/OpenDreamClient.exe"), "--connect", "--connect-address",
                                       f"udp://127.0.0.1:{port}", "--cvar", "opendream.debug_renderperf=true",
                                       *NO_FILE_LOG, *scene_client_cvars(a)],
@@ -1123,17 +1134,22 @@ def reuse_client(a):
 
 
 def reconnect_client(p, w, h, s):
-    """The reused client joins the new scene server, draws a few frames, and takes the window size"""
+    """The reused client joins the new scene server, draws a few frames, and takes the window size. False: it was
+    stopped, as it draws nothing after Windows took a monitor away"""
     from probe import ProbeError
     t0 = time.time()
-    deadline = time.time() + 30
+    deadline = time.time() + 120
+    asked = False
     while True:
         try:
             p.send("connect", s.get("scene_od_port", SCENE_OD_PORT))
             break
-        except ProbeError as e:  # still leaving the old server
-            if time.time() > deadline:
-                raise SystemExit(f"reused client did not connect: {e}")
+        except ProbeError as e:
+            if asked and str(e).startswith("still"):  # an earlier connect was taken, its reply came too late
+                break
+            asked = asked or str(e).startswith("no reply")
+            if time.time() > deadline or p.client_runs() is False:
+                raise SystemExit(f"reused client did not connect: {e}\n{log_end(OUT / 'scene_od_client.log')}")
             time.sleep(0.1)
     SUB["rc_connect"] = time.time() - t0
     in_game = None
@@ -1145,11 +1161,18 @@ def reconnect_client(p, w, h, s):
         if st["runlevel"] == "InGame" and st["frames"] >= 5:
             SUB["rc_frames"] = time.time() - in_game
             break
+        log = OUT / "scene_od_client.log"
+        if in_game and time.time() - in_game > 10 and not st["frames"] and "EventMonitor" in log.read_text("utf-8", "replace"):
+            print("client replaced: it draws nothing since the monitors changed")
+            cmd_stop(["scene-client"])
+            return False
         if time.time() > deadline:
-            raise SystemExit(f"reused client did not reach the scene: {st}")
+            raise SystemExit(f"reused client did not reach the scene: {st['runlevel']}, {st['frames']} frames, "
+                             f"{st.get('menu_message')}\n{log_end(OUT / 'scene_od_client.log')}")
         time.sleep(0.05)
     fw, fh = s["scene_od_frame"]
     p.send("size", w - fw, h - fh)
+    return True
 
 
 def cmd_bench(a):
@@ -1320,6 +1343,7 @@ def cmd_stop(a, keep_spare=False):
     keys = {"od": ["od_client", "od_client2", "od_server"], "by": ["by_client", "by_server"],
             "scene": ["scene_od_client", "scene_od_server", "scene_by_client", "scene_by_server"],
             "scene-side": [k for k in s if re.fullmatch(r"scene\d+_by_(client|server)", k)],
+            "scene-client": ["scene_od_client"],
             "scene-servers": ["scene_od_server", "scene_by_server", "scene_by_client"],
             "od-client": ["od_client"], "od-client2": ["od_client2"], "od-server": ["od_server"], "by-client": ["by_client"], "by-server": ["by_server"]}
     keys["game"] = keys["od"] + keys["by"]
@@ -1336,6 +1360,7 @@ def cmd_stop(a, keep_spare=False):
             print(f"killed {k} {s[k]}")
         s.pop(k, None)
     save(s)
+    roundlock.free_stale()
 
 
 def cmd_status(a):
@@ -1360,7 +1385,6 @@ if __name__ == "__main__":
         i = argv.index("--title")
         TITLE = argv[i + 1]
         del argv[i:i + 2]
-    roundlock.free_stale()
     fn = globals().get("cmd_" + sys.argv[1].replace("-", "_"))
     if not fn:
         raise SystemExit(f"unknown command {sys.argv[1]}\n{__doc__}")

@@ -186,6 +186,8 @@ def odh(*args):
         TIMES[f"odh {args[0]}"] = TIMES.get(f"odh {args[0]}", 0) + wall
     if r.returncode:
         raise RuntimeError(f"odh {' '.join(map(str, args))} failed:\n{r.stdout[-1500:]}{r.stderr[-1500:]}")
+    for ln in re.findall(r"^client replaced: .*$|^memory: .*$|^  probe: slow .*$", r.stdout, re.M):
+        print(ln)
     if args[0] == "scene":
         scene_started(args)
     return r.stdout
@@ -10547,7 +10549,10 @@ def main(a):
                 while tb and tb.tb_next:
                     tb = tb.tb_next
                 at = f" at {Path(tb.tb_frame.f_code.co_filename).name}:{tb.tb_lineno}" if tb else ""
-                fails = [f"{name}: {type(e).__name__}: {str(e)[:300]}{at}"]
+                text = str(e)
+                if len(text) > 1600:
+                    text = f"{text[:300]} ... {text[-1300:]}"
+                fails = [f"{name}: {type(e).__name__}: {text}{at}"]
             if os.environ.get("CACHE_VERIFY"):
                 fails += cache_verify_result(name)
             if os.environ.get("PLANE_VERIFY"):
