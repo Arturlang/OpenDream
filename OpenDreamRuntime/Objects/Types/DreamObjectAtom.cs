@@ -77,6 +77,23 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
         return ObjectDefinition.Type;
     }
 
+    internal override int DropIdleLists() {
+        var dropped = base.DropIdleLists();
+        if (_overlays is { IsIdleView: true } overlays) {
+            _overlays = null;
+            overlays.DecRef();
+            dropped++;
+        }
+
+        if (_visContents is { IsIdleView: true } visContents) {
+            _visContents = null;
+            visContents.DecRef();
+            dropped++;
+        }
+
+        return dropped;
+    }
+
     protected override void HandleDeletion() {
         _overlays?.DecRef();
         _rareAtom?.Underlays?.DecRef();

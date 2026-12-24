@@ -795,6 +795,20 @@ public class DreamObject {
 
     private protected bool HasRareFields => _rare != null;
 
+    /// <summary>
+    /// Drops the lists that show something of this object (vars, contents, overlays) and that nobody holds now: the next
+    /// read makes a new one. Games that read them for each turf at start left millions behind.
+    /// </summary>
+    /// <returns>How many</returns>
+    internal virtual int DropIdleLists() {
+        if (_rare?.VarsList is not { IsIdleView: true } varsList)
+            return 0;
+
+        _rare.VarsList = null;
+        varsList.DecRef();
+        return 1;
+    }
+
     private void SetSlotValue(int slot, DreamValue value) {
         DebugTools.Assert(this is not DreamList, "Lists have no vars");
         if (value.Type == 0)

@@ -70,6 +70,16 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
         DreamMapManager.TileAreaChanged(this);
     }
 
+    internal override int DropIdleLists() {
+        var dropped = base.DropIdleLists();
+        if (_contents is not { IsIdleView: true } contents)
+            return dropped;
+
+        _contents = null;
+        contents.DecRef();
+        return dropped + 1;
+    }
+
     protected override void HandleDeletion() {
         if (_contents != null) {
             _contents.DecRef();

@@ -574,6 +574,12 @@ public partial class DreamList : DreamObject, IDreamList {
         return (StoredCount, bytes);
     }
 
+    /// <summary>Only the object it shows something of has it, and no ref() can find it</summary>
+    internal bool IsIdleView => RefCount == 1 && !RefTaken && !HasRareFields && HoldsNothing;
+
+    /// <summary>For a list that shows something of an object: if it keeps nothing of its own</summary>
+    protected virtual bool HoldsNothing => true;
+
     /// <summary>Nothing would be lost if a new list took its place: it's empty, and only its one holder can find it</summary>
     internal bool IsPlainEmpty => GetType() == typeof(DreamList) && StoredCount == 0 && RefCount == 1 && !RefTaken && !HasRareFields &&
                                   Assoc is not { Count: > 0 };
@@ -1730,6 +1736,8 @@ public sealed class VerbsList(DreamObjectTree objectTree, AtomManager atomManage
 public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject owner, ServerAppearanceSystem? appearanceSystem, bool isUnderlays) : DreamList(listDef, 0) {
     private readonly List<DreamValue> _overlayRefs = new();
 
+    protected override bool HoldsNothing => _overlayRefs.Count == 0;
+
     protected override void HandleDeletion() {
         ClearOverlayRefs();
         base.HandleDeletion();
@@ -1964,6 +1972,8 @@ public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted 
     private readonly bool _drawn; // A mutable_appearance keeps the list but doesn't show it
     // Turfs in this list, and the owner's level when each was added (for VisTurfViewSystem)
     private Dictionary<DreamObjectTurf, int>? _turfLinks;
+
+    protected override bool HoldsNothing => _visContents.Count == 0 && _turfLinks is not { Count: > 0 };
 
     private int OwnerZ => _owner switch {
         DreamObjectTurf turf => turf.Z,

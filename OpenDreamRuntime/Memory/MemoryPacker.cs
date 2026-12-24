@@ -7,7 +7,7 @@ namespace OpenDreamRuntime.Memory;
 
 /// <summary>
 /// Goes over all objects a little each tick and gives back what they don't use: room for more items in lists, lists
-/// that are empty and only in one var, and the storage of lists with the same content and of objects with the same vars
+/// that are empty and only in one var, contents and overlays lists nobody holds, and the storage of lists with the same content and of objects with the same vars
 /// (they share it until one is changed). Nothing a game can see changes.
 /// </summary>
 public sealed class MemoryPacker(DreamRefManager refs) {
@@ -97,7 +97,7 @@ public sealed class MemoryPacker(DreamRefManager refs) {
 
     private static void PackOne(DreamObject obj, Seen seen) {
         if (obj is not DreamList list)
-            seen.DroppedLists += obj.PackVars(seen);
+            seen.DroppedLists += obj.PackVars(seen) + obj.DropIdleLists();
         else if (list.GetType() == typeof(DreamList))
             list.Pack(seen);
     }

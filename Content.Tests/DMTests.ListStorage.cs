@@ -231,6 +231,52 @@ public sealed partial class DMTests {
         Assert.That(first.MustGetValueAsDreamList().RefCount, Is.EqualTo(2)); // first and again
     }
 
+    /// <summary>contents, overlays, vis_contents and vars make a list on the first read. It goes when nobody holds it.</summary>
+    [Test]
+    public void IdleListsOfObjectsAreDropped() {
+        LoadEmptyWorld();
+        var refs = Robust.Shared.IoC.IoCManager.Resolve<DreamRefManager>();
+        Assert.That(_objectTree.TryGetTreeEntry("/obj", out var type));
+        string[] names = ["contents", "overlays", "vis_contents", "vars"];
+        var objects = new DreamObject[50];
+        var before = refs.GetCountOf(RefType.DreamObjectSpecialList);
+        for (int i = 0; i < objects.Length; i++) {
+            objects[i] = _objectTree.CreateObject(type!);
+            foreach (var name in names)
+                objects[i].GetVariable(name).Dispose();
+        }
+
+        int Made() => refs.GetCountOf(RefType.DreamObjectSpecialList) - before;
+        Assert.That(Made(), Is.EqualTo(objects.Length * names.Length));
+        var held = objects[0].GetVariable("contents");
+        string refText;
+        using (var known = objects[1].GetVariable("vars"))
+            refText = refs.GetRefString(known);
+        var inside = _objectTree.CreateObject(type!);
+        inside.SetVariable("loc", new DreamValue(objects[0]));
+
+        _dreamMan.MemoryPacker.PackAll();
+        Assert.That(Made(), Is.EqualTo(2));
+        using (var again = objects[0].GetVariable("contents"))
+            Assert.That(again, Is.EqualTo(held));
+        using (var located = refs.LocateRef(refText))
+        using (var vars = objects[1].GetVariable("vars"))
+            Assert.That(located, Is.EqualTo(vars));
+
+        held.Dispose();
+        _dreamMan.MemoryPacker.PackAll();
+        using (var made = objects[0].GetVariable("contents")) {
+            Assert.That(made.MustGetValueAsDreamList().GetLength(), Is.EqualTo(1));
+            using var first = made.MustGetValueAsDreamList().GetValue(new DreamValue(1));
+            Assert.That(first, Is.EqualTo(new DreamValue(inside)));
+        }
+
+        foreach (var obj in objects)
+            obj.Delete();
+        Assert.That(inside.Deleted);
+        Assert.That(Made(), Is.Zero);
+    }
+
     private sealed class ListModel {
         public readonly List<DreamValue> Items = new();
         public readonly List<(DreamValue Key, DreamValue Value)> Assoc = new();

@@ -154,6 +154,16 @@ public class DreamObjectMovable : DreamObjectAtom {
         DecRef();
     }
 
+    internal override int DropIdleLists() {
+        var dropped = base.DropIdleLists();
+        if (_contents is not { IsIdleView: true } contents)
+            return dropped;
+
+        _contents = null;
+        contents.DecRef();
+        return dropped + 1;
+    }
+
     protected override void HandleDeletion() {
         SetLoc(null);
         WalkManager.StopWalks(this);
