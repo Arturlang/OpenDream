@@ -621,11 +621,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // sight and see_invisible are client.mob's, also when client.eye is another atom (TG-36: in tg's chameleon
         // dummy the eye is an obj with neither, and tg's lighting objects, invisibility 20, were hidden)
-        if (_planeBloom != _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.LightBloom)) {
-            _planeBloom = !_planeBloom;
-            RequestRedraw("bloom");
-        }
-
         _sightMob = eye;
         if (_interfaceManager.Mob.IsValid() && _entityManager.TryGetEntity(_interfaceManager.Mob, out var sightUid) &&
             _mobSightQuery.TryGetComponent(sightUid.Value, out var mobSight))
@@ -3839,7 +3834,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// </summary>
     internal bool IsNoOpFilter(DreamFilter filter) {
         if (filter is DreamFilterBloom bloom)
-            return !_planeBloom || !HasGlow(bloom);
+            return !HasGlow(bloom);
         return filter is DreamFilterDisplace { RenderSource: { Length: > 0 } source } && _clearRenderTargets.Contains(source);
     }
 

@@ -313,7 +313,6 @@ public sealed class OpenDreamMenu {
         AddChoice("opendream_smoothquality", "Smooth rotation quality", OpenDreamCVars.SmoothRotateMaxScale, TopId,
             ("opendream_smoothquality_1", "1x resolution", 1), ("opendream_smoothquality_2", "2x resolution", 2),
             ("opendream_smoothquality_4", "4x resolution", 4));
-        AddToggle("opendream_lightfx_bloom", "Bloom", OpenDreamCVars.LightBloom);
         // UI-43: wrong letters from the GPU glyph cache on some drivers (an AMD card); the engine's web cvar, by name.
         // The official engine has no such cvar.
         if (_cfg.IsCVarRegistered("web.software_raster")) {

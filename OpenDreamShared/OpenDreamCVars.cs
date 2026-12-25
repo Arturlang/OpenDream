@@ -421,13 +421,6 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.light_keep_verify", false, CVar.CLIENTONLY);
 
     /// <summary>
-    /// Menu OpenDream > Bloom: draw the bloom filters that games put on planes, like the glow of
-    /// emissives in /tg/
-    /// </summary>
-    public static readonly CVarDef<bool> LightBloom =
-        CVarDef.Create("opendream.light_bloom", true, CVar.CLIENTONLY | CVar.ARCHIVE);
-
-    /// <summary>
     /// Engine light look (0..1): where some light reaches a pixel, it is lifted toward the light round it (about a
     /// tile), so the shadow of one light inside the light of others is filled. 0: off (shadows as each light alone).
     /// </summary>
