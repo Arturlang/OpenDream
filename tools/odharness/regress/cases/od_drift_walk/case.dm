@@ -83,6 +83,26 @@
 	od_drift(E, 4, 0.2)
 	sleep(world.tick_lag * 20)
 	regress_log("wall, angle", place(E))
+	// A slow drift with no key stops right at the wall. Moving along the wall or away from it has to work on the next
+	// tick.
+	for(var/away in 0 to 1)
+		new /turf/wall(locate(23, 32 + away * 4, 1))
+		var/obj/body/K = new(locate(21, 32 + away * 4, 1))
+		od_drift(K, 0, 6)
+		sleep(world.tick_lag)
+		od_drift_stop(K)
+		sleep(world.tick_lag * 6)
+		od_drift(K, 2, 0)
+		var/ticks = 0
+		var/list/at = od_drift_info(K)
+		while(ticks++ < 40 && K.x + at[3] < 21.999)
+			sleep(world.tick_lag)
+			at = od_drift_info(K) || list(0, 0, 0, 0)
+		regress_log("touches a wall", place(K))
+		od_drift(K, away ? -4 : 0, away ? 0 : 4)
+		sleep(world.tick_lag)
+		regress_log(away ? "then away, a tick" : "then along, a tick", place(K))
+		od_drift_stop(K)
 	// Again from there, off its row: both axes pass the tile's centre in one tick, only the wall's is shut
 	new /turf/wall(locate(23, 26, 1))
 	od_drift(E, 4, 2)

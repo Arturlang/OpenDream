@@ -7,6 +7,10 @@ turned slower	5.6,15.1 loc 6,15 v 0,1
 rest north	20,20.4 loc 20,20 v 0,0
 wall, across kept	22,20.4 loc 22,20 v 0,0
 wall, angle	22,25.13 loc 22,25 v 0,0
+touches a wall	22,32.9 loc 22,33 v 2,0
+then along, a tick	22,33.1 loc 22,33 v 0,4
+touches a wall	22,36.9 loc 22,37 v 2,0
+then away, a tick	21.8,36.9 loc 22,37 v -4,0
 wall, angle again	22,25.33 loc 22,25 v 0,0
 stopped in its step	6,35 still
 slower past centre, 2 ticks	7,32 loc 7,32 v 2,0
