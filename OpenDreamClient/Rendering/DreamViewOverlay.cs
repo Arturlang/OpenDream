@@ -2993,6 +2993,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _drawnEye = entity;
             _drawnEyeIcon = sprite.Icon;
             _drawnEyePosition = viewPos - new Vector2(0.5f);
+            NoteEyeOnScreen(drawPos);
             _drawnEyeSeeVis = seeVis;
             _drawnEyeDrawnNow = true;
         }
@@ -3983,7 +3984,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _viewFromWorld = inverse;
             // On whole pixels of the eye's grid, not of the world: a corner rounded in the world and then turned is at
             // a part of a pixel of the ship, so the ship and all on board shook against the screen.
-            var exactView = Box2.CenteredAround(Vector2.Transform(exactAABB.Center, inverse), exactAABB.Size);
+            var exactView = Box2.CenteredAround(EyeInView(gridUid, exactAABB.Center, inverse), exactAABB.Size);
             var corner = exactView.BottomLeft;
             viewAABB = exactView.Translated(new Vector2(MathF.Round(corner.X * IconSize), MathF.Round(corner.Y * IconSize)) / IconSize - corner);
             // World up (SHUTTLE-5): the sprites are turned by the camera before they are drawn; collect all that can
@@ -4031,6 +4032,31 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (_viewGridRank > 0 && _otherGrids.Count > 0 && _entityManager.TryGetComponent(gridUid, out MapGridComponent? eyeGrid))
             AddFootprint(gridUid, eyeGrid, Matrix3x2.Identity, _groundLensOn);
         CollectShadows(gridUid, viewAABB, mapControlId == null);
+    }
+
+    /// <summary>How often the eye's own sprite went to another pixel of the screen (test probe)</summary>
+    public static long EyeShifts, EyeShiftFrames;
+    private Vector2 _eyeOnScreen;
+
+    private void NoteEyeOnScreen(Vector2 drawPos) {
+        if (_cameraTurned)
+            return;
+        EyeShiftFrames++;
+        var at = (drawPos - _probeOrigin) * IconSize;
+        if ((at - _eyeOnScreen).LengthSquared() > 0.25f)
+            EyeShifts++;
+        _eyeOnScreen = at;
+    }
+
+    /// <summary>
+    /// The middle of the view in the eye grid's tiles. The engine's eye can be a frame behind a ship that moves, and the
+    /// eye's own sprite then went to the next pixel and back while it walked on board.
+    /// </summary>
+    private Vector2 EyeInView(EntityUid gridUid, Vector2 middle, Matrix3x2 inverse) {
+        if (!ShipCuts || !_xformQuery.TryGetComponent(_currentEye, out var eyeXform) || eyeXform.ParentUid != gridUid)
+            return Vector2.Transform(middle, inverse);
+        var offset = middle - _eyeManager.CurrentEye.Position.Position;
+        return eyeXform.LocalPosition + Vector2.TransformNormal(offset, inverse);
     }
 
     /// <summary>The tiles of a grid on another level's map (a shuttle), in rows, and its frame</summary>

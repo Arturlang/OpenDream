@@ -335,9 +335,47 @@ internal sealed partial class DreamViewOverlay {
                 DrawKeptLightTurned(picture, handle, targetSize, positionOffset);
         }
 
+        if (_drawScale > 1 && ShipCuts && _keptLightLive.Count >= KeptLightMinimum) {
+            DrawLiveLightsSmall(handle, targetSize, positionOffset);
+            return;
+        }
+
         SetLight14Transform(handle, targetSize, positionOffset);
         foreach (var i in _keptLightLive)
             DrawLight14(handle, _lights14[i], positionOffset);
+        handle.UseShader(null);
+    }
+
+    private Action? _drawLiveLights;
+    private Vector2i _liveLightsSize;
+    private Vector2 _liveLightsOffset;
+
+    /// <summary>
+    /// The lights that aren't in a picture, at the map's own size and then enlarged. Hundreds of them on a map drawn at
+    /// twice its size were most of the GPU's work.
+    /// </summary>
+    private void DrawLiveLightsSmall(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
+        var small = _renderTargetPool.RentFiltered(targetSize);
+        _renderTargetPool.ReturnAtEndOfFrame(small);
+        _keptLightHandle = handle;
+        _liveLightsSize = targetSize;
+        _liveLightsOffset = positionOffset;
+        var scale = BeginNative();
+        handle.RenderInRenderTarget(small, _drawLiveLights ??= DrawLiveLights, Color.Black);
+        _drawScale = scale;
+        _keptLightHandle = null;
+
+        handle.SetTransform(ToTarget(CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
+        handle.UseShader(_keptLightShader);
+        handle.DrawTextureRect(small.Texture, new Box2(Vector2.Zero, targetSize));
+        handle.UseShader(null);
+    }
+
+    private void DrawLiveLights() {
+        var handle = _keptLightHandle!;
+        SetLight14Transform(handle, _liveLightsSize, _liveLightsOffset);
+        foreach (var i in _keptLightLive)
+            DrawLight14(handle, _lights14[i], _liveLightsOffset);
         handle.UseShader(null);
     }
 

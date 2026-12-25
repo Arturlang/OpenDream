@@ -1199,7 +1199,8 @@ internal static partial class TestProbeHook {
                         // shipcuts [on|off]: see DreamViewOverlay.ShipCuts
                         if (parts.Length > 2)
                             SetSwitch("DreamViewOverlay.ShipCuts", DreamViewOverlay.ShipCuts, v => DreamViewOverlay.ShipCuts = v, parts[2] == "on");
-                        Write(resources, root, id, new() { ["on"] = DreamViewOverlay.ShipCuts });
+                        Write(resources, root, id, new() { ["on"] = DreamViewOverlay.ShipCuts,
+                            ["eye_shifts"] = DreamViewOverlay.EyeShifts, ["eye_frames"] = DreamViewOverlay.EyeShiftFrames });
                         break;
                     }
                     case "levelmemo": {
