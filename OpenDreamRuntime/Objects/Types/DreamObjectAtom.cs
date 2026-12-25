@@ -174,6 +174,10 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                     newAppearance.Verbs.AddRange(oldAppearance.Verbs);
                 }
 
+                // The atom keeps its own vis_contents
+                newAppearance.VisContents.Clear();
+                newAppearance.VisContents.AddRange(AtomManager.MustGetAppearance(this).VisContents);
+
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();
                 break;

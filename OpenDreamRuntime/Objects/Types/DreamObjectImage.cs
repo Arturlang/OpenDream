@@ -74,6 +74,8 @@ public sealed class DreamObjectImage : DreamObject {
                 mutableAppearance.Plane = 0; // BYOND 516: new /mutable_appearance() is on plane 0, not FLOAT_PLANE
         }
 
+        mutableAppearance.VisContents.Clear(); // Not copied, as in BYOND
+
         int argIndex = 1;
         DreamValue loc = args.GetArgument(1);
         if (loc.TryGetValueAsDreamObject(out _loc)) { // If it's not a DreamObject, it's actually icon_state and not loc
@@ -149,6 +151,11 @@ public sealed class DreamObjectImage : DreamObject {
             case "appearance": // Appearance var is mutable, don't use AtomManager.SetAppearanceVar()
                 if (!AtomManager.TryCreateAppearanceFrom(value, out var newAppearance))
                     return; // Ignore attempts to set an invalid appearance
+
+                // The image keeps its own vis_contents
+                newAppearance.VisContents.Clear();
+                if (!IsMutableAppearance)
+                    newAppearance.VisContents.AddRange(AtomManager.MustGetAppearance(this).VisContents);
 
                 // BYOND 516: a /mutable_appearance takes the dir; an /image keeps it, except from a /mutable_appearance
                 if (!IsMutableAppearance &&

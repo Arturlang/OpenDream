@@ -213,7 +213,14 @@ public sealed partial class DreamMapManager : IDreamMapManager {
             _defaultTurfAppearanceCache.Add(cell.Turf.ObjectDefinition, appearance);
         }
 
-        SetTurfAppearance(cell.Turf, appearance);
+        if (cell.Turf.Appearance is { VisContents.Length: > 0 } oldAppearance) {
+            // vis_contents stays through a type change
+            using var kept = appearance.ToMutable();
+            kept.VisContents.AddRange(oldAppearance.VisContents);
+            SetTurfAppearance(cell.Turf, kept);
+        } else {
+            SetTurfAppearance(cell.Turf, appearance);
+        }
 
         cell.Turf.InitSpawn(creationArguments);
     }
