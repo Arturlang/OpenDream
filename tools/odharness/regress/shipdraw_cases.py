@@ -160,6 +160,25 @@ def run_shiplightkept(case, golden, odh, Probe, ProbeError):
         p.set_cvar("opendream.light_keep_verify", "true")
         if os.environ.get("KEPTLIGHT_BREAK"):
             p.send("keptlight", "break", os.environ["KEPTLIGHT_BREAK"])
+        # Only the ship's own lamps, with lamps as big as they get too: nothing is turned, so it has to be exact
+        p.command("lamps 2 0")
+        for size in (0.1, 1):
+            p.set_cvar("opendream.light_size", size)
+            p.command("pose 41.5 24 10")  # One of the lamps stays clear of the station's walls on this way
+            p.command("board 18 20")
+            p.command("motion 0 0.7 0")
+            p.framewatch(30)
+            p.send("keptlight", "reset")
+            live = []
+            for _ in range(6):
+                p.framewatch(8)
+                live.append(p.send("keptlight")["live_now"])
+            s = p.send("keptlight")
+            print(f"  {case}: the ship's lamps alone, size {size}: {s['verified']} frames compared, live lamps {live}, worst {s['worst']}")
+            if s["verified"] < 20 or s["worst"] > 1 or min(live) > 1:
+                fails.append(f"{case}: the ship's lamps alone, size {size}: {s}")
+        p.set_cvar("opendream.light_size", 0.1)
+        p.command("lamps 1 2")
         for smooth in ("false", "true"):
             p.set_cvar("opendream.smooth_rotate", smooth)
             for camera in (0, 1):
@@ -188,7 +207,7 @@ def run_shiplightkept(case, golden, odh, Probe, ProbeError):
         fails.append(f"{case}: probe: {e}")
     finally:
         p.send("keptlight", "break", "off")
-        for cvar, value in (("light_keep_verify", "false"), ("light_look", 0)):
+        for cvar, value in (("light_keep_verify", "false"), ("light_look", 0), ("light_size", 0.1)):
             p.set_cvar(f"opendream.{cvar}", value)
         _reset(p)
     return fails

@@ -8,7 +8,8 @@
 //  host(x, y): the player goes to that turf of the station
 //  hold(x, y): the player goes to the station turf at that ship turf's place, and takes hold of the hull
 //  letgo(): lets go of it
-//  lamps(ship, station): two lamps on board and two on the station, or many small ones when station is 2
+//  lamps(ship, station): two lamps on board, small ones when ship is 2, and two on the station, or
+//    many small ones when station is 2
 //  act(name): changes one thing, see below
 //  fps(n): client.fps
 //  patrol(n, delay): n steps round on the deck, one every delay ticks
@@ -191,7 +192,8 @@ var/list/small_lamps = list()
 		od_light_tile(T, TRUE)
 	for(var/obj/lamp/L in lamps)
 		var/on = L.z == 2 ? aboard : station
-		od_set_light(L, on ? 6 : 0, on ? 1 : 0, "#FFFFFF")
+		var/range = L.z == 2 && aboard == 2 ? 2 : 6
+		od_set_light(L, on ? range : 0, on ? 1 : 0, "#FFFFFF")
 	for(var/obj/lamp/L in small_lamps)
 		od_set_light(L, station == 2 ? 3 : 0, station == 2 ? 0.7 : 0, (L.x + L.y) % 3 ? "#FFE0A0" : "#A0C0FF")
 	world.log << "lamps [aboard] [station]"
