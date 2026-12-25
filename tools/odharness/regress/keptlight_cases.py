@@ -207,6 +207,11 @@ def run_keptlightcount(case, golden, odh, Probe, ProbeError):
         _start(p, odh)
         p.set_cvar("opendream.light_keep", "false" if os.environ.get("KEPTLIGHT_OLD") == "1" else "true")
         p.framewatch(10)
+        # The scene's lights and walls can still be arriving
+        cells, end = -1, time.time() + 5
+        while time.time() < end and (now := p.send("keptlight")["cells"]) != cells:
+            cells = now
+            time.sleep(0.4)
 
         def cost(command, secs):
             a = p.send("keptlight")
