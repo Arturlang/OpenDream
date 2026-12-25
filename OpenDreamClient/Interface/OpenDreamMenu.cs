@@ -323,8 +323,6 @@ public sealed class OpenDreamMenu {
         _cfg.OnValueChanged(OpenDreamCVars.SightRays, _ => SyncMarks());
         _cfg.OnValueChanged(OpenDreamCVars.SightPictureChoice, _ => SyncMarks());
         _cfg.OnValueChanged(OpenDreamCVars.SightPicture, _ => SyncMarks());
-        // Line of sight: the hidden map drawn dim, not black (saved)
-        AddToggle(SightHiddenId, "Dim hidden map", OpenDreamCVars.SightHiddenOn);
         // How this client draws the engine's static light (saved): checked is the SS14 look. Only the engine's light
         // has it: with engine lighting off the mark shows tg's (what is drawn), and checking it turns engine lighting
         // on. Disabled while the server gives no engine light. Saved and reset by the cvar's value, not the mark.
@@ -384,7 +382,6 @@ public sealed class OpenDreamMenu {
     }
 
     public const string LightLookId = "opendream_lightlook";
-    public const string SightHiddenId = "opendream_sighthidden";
 
     /// <summary>Submenu "Light effects" and its entries</summary>
     public const string LightFxId = "opendream_lightfx", BloomId = "opendream_lightfx_bloom", AnimId = "opendream_lightfx_anim",
