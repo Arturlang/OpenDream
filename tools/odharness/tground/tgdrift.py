@@ -15,6 +15,9 @@ the wall's end, a jetpack) and a hull hold film on the mining shuttle (run_hold)
 --define OPENDREAM_NO_ZEROG_WALK --define OPENDREAM_NO_HOLD_ON_GRID.
 --only-pt3: server checks only, no film (MOVE-67: diagonal gap to a wall, crate push at contact, thin windows, door
 offset, ninja dash in space); lines "ODDRIFT pt3 ..." and "ODDRIFT FAIL pt3 ...".
+--only-zgwall: server checks only: wall contact with no gravity against the same keys with gravity. --only-lag: a film of
+moves in space with every tick held to 167 % (40 % time dilation): no step back. Both
+options: both in one round.
 --zgpick-early: the zero-g pick test starts at once after the spawn (tg still holds the mob: the failing-first case
 of its wait). --client-cvar NAME=VALUE: a client cvar for a comparison. Each film's fails carry the PC load (other
 OpenDream processes, CPU) and how late server states came; still frames that end on a late state are listed
@@ -35,7 +38,7 @@ from probe import Probe, ProbeError  # noqa: E402
 
 OUT = odh.OUT / f"tgdrift{odh.SLOT or ''}"
 FILM_MS = 19000
-FILM_MS_OF = {"film": FILM_MS, "zgfilm": 28000, "holdfilm": 15000, "tapfilm": 12000, "slidefilm": 34000, "diagfilm": 5500, "gwalkfilm": 46000}
+FILM_MS_OF = {"film": FILM_MS, "zgfilm": 28000, "holdfilm": 15000, "tapfilm": 12000, "slidefilm": 34000, "diagfilm": 5500, "gwalkfilm": 46000, "lagfilm": 42000}
 MIN_FREE_GB = 6.0
 MAX_BACK = 1.0
 MAX_SPIKE = 1.6
@@ -576,6 +579,74 @@ def analyse_slide(label, rows, lines, fails, text):
             fails.append(f"{label}: {name}: drawn {rise * 32:.2f} px into the wall above")
 
 
+ZGWALL_RX = re.compile(r"ODDRIFT zgwall part=(..)[|](.+?) keys=([^ ]+) up=([0-9]+)(?: drifting=([01]))? path=(.*)$")
+PX = 1 / 32
+
+
+def judge_zgwall(text, lines, fails):
+    """Wall contact with no gravity against the same keys with gravity: at contact the place across the wall is the
+    gravity one within a pixel, and nothing pulls the mob along the wall against its key or in a jump"""
+    parts = {}
+    for ln in text.splitlines():
+        m = ZGWALL_RX.search(ln)
+        if m:
+            parts[m[1], m[2]] = (m[3], int(m[4]), [tuple(float(v) for v in xy.split(",")) for xy in m[6].split()])
+    if len(parts) < 13 * 3 + 4:
+        fails.append(f"zgwall: {len(parts)} parts logged")
+    speed = re.search(r"ODDRIFT zgwall area .* speed=([0-9.]+) tick=([0-9.]+)", text)
+    tick = float(speed[1]) * float(speed[2]) / 10 if speed else 0.34
+    for (mode, name), (keys, up, path) in parts.items():
+        x0, y0 = path[0]
+        x1, y1 = path[-1]
+        west = "corner" in name
+        back = max([(b[0] - a[0] if west else a[0] - b[0]) for a, b in zip(path, path[1:])] + [0])
+        jump = max([abs(b[0] - a[0]) for a, b in zip(path, path[1:])] + [0])
+        down = max([a[1] - b[1] for a, b in zip(path, path[1:])] + [0])
+        lines.append(f"zgwall: {mode} {name}: from {x0:.3f},{y0:.3f} to {x1:.3f},{y1:.3f}; back along {back:.3f}, down {down:.3f}, "
+                     f"largest step along {jump:.3f}")
+        if back > PX:
+            fails.append(f"zgwall: {mode} {name}: pulled {back * 32:.1f} px back along the wall")
+        if down > PX and name != "straight along thin windows":
+            fails.append(f"zgwall: {mode} {name}: pulled {down * 32:.1f} px off the wall")
+        if jump > max(tick, 5 / 20 if "drift" in name else 0) * 1.1 + 0.01:
+            fails.append(f"zgwall: {mode} {name}: a step of {jump:.3f} along the wall in a tick (a tick is {tick:.3f})")
+        ref = parts.get(("gr", name))
+        if mode == "gr" or not ref:
+            continue
+        gx, gy = ref[2][-1]
+        into = keys.endswith("x12") and keys.startswith("1x")
+        areas = [m for m in re.findall(r"ODDRIFT zgwall area mode=(..) bx=([0-9]+) by=([0-9]+)", text)]
+        base = {m: (int(bx), int(by)) for m, bx, by in areas}
+        dx = (x1 - base[mode][0]) - (gx - base["gr"][0])
+        dy = (y1 - base[mode][1]) - (gy - base["gr"][1])
+        lines.append(f"zgwall: {mode} {name}: against gravity x {dx * 32:+.1f} px, y {dy * 32:+.1f} px")
+        # Straight into a block: the same place. Else only the place across the wall (the ease moves it less along it)
+        if into and abs(dx) > PX or "end" not in name and "corner" not in name and abs(dy) > PX:
+            fails.append(f"zgwall: {mode} {name}: rests {dx * 32:+.1f},{dy * 32:+.1f} px from the gravity walk's place")
+
+
+def analyse_lag(label, rows, lines, fails):
+    """Space moves on a slow server: always east, so no drawn frame may step back (mob, then camera)"""
+    (OUT / f"rows_{label.replace(' ', '_').replace(',', '')}.json").write_text(json.dumps(rows), "utf-8")
+    for who, ix in (("mob", 5), ("camera", 3)):
+        pts = [(when(r), r[ix]) for i, r in enumerate(rows) if len(r) > 12 and r[ix] is not None and i + 1 < len(rows) and rows[i + 1][2] > r[2]]
+        worst = pulled = 0.0
+        count, at, top = 0, None, None
+        for (t0, a), (t1, b) in zip(pts, pts[1:]):
+            if top is None or abs(b - a) > 1.2:  # put back by the probe
+                top = b
+                continue
+            top = max(top, b)
+            pulled = max(pulled, (top - b) * 32)
+            step = (a - b) * 32
+            count += step > 0.5
+            if step > worst:
+                worst, at = step, (round(b, 2), round(t1))
+        lines.append(f"{label}: {who}: largest step back {worst:.2f} px in a frame, {pulled:.2f} px in all, {count} steps back, worst at {at}, {len(pts)} frames")
+        if worst > 0.5:
+            fails.append(f"{label}: {who}: drawn {worst:.2f} px back in a frame ({pulled:.2f} px in all)")
+
+
 CAP = None  # runcap, set when run as a script
 RUN_S = 900.0  # a whole run (compile cached) when none was measured yet
 END_S = 90.0  # stop, round logs, analysis
@@ -619,6 +690,10 @@ def main(a):
         only.write_text("slide", "utf-8")
     elif "--only-pt3dash" in a:
         only.write_text("pt3dash", "utf-8")
+    elif "--only-zgwall" in a:
+        only.write_text("wall lag" if "--only-lag" in a else "zgwall", "utf-8")
+    elif "--only-lag" in a:
+        only.write_text("lag", "utf-8")
     elif "--only-pt3" in a:
         only.write_text("pt3", "utf-8")
     elif only.exists():
@@ -661,7 +736,7 @@ def main(a):
         odh.cmd_od_client(client)
         seen, x0, films_got, clicked = 0, None, [], 0
         others_start = other_od()
-        film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm|diagfilm|gwalkfilm) fps=(\d+) walk_delay=([\d.]+)")
+        film_rx = re.compile(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm|diagfilm|gwalkfilm|lagfilm) fps=(\d+) walk_delay=([\d.]+)")
         watch_s = min(1500, (CAP.remaining() - END_S) if CAP else 1500)
         while time.time() - t_start < watch_s:
             text = log.read_text("utf-8", "replace") if log.exists() else ""
@@ -685,7 +760,7 @@ def main(a):
             if len(films) > seen:
                 kind, fps, delay = films[seen]
                 seen += 1
-                label = {"film": "", "zgfilm": "zero-g ", "holdfilm": "hold ", "tapfilm": "taps ", "slidefilm": "slide ", "diagfilm": "diag ", "gwalkfilm": "gwalk "}[kind] + f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
+                label = {"film": "", "zgfilm": "zero-g ", "holdfilm": "hold ", "tapfilm": "taps ", "slidefilm": "slide ", "diagfilm": "diag ", "gwalkfilm": "gwalk ", "lagfilm": "lag "}[kind] + f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
                 # Films repeated in one round (--only-zg N): each its own label and files
                 repeat = sum(1 for f in films_got if f[3] == kind and f[4] == fps)
                 if repeat:
@@ -716,12 +791,14 @@ def main(a):
     # The places the game stopped the drift (a wall in reach, gravity): a rest there is a stop, not a stall
     stops, film_n = {}, -1
     for ln in text.splitlines():
-        if re.search(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm|diagfilm|gwalkfilm) ", ln):
+        if re.search(r"ODDRIFT (film|zgfilm|holdfilm|tapfilm|slidefilm|diagfilm|gwalkfilm|lagfilm) ", ln):
             film_n += 1
         m = re.search(r"ODDRIFT (?:stopped|landed|zstop) x=(\d+) info=\[([^\]]*)\]", ln)
         if m and film_n >= 0:
             info = [float(v) for v in m[2].split(",")] if m[2] else []
             stops.setdefault(film_n, []).append(int(m[1]) + (info[2] if len(info) > 2 else 0))
+    if "--only-zgwall" in a:
+        judge_zgwall(text, lines, fails)
     # PC load per film: the checks stay as strict; a fail says when its film ran on a busy PC
     others_end = other_od()
     lines.append(f"load: {gb:.1f} GB free at start, other OpenDream processes {others_start} at start, {others_end} at end")
@@ -758,6 +835,8 @@ def main(a):
             noted(label, analyse_slide, rows, lines, fails, text)
         elif kind == "diagfilm":
             noted(label, analyse_diag, rows, delay, lines, fails)
+        elif kind == "lagfilm":
+            noted(label, analyse_lag, rows, lines, fails)
         elif kind == "gwalkfilm":
             noted(label, analyse_gwalk, rows, lines, fails, text)
     for ln in text.splitlines():
@@ -778,7 +857,7 @@ def main(a):
     for ln in lines:
         print("  " + ln)
     (OUT / ("metrics_lag.txt" if lag else "metrics.txt")).write_text("\n".join(lines) + "\n", "utf-8")
-    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a and "--only-slide" not in a and "--only-diagonal" not in a and "--only-gwalk" not in a and "--only-pt3" not in a and "--only-pt3dash" not in a:
+    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a and "--only-slide" not in a and "--only-diagonal" not in a and "--only-gwalk" not in a and "--only-pt3" not in a and "--only-pt3dash" not in a and "--only-zgwall" not in a and "--only-lag" not in a:
         odh.write_state(run_state, {**rs, "total_s": round(time.time() - t_run, 1)})
     if fails:
         for f in fails:

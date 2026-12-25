@@ -95,7 +95,7 @@
 	log_line("area x0=[x0] y=[y0] z=[z0] floor [x0 + 1]-[x0 + 10] wall [x0 + 21] define=[OD_SPACE_DRIFT_ON]")
 	var/only = fexists("tgdrift_only.txt") ? file2text("tgdrift_only.txt") : ""
 	// tgdrift.py --only-slide: only the slide film (PHYS-3), after tg's spawn freeze
-	if(only == "slide" || only == "diagonal" || only == "gwalk" || only == "pt3" || only == "pt3dash")
+	if(only == "slide" || only == "diagonal" || only == "gwalk" || only == "pt3" || only == "pt3dash" || only == "zgwall" || only == "lag" || only == "wall lag")
 		M.set_move_intent(MOVE_INTENT_RUN)
 		var/t_wait = world.time
 		while(world.time < t_wait + 200 && (HAS_TRAIT(M, TRAIT_NO_TRANSFORM) || !(M.mobility_flags & MOBILITY_MOVE)))
@@ -105,6 +105,12 @@
 			run_slidefilm(C, M)
 		else if(only == "pt3dash")
 			run_pt3_dash(C, M)
+		else if(only == "zgwall" || only == "wall lag")
+			run_zgwall(C, M)
+			if(only == "wall lag")
+				run_lagfilm(C, M)
+		else if(only == "lag")
+			run_lagfilm(C, M)
 		else if(only == "pt3")
 			run_pt3(C, M)
 		else if(only == "gwalk")
@@ -1286,6 +1292,188 @@
 		sleep(world.tick_lag)
 	sleep(world.tick_lag * 2)
 	return M.loc != from
+
+/// MOVE-107. The user: "zero-g pixel movement should be the same for the most part as in gravity is, currently if you
+/// walk diagonal along a wall or walk into a wall it centers you, which it should not". The same keys from the same
+/// places in a room with gravity, a room without (lattice to hold everywhere) and open space beside a hull row: a wall
+/// row north with a bolted airlock in it, thin windows on the north edges of a row, a wall's end. Each part logs the
+/// server's place each tick; tgdrift.py compares the zero-g places with the gravity ones.
+/datum/odround_extra/drift/proc/run_zgwall(client/C, mob/living/carbon/human/M)
+#ifdef OPENDREAM_SPACE_DRIFT
+	__odround_grav_pick(C, TRUE)
+	__odround_zg_pick(C, TRUE)
+	for(var/mode in list("gr", "zg", "sp"))
+		zgwall_block(C, M, mode)
+	__odround_grav_pick(C, FALSE)
+#endif
+
+/datum/odround_extra/drift/proc/zgwall_block(client/C, mob/living/carbon/human/M, mode)
+#ifdef OPENDREAM_SPACE_DRIFT
+	var/list/b = find_block(z0, 26, 14)
+	if(!b)
+		log_line("FAIL no clear block for zgwall")
+		return
+	var/bx = b[1]
+	var/by = b[2]
+	var/area/room = GLOB.areas_by_type[/area/misc/testroom] || new /area/misc/testroom
+	for(var/turf/T as anything in block(locate(bx, by, z0), locate(bx + 25, by + 13, z0)))
+		if(mode == "gr")
+			T = T.ChangeTurf(/turf/open/floor/plating/airless)
+		else if(mode == "zg")
+			new /obj/structure/lattice(T)
+		T.change_area(T.loc, room)
+		T.AddElement(/datum/element/forced_gravity, mode == "gr" ? 1 : 0)
+	// Row by+5: the wall, its end at bx+14, a bolted airlock at bx+10. Row by+10: thin windows on the north edges
+	for(var/x in bx + 1 to bx + 14)
+		if(x == bx + 10)
+			var/obj/machinery/door/airlock/public/glass/door = new(locate(x, by + 5, z0))
+			door.bolt()
+			continue
+		var/turf/T = locate(x, by + 5, z0)
+		T.ChangeTurf(/turf/closed/wall/r_wall)
+	for(var/x in bx + 1 to bx + 14)
+		var/obj/structure/window/reinforced/thin = new(locate(x, by + 10, z0))
+		thin.setDir(NORTH)
+	log_line("zgwall area mode=[mode] bx=[bx] by=[by] speed=[10 / M.cached_multiplicative_slowdown] tick=[world.tick_lag] gravity=[M.has_gravity()]")
+	// name, start tile, offset, then keys and ticks
+	zgwall_part(C, M, mode, "into wall", bx + 4, by + 4, 0.3, -0.4, list(NORTH), list(12))
+	zgwall_part(C, M, mode, "into wall from west offset", bx + 4, by + 4, -0.3, -0.4, list(NORTH), list(12))
+	zgwall_part(C, M, mode, "along then into wall", bx + 3, by + 4, 0, -0.45, list(EAST, NORTH), list(8, 12))
+	zgwall_part(C, M, mode, "diagonal along wall", bx + 3, by + 4, 0.2, -0.45, list(NORTHEAST), list(14))
+	zgwall_part(C, M, mode, "diagonal then straight along", bx + 3, by + 4, 0.2, -0.45, list(NORTHEAST, EAST), list(5, 12))
+	zgwall_part(C, M, mode, "diagonal then into wall", bx + 3, by + 4, 0.2, -0.45, list(NORTHEAST, NORTH), list(6, 12))
+	zgwall_part(C, M, mode, "into shut door", bx + 10, by + 4, 0.3, -0.4, list(NORTH), list(12))
+	zgwall_part(C, M, mode, "diagonal past shut door", bx + 8, by + 4, 0.2, 0, list(NORTHEAST), list(14))
+	zgwall_part(C, M, mode, "into thin window", bx + 4, by + 10, 0.3, -0.4, list(NORTH), list(12))
+	zgwall_part(C, M, mode, "diagonal along thin windows", bx + 3, by + 10, 0.2, -0.45, list(NORTHEAST), list(14))
+	zgwall_part(C, M, mode, "straight along thin windows", bx + 3, by + 9, 0.2, 0.3, list(EAST), list(14))
+	zgwall_part(C, M, mode, "diagonal off the wall's end", bx + 12, by + 4, 0.2, 0, list(NORTHEAST), list(12))
+	// The corner of the wall's end from below: only the corner tile is shut
+	zgwall_part(C, M, mode, "into the wall's corner", bx + 15, by + 4, 0.25, -0.4, list(NORTHWEST), list(10))
+	if(mode == "gr")
+		return
+	// Drifts at an angle, no key: into the wall, and a slow one let go at the wall
+	for(var/force in list(1, 5))
+		to_centre(M, locate(bx + 3, by + 2, z0))
+		sleep(4)
+		var/list/path = list()
+		M.newtonian_move(45, instant = TRUE, drift_force = force)
+		for(var/k in 1 to 30)
+			sleep(world.tick_lag)
+			var/list/p = place(M)
+			path += "[round(p[1], 0.001)],[round(p[2], 0.001)]"
+		QDEL_NULL(M.drift_handler)
+		sleep(4)
+		log_line("zgwall part=[mode]|drift force [force] keys=none up=30 path=[jointext(path, " ")]")
+
+/datum/odround_extra/drift/proc/zgwall_part(client/C, mob/living/carbon/human/M, mode, name, x, y, ox, oy, list/dirs, list/ticks)
+	to_centre(M, locate(x, y, z0))
+	sleep(12) // the glide in ends first
+	// Onto the offset in one tick
+	od_drift(M, ox * 10 / world.tick_lag, oy * 10 / world.tick_lag, 1)
+	sleep(world.tick_lag)
+	od_drift_stop(M, 0, 1)
+	sleep(world.tick_lag * 5)
+	QDEL_NULL(M.drift_handler)
+	var/list/path = list()
+	var/list/keys = list()
+	var/list/s = place(M)
+	path += "[round(s[1], 0.001)],[round(s[2], 0.001)]"
+	var/up = 0
+	for(var/i in 1 to length(dirs))
+		C.intended_direction = dirs[i]
+		keys += "[dirs[i]]x[ticks[i]]"
+		up += ticks[i]
+		for(var/k in 1 to ticks[i])
+			sleep(world.tick_lag)
+			var/list/p = place(M)
+			path += "[round(p[1], 0.001)],[round(p[2], 0.001)]"
+	C.intended_direction = NONE
+	for(var/k in 1 to 12)
+		sleep(world.tick_lag)
+		var/list/p = place(M)
+		path += "[round(p[1], 0.001)],[round(p[2], 0.001)]"
+	var/drifting = !!M.drift_handler
+	QDEL_NULL(M.drift_handler)
+	log_line("zgwall part=[mode]|[name] keys=[jointext(keys, "+")] up=[up] drifting=[drifting] path=[jointext(path, " ")]")
+#endif
+
+/// MOVE-107. The user, in space at 40 % time dilation: "you will jump back a bit and that's not acceptable". Each tick
+/// is kept busy to 167 % (nothing with load 0): off the strip into a drift, a push off, zero-g walks along the wall and
+/// a jetpack, always one way, let go at several points. The film must have no step back.
+/datum/odround_extra/drift/proc/run_lagfilm(client/C, mob/living/carbon/human/M)
+#ifdef OPENDREAM_SPACE_DRIFT
+	var/yz = y0 - 2
+	for(var/x in x0 + 2 to x0 + 30)
+		var/turf/T = locate(x, y0 - 3, z0)
+		T.ChangeTurf(/turf/closed/wall/r_wall)
+	var/obj/item/tank/jetpack/J = new(M.loc)
+	if(M.back)
+		M.dropItemToGround(M.back, force = TRUE)
+	M.equip_to_slot_if_possible(J, ITEM_SLOT_BACK, disable_warning = TRUE)
+	C.fps = 60
+	lag_loop()
+	for(var/load in list(0, 167))
+		GLOB_tgdrift_load = 0
+		M.forceMove(locate(x0 + 3, yz, z0))
+		sleep(10)
+		GLOB_tgdrift_load = load
+		log_line("lagfilm fps=60 walk_delay=[M.cached_multiplicative_slowdown] load=[load] t=[world.time]")
+		var/t0 = world.time
+		sleep(20)
+		for(var/pick in list(TRUE, FALSE))
+			__odround_zg_pick(C, pick)
+			sleep(4)
+			// Zero-g walks along the wall
+			lag_back(M, locate(x0 + 3, yz, z0), "wall pick=[pick]")
+			for(var/ticks in list(3, 8, 13))
+				press(C, EAST, ticks * world.tick_lag)
+				sleep(4)
+			// Off the strip into tg's drift, let run, ended by the wall in reach
+			lag_back(M, locate(x0 + 8, y0, z0), "strip pick=[pick]")
+			press(C, EAST, 60, x0 + 11)
+			sleep(15)
+			// A jetpack from rest, let go into its drift
+			lag_back(M, locate(x0 + 3, y0 + 2, z0), "jetpack pick=[pick]")
+			J.configure_jetpack(FALSE, M)
+			J.turn_on(M)
+			for(var/ticks in list(5, 10))
+				press(C, EAST, ticks * world.tick_lag)
+				sleep(8)
+			// The same with stabilisers: it stops where it is let go
+			lag_back(M, locate(x0 + 3, y0 + 2, z0), "stabilisers pick=[pick]")
+			J.configure_jetpack(TRUE, M)
+			for(var/ticks in list(3, 8, 13))
+				press(C, EAST, ticks * world.tick_lag)
+				sleep(4)
+			J.turn_off(M)
+			lag_back(M, locate(x0 + 3, y0 + 2, z0), "drift pick=[pick]")
+			M.newtonian_move(90, instant = TRUE, drift_force = 5)
+			sleep(12)
+			QDEL_NULL(M.drift_handler)
+			sleep(4)
+		log_line("lagfilm end t=[world.time] took=[world.time - t0]")
+		sleep(max(0, t0 + 330 - world.time))
+	GLOB_tgdrift_load = 0
+	qdel(J)
+
+/datum/odround_extra/drift/proc/lag_back(mob/M, turf/T, name)
+	QDEL_NULL(M.drift_handler)
+	sleep(4)
+	to_centre(M, T)
+	log_line("lag part=[name]")
+	sleep(6)
+
+/datum/odround_extra/drift/proc/lag_loop()
+	set waitfor = FALSE
+	while(TRUE)
+		sleep(world.tick_lag)
+		while(world.tick_usage < GLOB_tgdrift_load)
+			continue
+#endif
+
+/// tick_usage each tick is held to (0: none)
+var/GLOB_tgdrift_load = 0
 
 /// A key held `ticks` ticks from T's centre (null: from where it is); the place each tick: list(x, y, loc x, loc y)
 /datum/odround_extra/drift/proc/pt3_walk(client/C, mob/living/carbon/human/M, turf/T, dir, ticks)
