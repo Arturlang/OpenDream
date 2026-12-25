@@ -151,7 +151,8 @@
 	menu_option("opendream_sightrays", "Line of sight", ".opendream sight_picture")
 	menu_option("opendream_zerogwalk", "Zero-g pixel movement", ".opendream zerog_walk")
 	menu_option("opendream_gravwalk", "Pixel movement with gravity", ".opendream grav_walk")
-	menu_option("opendream_shuttlecam", "Shuttle camera", "")
+	menu_option("scene_visuals", "Visuals", "")
+	menu_option("opendream_shuttlecam", "Shuttle camera", "", "scene_visuals")
 	menu_option("opendream_shuttlecam_ship", "Ship up", ".opendream shuttle_camera 0", "opendream_shuttlecam")
 	menu_option("opendream_shuttlecam_world", "World up", ".opendream shuttle_camera 1", "opendream_shuttlecam")
 	menu_option("scene_newer", "From a newer client", ".opendream no_such_option")
@@ -161,6 +162,11 @@
 	menu_option("scene_hud_small", "Small", "sethud 1", "scene_hud", "scene_hud")
 	menu_option("scene_hud_large", "Large", "sethud 2", "scene_hud", "scene_hud")
 	note("declared")
+
+/client/verb/namemenu()
+	set hidden = TRUE
+	winset(src, "opendream_game", "name=\"My Station\"")
+	note("named")
 
 /client/verb/setfog(on as num)
 	set hidden = TRUE

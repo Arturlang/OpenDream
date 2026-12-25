@@ -9624,25 +9624,29 @@ def run_odmenu(case, golden):
         def option(name):
             return [e.strip() for e in bar()[1].get("OpenDream", []) if name in e]
 
-        def game_menu():
-            """What's in the Game submenu, one level less indented"""
+        def game_menu(name="Scene options"):
+            """What's in the game's submenu, one level less indented. The skin names it."""
             od = bar()[1].get("OpenDream", [])
-            if "Game>" not in od:
+            if name + ">" not in od:
                 return None
-            rest = od[od.index("Game>") + 1:]
+            rest = od[od.index(name + ">") + 1:]
             last = next((i for i, e in enumerate(rest) if not e.startswith("  ")), len(rest))
             return [e[2:] for e in rest[:last]]
 
         # The game adds its options. What the round doesn't have (no light, no picks) stays hidden, as does a
         # setting this client doesn't know
         verb("declare", "declared")
-        want = ["Shuttle camera>", "  Ship up ☑", "  World up", "Thick fog", "Hud size>", "  Small", "  Large"]
+        want = ["Visuals>", "  Shuttle camera>", "    Ship up ☑", "    World up", "Thick fog", "Hud size>", "  Small", "  Large"]
         wait_for(lambda: game_menu() == want, f"the game's options: {game_menu()}, want {want}")
-        if bar()[1].get("OpenDream", [])[-len(want) - 1:][:1] != ["Game>"]:
-            fails.append(f"{case}: Game isn't the last submenu: {bar()[1].get('OpenDream')}")
+        if bar()[1].get("OpenDream", [])[-len(want) - 1:][:1] != ["Scene options>"]:
+            fails.append(f"{case}: the game's isn't the last submenu: {bar()[1].get('OpenDream')}")
         verb("declare", "declared")
         if game_menu() != want:
             fails.append(f"{case}: added again (a new round): {game_menu()}, want the same")
+
+        quality = [e.strip() for e in bar()[1].get("OpenDream", []) if "x resolution" in e]
+        if quality != ["1x resolution", "2x resolution ☑", "4x resolution"]:
+            fails.append(f"{case}: Smooth rotation quality: {quality}, want 1x, 2x (picked) and 4x")
 
         def camera(want_value):
             events.unlink(missing_ok=True)
@@ -9665,7 +9669,7 @@ def run_odmenu(case, golden):
         pressed("scene_fog", "fog 1")
         pressed("scene_fog", "fog 0")
         pressed("scene_hud_large", "hud 2")
-        if game_menu()[-2:] != ["  Small", "  Large ☑"]:
+        if (game_menu() or [])[-2:] != ["  Small", "  Large ☑"]:
             fails.append(f"{case}: Large pressed: {game_menu()}")
 
         # PERF-11: Engine lighting, off by default; the user's pick sets the cvar (saved below); the server's
@@ -9859,6 +9863,9 @@ def run_odmenu(case, golden):
         grav_pick(0)
         verb("gravchoice", "gravchoice 0", 0)
         wait_for(lambda: not grav_entry(), f"gravity offer taken back: entry {grav_entry()}")
+
+        verb("namemenu", "named")
+        wait_for(lambda: game_menu("My Station") and not game_menu(), f"the submenu renamed by a winset: {bar()[1].get('OpenDream')}")
 
         # On for the restart below: the picks are saved
         verb("lightplane", "lightplane 1", 1)
