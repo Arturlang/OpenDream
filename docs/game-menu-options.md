@@ -1,7 +1,8 @@
 # Adding your game's options to the OpenDream menu
 
 The client has an OpenDream menu with its own options (VSync, volume and so on). Your game can add options to it, and
-they show up in a submenu called Game. If your game adds none, players don't see that submenu.
+they show up in a submenu of their own. It's called Game unless you name it. If your game adds none, players don't see
+that submenu.
 
 An option is a normal skin menu element inside `opendream_game`. You can add it with `winset()` or write it in the skin.
 
@@ -37,6 +38,32 @@ menu "game_options"
 
 You can put these in any menu in the skin, and OpenDream moves them to the right place. A menu that no window uses
 works well, because then BYOND players don't see it.
+
+## The submenu's name
+
+Set the name of `opendream_game`, either when a client joins:
+
+```dm
+winset(src, "opendream_game", "name=\"My Station\"")
+```
+
+or in the skin, next to your options:
+
+```
+	elem "opendream_game"
+		name = "My Station"
+```
+
+## Groups
+
+With a lot of options, sort them into submenus. Leave out the command and use the submenu's id as the `parent`:
+
+```dm
+winset(src, "my_visuals", list("parent" = "opendream_game", "name" = "Visuals"))
+winset(src, "my_fog", list("parent" = "my_visuals", "name" = "Thick fog", "can-check" = "true", "command" = "set-fog \[\[my_fog.is-checked]]"))
+```
+
+A submenu is hidden while everything in it is hidden.
 
 ## A choice
 
@@ -94,5 +121,4 @@ These work on any option you added:
 winset(src, "my_cam_world", "is-checked=true") // for this session, the player's saved pick stays
 winset(src, "my_cam_world", "is-disabled=true")
 winset(src, "my_fog", "parent=none") // removes it
-winset(src, "opendream_game", "name=\"My Station\"") // renames the submenu
 ```

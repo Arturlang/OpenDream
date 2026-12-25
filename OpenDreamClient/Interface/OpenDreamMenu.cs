@@ -294,7 +294,7 @@ public sealed class OpenDreamMenu {
         _popupBar?.CloseMenu();
     }
 
-    /// <summary>The submenu for what the game adds, only shown when there's something in it</summary>
+    /// <summary>The submenu for what the game adds, only shown when there's something in it. The game can rename it.</summary>
     public const string GameId = "opendream_game";
     private const string GameName = "Game";
 
@@ -495,7 +495,7 @@ public sealed class OpenDreamMenu {
             menu.AddChild(menu.ElementDescriptor.CreateChildDescriptor(_serialization, attributes)!);
         }
 
-        if (skinOptions.Count > 0) {
+        if (skinOptions.Count > 0 || skinName != null) {
             var gameMenu = FindTop()?.Menu ?? menu;
             foreach (var option in skinOptions)
                 gameMenu.AddChild(option);
