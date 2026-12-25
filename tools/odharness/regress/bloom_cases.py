@@ -27,12 +27,4 @@ def run_bloom(case, golden, odh):
         off = [int(abs(a - b).max()) for a, b in zip(want, got)]
         print(f"  {case}: {define}: largest difference {max(off)} of 255, in cell {off.index(max(off))}")
         fails += [f"{case}: {define}: cell {i} is off by {d}" for i, d in enumerate(off) if d > OFF_BY]
-
-    odh("scene", "bloom", 640, 600, "--od-only", "--wait", 1, "--shot", "-D", "PLANE", "--cvar", "opendream.light_bloom=false")
-    got = cells(OUT / "scene_bloom_PLANE_od.png")
-    off = int(abs(got[1] - got[2]).max())  # the same icon, neither glows
-    glow = int(got[1][:, :36].max())
-    print(f"  {case}: PLANE with Bloom off: {glow} beside the icon")
-    if off or glow:
-        fails.append(f"{case}: Bloom is off, but a plane glows: {glow}, {off}")
     return fails

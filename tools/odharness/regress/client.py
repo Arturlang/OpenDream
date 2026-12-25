@@ -9609,7 +9609,7 @@ def run_odmenu(case, golden):
         start()
         shown, menus = bar()
         od = menus.get("OpenDream", [])
-        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Smooth rotation quality>", "Bloom",
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Smooth rotation quality>",
                 "Draw pages without GPU (after restart)", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
@@ -9713,10 +9713,9 @@ def run_odmenu(case, golden):
                  f"engine lighting off: {look_entry()}, want tg's shown and the pick (1) kept")
         p.send("menupress", "opendream_enginelight")
         wait_for(lambda: look_entry() == ["Cast shadows ☑"], f"engine lighting on again: {look_entry()}, want checked")
-        # Light effects, all on by default. Bloom is always enabled, the others need engine lighting and a light plane
+        # Light effects, all on by default. They need engine lighting and a light plane
         def fx_entries():
-            return [e.strip() for e in bar()[1].get("OpenDream", [])
-                    if any(k in e for k in ("Bloom", "Animated lights", "Shadow fill", "Feathering"))][:2]
+            return option("Animated lights")
 
         def fill_entries():
             return [e.strip() for e in bar()[1].get("OpenDream", []) if "Shadow fill" in e or "Feathering" in e]
@@ -9724,7 +9723,7 @@ def run_odmenu(case, golden):
         def is_true(name):
             return p.get_cvar(name) in ("true", "True", True)
 
-        wait_for(lambda: fx_entries() == ["Bloom ☑", "Animated lights ☑"], f"light effects with engine light: {fx_entries()}")
+        wait_for(lambda: fx_entries() == ["Animated lights ☑"], f"light effects with engine light: {fx_entries()}")
         # MISC-61: Shadow fill and Feathering, each its own entry, on by default
         wait_for(lambda: fill_entries() == ["Shadow fill ☑", "Feathering ☑"], f"fill entries: {fill_entries()}")
         p.send("menupress", "opendream_lightfx_fill")
@@ -9746,20 +9745,16 @@ def run_odmenu(case, golden):
         p.send("menupress", "opendream_lightfx_wallfade")
         wait_for(lambda: wall_entry() == ["Walls fade ☑"] and is_true("opendream.light_wall_fade"),
                  f"wall entry back: {wall_entry()}")
-        p.send("menupress", "opendream_lightfx_bloom")
-        wait_for(lambda: fx_entries() == ["Bloom", "Animated lights ☑"] and
-                 not is_true("opendream.light_bloom"), f"Bloom pressed: {fx_entries()}")
         p.send("menupress", "opendream_lightfx_anim")
-        wait_for(lambda: fx_entries() == ["Bloom", "Animated lights"] and
+        wait_for(lambda: fx_entries() == ["Animated lights"] and
                  p.get_cvar("opendream.light_anim") in ("false", "False", False), f"Animated lights pressed: {fx_entries()}")
         p.send("menupress", "opendream_enginelight")
-        wait_for(lambda: fx_entries() == ["Bloom", "(off) Animated lights"] and
+        wait_for(lambda: fx_entries() == ["(off) Animated lights"] and
                  fill_entries() == ["(off) Shadow fill ☑", "(off) Feathering ☑"],
                  f"engine lighting off: light effects {fx_entries()} {fill_entries()}, want disabled, picks kept")
         p.send("menupress", "opendream_enginelight")
-        p.send("menupress", "opendream_lightfx_bloom")
         p.send("menupress", "opendream_lightfx_anim")
-        wait_for(lambda: fx_entries() == ["Bloom ☑", "Animated lights ☑"], f"light effects back: {fx_entries()}")
+        wait_for(lambda: fx_entries() == ["Animated lights ☑"], f"light effects back: {fx_entries()}")
         p.send("menupress", "opendream_lightlook")
         wait_for(lambda: look_entry() == ["Cast shadows"] and look_cvar(0) and light_entry() == ["Engine lighting ☑"],
                  f"SS14 look pressed off: {look_entry()}, light_look {p.get_cvar('opendream.light_look')!r}, "
@@ -9772,7 +9767,7 @@ def run_odmenu(case, golden):
         p.send("menupress", "opendream_enginelight")
         wait_for(lambda: light_entry() == ["Engine lighting"] and look_cvar(0), f"engine lighting off: {light_entry()}")
         verb("lightplane", "lightplane 0", 0)
-        wait_for(lambda: not (look_entry() or light_entry() or option("Light effects")) and fx_entries() == ["Bloom ☑"],
+        wait_for(lambda: not (look_entry() or light_entry() or option("Light effects") or fx_entries()),
                  f"engine light taken away: {game_menu()}")
         # PERF-11 B: Line of sight, hidden until the server lets players pick, whatever its own rule is
         def rays_entry():

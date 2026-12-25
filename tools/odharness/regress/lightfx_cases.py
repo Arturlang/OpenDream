@@ -1,10 +1,9 @@
 """Client case lightfx: engine light effects of wave 1, scenes/lightfx (one light plane, black backdrop; viewer at 12,12,
 view 15x15). One launch.
 
-- off: Bloom and Animated lights off (cvars opendream.light_bloom / light_anim), tg look and SS14 look: each frame
+- off: Animated lights off (cvar opendream.light_anim), tg look and SS14 look: each frame
   equals regress/golden/lightfx_off_<look>.png, recorded on a build before the effects with -D NOANIM
   (LIGHTFX_RECORD=1 records them again: run it on such a build).
-- bloom: turning Bloom on changes nothing round the lamps, each look.
 - fill and feather (MISC-61 items 3 and 4), each look: see fill_check. The harness starts scene clients with both off
   (client.py SCENE_CVARS), so the other light cases keep their exact pictures.
 - anim: the pulse lamp (17,16) changes between frames while the client applies no new state of any light entity
@@ -207,7 +206,6 @@ def run_lightfx(case, golden, odh, Probe, ProbeError):
         p.wait_ready()
         p.set_cvar("opendream.engine_lighting", "true")
         if not record:
-            p.set_cvar("opendream.light_bloom", "false")
             p.set_cvar("opendream.light_anim", "false")
         offs = {}
         for look in ("tg", "ss14"):
@@ -272,23 +270,6 @@ def run_lightfx(case, golden, odh, Probe, ProbeError):
         # Shadow fill and feathering (cvars opendream.light_shadow_fill / light_feather)
         fill_check(p, case, note, save, fails)
         soft_check(p, case, note, save, fails)
-
-        # A light source doesn't glow for being one, only what the game marks for its bloom filter does
-        for look in ("tg", "ss14"):
-            p.set_cvar("opendream.light_look", "1" if look == "ss14" else "0")
-            p.set_cvar("opendream.light_bloom", "false")
-            time.sleep(0.3)
-            off = settled(p)
-            p.set_cvar("opendream.light_bloom", "true")
-            time.sleep(0.3)
-            on = settled(p)
-            if on is None or off is None or on.shape != off.shape:
-                fails.append(f"{case}: bloom {look}: no frame")
-                continue
-            changed = int((np.abs(on - off).max(axis=2) > 0).sum())
-            note(f"bloom {look}: {changed} px changed by turning it on")
-            if changed:
-                fails.append(f"{case}: bloom {look}: lights glow, {changed} px changed")
 
         # Item 4: the pulse lamp animates on the client
         p.set_cvar("opendream.light_look", "0")
