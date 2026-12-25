@@ -19,6 +19,7 @@ from PIL import Image
 
 OUT = Path(__file__).resolve().parent.parent / "out" / "smoothrot"
 CVAR = "opendream.smooth_rotate"
+ICON_PAGE_MB = 4  # turned icons share a page of 1024x1024, made once
 MAX_SCALE = 2  # opendream.smooth_rotate_max_scale default (MISC-54)
 SCALE = 3.0  # screen pixels for each map pixel (view 288x224 in an 864x672 client area); set from each picture
 X0 = Y0 = 0.0  # the view's corner in the picture
@@ -238,7 +239,7 @@ def run_smoothrot(case, golden, odh, Probe, ProbeError):
         lines.append(f"cost on, turned sprites {cost_turned}")
         if option:
             if cost_on["map_scale"] != 1 or cost_on["scaled_planes"] != 0 or \
-                    cost_on["texture_mb"] > cost_off["texture_mb"] + 1:
+                    cost_on["texture_mb"] > cost_off["texture_mb"] + 1 + ICON_PAGE_MB:
                 fails.append(f"{case}: option on, nothing turned in view: {cost_on}; off: {cost_off}")
             if not 1 < cost_turned["map_scale"] <= MAX_SCALE or cost_turned["viewport_scale"] > MAX_SCALE:
                 fails.append(f"{case}: option on, turned sprites: {cost_turned}, want map scale 2..{MAX_SCALE}")
