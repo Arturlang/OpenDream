@@ -485,6 +485,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.sight_thin_fade", 0.25f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// How much of the light (0..1) is left on what the player sees through walls, with x-ray, mesons or thermals on,
+    /// when they use Line of sight
+    /// </summary>
+    public static readonly CVarDef<float> SightThroughShow =
+        CVarDef.Create("opendream.sight_through_show", 0.4f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// The engine updates its audio streams on the main thread (true) or hands them to the thread pool (false, as
     /// before). On the pool, a blast's 200 sounds took 10-65 ms in a frame: each update takes OpenAL's one lock.
     /// </summary>

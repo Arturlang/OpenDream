@@ -661,33 +661,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 texture = Texture.White;
             }
 
-            var pos = (sprite.Position - worldAABB.BottomLeft) * overlay.IconSize;
-            // Match DrawIcon: the copy of an atom's drawn render target (TGMC carbons: render_target = ref(src) for
-            // their emissive blocker) is its keep-together texture, placed by that target's origin. With the icon's
-            // offset instead, every xeno's click area was a group margin (128 px) off and clicks took the floor.
-            var drawnTarget = overlay.TryDrawnTargetOrigin(sprite, out var targetOrigin);
-            if (drawnTarget)
-                pos += targetOrigin;
-            else if (sprite.MainIcon != null)
-                pos += sprite.MainIcon.TextureRenderOffset / sprite.TexelScale;
-
-            // Match DrawIcon: a keep-together group is drawn into an oversized buffer
-            // and shifted to centre it. Without the same shift the clickable area
-            // lands several tiles away, which made every KT mob - humans, monkeys -
-            // unclickable, and examining one hit the turf underneath instead.
-            pos -= sprite.KeepTogetherPixelOffset;
-
-            // And like DrawIcon, the group turns about its main icon, not about the centre of its texture. A lying
-            // TGMC human (90 degree transform) had its click area tiles away from where it was drawn.
-            Vector2? pivot = null;
-            var area = new Box2(Vector2.Zero, textureSize);
-            if (sprite.KeepTogetherDrawn) {
-                area = sprite.KeepTogetherContent;
-                Vector2 mainSize = sprite.MainIcon?.DMI?.IconSize ?? new Vector2i(overlay.IconSize, overlay.IconSize);
-                pivot = sprite.KeepTogetherPixelOffset + mainSize / 2;
-            } else if (sprite.TexelScale != 1) {
-                pivot = textureSize / 2;
-            }
+            var (pos, pivot, drawnTarget, targetOrigin) = PlaceOfDrawn(overlay, sprite, -worldAABB.BottomLeft, textureSize);
+            var area = sprite.KeepTogetherDrawn ? sprite.KeepTogetherContent : new Box2(Vector2.Zero, textureSize);
 
             var targetColor = overlay.AddToMouseMap(sprite);
             var frameSize = sprite.MainIcon?.DMI?.IconSize ?? new Vector2i(overlay.IconSize, overlay.IconSize);
@@ -713,6 +688,58 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     handle.DrawTextureRect(texture, rect, MouseMapColor.Encode(targetColor));
                 }
             }
+        }
+    }
+
+    /// <summary>Where DrawIcon put a sprite's texture, in pixels, and the point it was turned about</summary>
+    private static (Vector2 Pos, Vector2? Pivot, bool DrawnTarget, Vector2 TargetOrigin) PlaceOfDrawn(DreamViewOverlay overlay,
+        RendererMetaData sprite, Vector2 positionOffset, Vector2 textureSize) {
+        var pos = (sprite.Position + positionOffset) * overlay.IconSize;
+        // Match DrawIcon: the copy of an atom's drawn render target (TGMC carbons: render_target = ref(src) for
+        // their emissive blocker) is its keep-together texture, placed by that target's origin. With the icon's
+        // offset instead, every xeno's click area was a group margin (128 px) off and clicks took the floor.
+        var drawnTarget = overlay.TryDrawnTargetOrigin(sprite, out var targetOrigin);
+        if (drawnTarget)
+            pos += targetOrigin;
+        else if (sprite.MainIcon != null)
+            pos += sprite.MainIcon.TextureRenderOffset / sprite.TexelScale;
+
+        // Match DrawIcon: a keep-together group is drawn into an oversized buffer
+        // and shifted to centre it. Without the same shift the clickable area
+        // lands several tiles away, which made every KT mob - humans, monkeys -
+        // unclickable, and examining one hit the turf underneath instead.
+        pos -= sprite.KeepTogetherPixelOffset;
+
+        // And like DrawIcon, the group turns about its main icon, not about the centre of its texture. A lying
+        // TGMC human (90 degree transform) had its click area tiles away from where it was drawn.
+        Vector2? pivot = null;
+        if (sprite.KeepTogetherDrawn) {
+            Vector2 mainSize = sprite.MainIcon?.DMI?.IconSize ?? new Vector2i(overlay.IconSize, overlay.IconSize);
+            pivot = sprite.KeepTogetherPixelOffset + mainSize / 2;
+        } else if (sprite.TexelScale != 1) {
+            pivot = textureSize / 2;
+        }
+
+        return (pos, pivot, drawnTarget, targetOrigin);
+    }
+
+    /// <summary>Draws the sprites that are seen through walls again, from the textures they were drawn with</summary>
+    public void DrawShapes(DrawingHandleWorld handle, DreamViewOverlay overlay, Vector2i targetSize, Vector2 positionOffset) {
+        if (!Enabled)
+            return;
+        handle.UseShader(null);
+        foreach (var sprite in Sprites) {
+            if (sprite.BakedLayer != null || sprite.RenderedTexture is not { } texture || !overlay.SeenThrough(sprite))
+                continue;
+
+            var textureSize = (Vector2)texture.Size / sprite.TexelScale;
+            var (pos, pivot, _, _) = PlaceOfDrawn(overlay, sprite, positionOffset, textureSize);
+            Matrix3x2? gridPixels = sprite.GridToView is { } toView
+                ? DreamViewOverlay.GridPixelMatrix(toView, positionOffset, overlay.IconSize)
+                : null;
+            handle.SetTransform(overlay.ToTargetMatrix(DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, pos,
+                texture.Size, targetSize, pivot, gridPixels)));
+            handle.DrawTextureRect(texture, new Box2(Vector2.Zero, textureSize), Color.White.WithAlpha(sprite.ColorToApply.A * sprite.AlphaToApply));
         }
     }
 }

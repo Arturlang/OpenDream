@@ -69,15 +69,50 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>The client mob's sight flags this frame</summary>
     private SightFlags _viewSight;
 
+    private const SightFlags GhostSight = SightFlags.SeeTurfs | SightFlags.SeeMobs | SightFlags.SeeObjs | SightFlags.SeeSelf;
+
+    /// <summary>The client's mob, whose sight the view uses</summary>
+    private EntityUid _sightMob;
+
+    /// <summary>Ghosts have no shading, and neither do cameras and the like, since the mob isn't where they look from</summary>
+    private bool SeesEverything => (_viewSight & SightFlags.SeeTurfs) != 0 &&
+        ((_viewSight & GhostSight) == GhostSight || (_viewSight & SightFlags.Blind) != 0 || !EyeIsOnMob());
+
+    private bool EyeIsOnMob() {
+        for (var at = _sightMob; at.IsValid() && _xformQuery.TryGetComponent(at, out var xform); at = xform.ParentUid) {
+            if (at == _currentEye)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>How much of a hidden place shows, and which movables on one do when its turfs don't</summary>
+    private (float Turfs, float Movables, SightFlags Flags) _fovShow;
+
+    private void UpdateFovShow() {
+        var share = Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightThroughShow), 0f, 1f);
+        var flags = _viewSight & (SightFlags.SeeMobs | SightFlags.SeeObjs);
+        (float, float, SightFlags) show = default;
+        if ((_viewSight & SightFlags.SeeTurfs) != 0)
+            show = (share, 0, default);
+        else if (flags != 0)
+            show = (0, share, flags);
+        if (show == _fovShow)
+            return;
+        _fovShow = show;
+        RequestRedraw("sight flags");
+    }
+
     /// <summary>After the light layers (their walls): the eye and the view's tiles for the shading</summary>
     private void UpdateFov(TileRef eyeTile) {
         _fovReady = false;
         _hiddenTilesLow = eyeTile.GridIndices - _tileInfoEyeIndex;
         if (!SightRaysOn || _tileInfo == null || _wallLayers.Count == 0)
             return;
-        // SEE_TURFS (ghosts, x-ray, mesons) shows every turf. Movables stay hidden by tile unless their flag is set.
-        if ((_viewSight & SightFlags.SeeTurfs) != 0)
+        if (SeesEverything)
             return;
+        UpdateFovShow();
 
         _fovEye = _drawnEyePoint;
         _probeFovEye = _fovEye;
@@ -361,8 +396,39 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>The walls that hide something, as in RayTileVisibility: not those of a ship up from the ground</summary>
     private readonly List<LightLayer> _fovWalls = new();
 
+    private Action? _drawSeenThrough;
+    private DrawingHandleWorld? _seenThroughHandle;
+    private Vector2i _seenThroughSize;
+    private Vector2 _seenThroughOffset;
+
+    /// <summary>The shapes of the movables that are seen through walls, so that the turfs around them stay hidden</summary>
+    private Texture DrawSeenThrough(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
+        var shapes = _renderTargetPool.Rent(targetSize * _drawScale);
+        _renderTargetPool.ReturnAtEndOfFrame(shapes);
+        _seenThroughHandle = handle;
+        _seenThroughSize = targetSize;
+        _seenThroughOffset = positionOffset;
+        handle.RenderInRenderTarget(shapes, _drawSeenThrough ??= () => {
+            foreach (var (index, plane) in Planes) {
+                if (ShadeCovers(index))
+                    plane.DrawShapes(_seenThroughHandle!, this, _seenThroughSize, _seenThroughOffset);
+            }
+        }, new Color());
+        _seenThroughHandle = null;
+        return shapes.Texture;
+    }
+
+    /// <summary>Whether a sprite is of a mob or object that the client's mob sees through walls</summary>
+    public bool SeenThrough(RendererMetaData sprite) =>
+        !sprite.IsScreen && sprite.ClickUid.IsValid() && (_fovShow.Flags & SeeFlagFor(sprite.ClickUid)) != 0;
+
     private void DrawFov(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
         _fovShader ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFov).InstanceUnique();
+        var shapes = _fovShow.Movables > 0 && !_fovMask ? DrawSeenThrough(handle, targetSize, positionOffset) : null;
+        _fovShader.SetParameter("show", shapes != null ? _fovShow.Movables : _fovShow.Turfs);
+        _fovShader.SetParameter("useShapes", shapes != null ? 1f : 0f);
+        _fovShader.SetParameter("shapes", shapes ?? Texture.White);
+        _fovShader.SetParameter("shapesPixel", Vector2.One / (shapes?.Size ?? Vector2i.One));
         _fovWalls.Clear();
         foreach (var (uid, layer) in _lightLayers) {
             if (_wallLayers.Contains(layer) && (uid == _currentLightEyeGrid || !IsOffGround(uid)))

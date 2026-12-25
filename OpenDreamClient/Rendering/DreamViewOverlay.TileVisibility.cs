@@ -1,5 +1,6 @@
 using OpenDreamShared;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 
@@ -206,7 +207,7 @@ internal partial class DreamViewOverlay {
                 VerifyTiles(gridUid, grid, eyeTile, seeVis, fillEmpty);
             // SS14 vision: the tiles follow the drawn eye in each frame of a glide
             if (raysNow && _raySightReady && (_drawnEyePoint != _rayEyePoint ||
-                                              _rayPart != (_configManager.GetCVar(OpenDreamCVars.EngineLightPlane) != 0))) {
+                                              _rayPart != RayPartWanted)) {
                 RayTileVisibility(_tileInfo, gridUid, eyeTile, seeVis, true);
                 _tileVersion++;
             }
@@ -503,7 +504,7 @@ internal partial class DreamViewOverlay {
         _rayGridIndex[gridUid] = eyeIndex;
         // SS14 vision: from the eye where it is drawn, as the shading (Fov). With the shading a tile some part of which
         // it lights is drawn whole and the shading hides the rest; with none (no light plane) the shared rule's tiles.
-        _rayPart = rays && _configManager.GetCVar(OpenDreamCVars.EngineLightPlane) != 0;
+        _rayPart = rays && RayPartWanted;
         if (rays) {
             _raySight.SetEyePoint(eyeIndex, _drawnEyePoint.X, _drawnEyePoint.Y);
             _rayEyePoint = _drawnEyePoint;
@@ -546,6 +547,12 @@ internal partial class DreamViewOverlay {
         RaySightGrids = _raySight.GridCount;
         _raySightReady = true;
     }
+
+    /// <summary>
+    /// Not with the turfs behind walls shown, as the shading then no longer hides a mob on a tile with one corner in sight
+    /// </summary>
+    private bool RayPartWanted => _configManager.GetCVar(OpenDreamCVars.EngineLightPlane) != 0 &&
+                                  ((_viewSight & SightFlags.SeeTurfs) == 0 || SeesEverything);
 
     // Tiles: past this the grids' drawn poses are used, not the server's
     private const float DrawnPoseLag = 0.001f;

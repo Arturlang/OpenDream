@@ -8,6 +8,10 @@ uniform highp vec4 area; // the quad: first corner and size, view tiles
 uniform highp float maskOut; // 1: what is seen as grey, white seen (for engine_fov_fade)
 uniform highp float soft; // how much of the soft edge is used round its middle, 1 is all of it (Feathering)
 uniform highp float thin; // places seen from less of the line than this are dark, under 0.25 slivers can flicker
+uniform highp float show; // how much of a hidden place shows, for x-ray and the like
+uniform highp float useShapes; // 1: only where shapes has something, what's seen through walls without the turfs
+uniform sampler2D shapes; // the same size as the target
+uniform highp vec2 shapesPixel;
 #include "/Shaders/engine_walls.swsl"
 
 // The eye looks from a line this far to each side, so an edge is hard at a wall's corner and softer further from it
@@ -94,6 +98,10 @@ void fragment() {
             break;
     }
 
+    highp float shown = show;
+    if (useShapes > 0.5)
+        shown *= texture(shapes, FRAGCOORD.xy * shapesPixel).a;
+    seen += (1.0 - seen) * shown;
     if (seen >= 0.999)
         discard;
     if (maskOut > 0.5)
