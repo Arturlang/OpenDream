@@ -116,6 +116,7 @@ CASE_CATS = {
     # light_cases.py, flash_cases.py, drift_cases.py, lightfx_cases.py
     "enginelight": "light", "lightship": "light shuttle", "shiplaunch": "light shuttle sight",
     "shipfan": "light shuttle", "spacesight": "sight shuttle", "shipseams": "shuttle render",
+    "shiphold": "shuttle sight", "shipbackdrop": "shuttle light render",
     "dynlight": "light", "lightseam": "light shuttle",
     "lightdock": "light shuttle", "lightheld": "light shuttle", "lightlaunch": "light shuttle", "lightlook": "light",
     "lightwalls": "light sight", "lightsmall": "light",

@@ -1,0 +1,106 @@
+"""How a ship is drawn from on board and from outside, using scenes/shipdraw."""
+import os
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from light_cases import settled
+from lightcut_cases import light_defaults
+
+OUT = Path(__file__).resolve().parent.parent / "out" / "shipdraw"
+VIEW_TILES = 15
+MAGENTA = (255, 0, 255)
+
+
+def _tile(img, dx, dy):
+    """The middle of the tile that far from the eye's tile"""
+    h, w = img.shape[:2]
+    t = min(w, h) / VIEW_TILES
+    x, y = w / 2 + dx * t, h / 2 - dy * t
+    r = t * 0.35
+    return img[int(y - r):int(y + r), int(x - r):int(x + r)]
+
+
+def _save(img, name):
+    OUT.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(img.astype(np.uint8)).save(OUT / f"{name}.png")
+
+
+def _start(odh, Probe):
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "shipdraw", 624, 647, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    p.wait_ready()
+    light_defaults(p)
+    p.set_cvar("opendream.perf_display", 0)
+    return p
+
+
+def _reset(p):
+    for cvar, value in (("engine_lighting", "false"), ("sight_picture", "false"), ("smooth_rotate", "false"), ("shuttle_camera", 0)):
+        p.set_cvar(f"opendream.{cvar}", value)
+
+
+def run_shiphold(case, golden, odh, Probe, ProbeError):
+    """Someone who holds onto a ship's hull from outside sees themselves and the hull next to them, turned like the ship"""
+    fails = []
+    p = _start(odh, Probe)
+    try:
+        p.set_cvar("opendream.engine_lighting", "false")
+        for sight in ("true", "false"):
+            p.set_cvar("opendream.sight_picture", sight)
+            p.command("board 18 20")
+            settled(p)
+            for angle in (0, 33, 180):
+                # A turned ship's place can round to the next tile of the hull
+                for x, y, hull in ((14, 18, [(1, d) for d in range(-1, 5) if d not in (1, 2, 3)]), (26, 20, [(-1, d) for d in range(-3, 4)])):
+                    p.command(f"pose 30 30 {angle}")
+                    p.command(f"hold {x} {y}")
+                    img = settled(p)
+                    label = f"Line of sight {'on' if sight == 'true' else 'off'}, {angle} degrees, at {x},{y}"
+                    names = [s.get("icon_state") for s in p.screen()["sprites"] if not s.get("screen")]
+                    dark = [at for at in hull if _tile(img, *at).max() < 40]
+                    print(f"  {case}: {label}: mob drawn {names.count('mob')}, wall sprites {names.count('wall')}, dark hull tiles {dark}")
+                    if names.count("mob") != 1 or dark:
+                        _save(img, f"hold_{sight}_{angle}_{x}_{y}")
+                        fails.append(f"{case}: {label}: mob drawn {names.count('mob')} times, dark hull tiles {dark}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        _reset(p)
+    return fails
+
+
+def run_shipbackdrop(case, golden, odh, Probe, ProbeError):
+    """A ship in the corner of the view changes neither the light on the station nor what's in front of the map"""
+    fails = []
+    p = _start(odh, Probe)
+    try:
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.set_cvar("opendream.sight_picture", "false")
+        p.command("lamps 1 1")
+        p.command("host 30 30")
+        for smooth in ("false", "true"):
+            p.set_cvar("opendream.smooth_rotate", smooth)
+            p.command("pose 8 23 0")
+            away = settled(p)
+            if _tile(away, 6, 5).max() < 60:
+                fails.append(f"{case}: the station isn't lit")
+            # The view's bottom left tile is 23,23, the ship's right side goes through it
+            for x, y, angle in ((17.2, 23, 0), (17.5, 23, 0), (17.7, 23, 0), (18.6, 23, 0), (17, 23.4, 33), (16.6, 22, 33), (22, 26, 0), (22, 26, 33)):
+                p.command(f"pose {x} {y} {angle}")
+                img = settled(p)
+                label = f"smooth {'on' if smooth == 'true' else 'off'}, ship at {x},{y} turned {angle}"
+                h, w = img.shape[:2]
+                station = (slice(0, int(h * 0.35)), slice(int(w * 0.75), w))
+                off = int((np.abs(img[station] - away[station]).max(axis=2) > 8).sum())
+                hud = [int((np.abs(_tile(img, -6, dy) - MAGENTA).max(axis=2) > 8).sum()) for dy in (-6, -5)]
+                print(f"  {case}: {label}: station pixels that changed {off}, HUD pixels covered {hud}")
+                if off or any(hud):
+                    _save(img, f"backdrop_{smooth}_{x}_{y}_{angle}")
+                    fails.append(f"{case}: {label}: {off} station pixels changed, HUD pixels covered {hud}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        _reset(p)
+    return fails

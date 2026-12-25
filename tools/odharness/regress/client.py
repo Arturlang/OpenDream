@@ -10295,6 +10295,9 @@ CASES["shipfan"] = lambda case, golden: shiplaunch_cases.run_shipfan(case, golde
 CASES["spacesight"] = lambda case, golden: shiplaunch_cases.run_spacesight(case, golden, odh, Probe, ProbeError, server_log)
 import shipseams_cases  # noqa: E402
 CASES["shipseams"] = lambda case, golden: shipseams_cases.run_shipseams(case, golden, odh, Probe, ProbeError)
+import shipdraw_cases  # noqa: E402
+CASES["shiphold"] = lambda case, golden: shipdraw_cases.run_shiphold(case, golden, odh, Probe, ProbeError)
+CASES["shipbackdrop"] = lambda case, golden: shipdraw_cases.run_shipbackdrop(case, golden, odh, Probe, ProbeError)
 import lightpace_cases  # noqa: E402
 import throw_cases  # noqa: E402
 CASES["throwspin"] = lambda case, golden: throw_cases.run_throwspin(case, golden, odh, Probe, ProbeError,
