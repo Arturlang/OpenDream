@@ -56,13 +56,14 @@ public sealed class MemoryPacker(DreamRefManager refs) {
 
     private IEnumerator<DreamObject>? _objects;
     private Seen? _seen;
-    private long _nextPass, _passTicks;
+    private long _nextPass, _passEnd, _passTicks;
     private int _objectsAtLastPass;
 
     public int Passes { get; private set; }
 
-    /// <summary>In the middle of a pass</summary>
-    public bool Working => _objects != null;
+    /// <summary>Ten seconds after a pass over what still is about all there is: the world isn't being set up any more</summary>
+    public bool Settled => _objects == null && Stopwatch.GetElapsedTime(_passEnd).TotalSeconds > 10 &&
+                           refs.TotalCount < _objectsAtLastPass + _objectsAtLastPass / 16;
 
     /// <summary>What the last whole pass did</summary>
     public (int SharedItems, int SharedAssocs, int DroppedLists, int SharedVars, int SharedLooks, double Ms) LastPass { get; private set; }
@@ -101,7 +102,8 @@ public sealed class MemoryPacker(DreamRefManager refs) {
         _objects = null;
         _seen = null;
         _objectsAtLastPass = refs.TotalCount;
-        _nextPass = Stopwatch.GetTimestamp() + 300 * Stopwatch.Frequency;
+        _passEnd = Stopwatch.GetTimestamp();
+        _nextPass = _passEnd + 300 * Stopwatch.Frequency;
     }
 
     /// <summary>A whole pass now, for tests</summary>

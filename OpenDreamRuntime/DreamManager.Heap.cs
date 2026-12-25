@@ -10,7 +10,6 @@ public sealed partial class DreamManager {
 
     private readonly long _startTicks = Environment.TickCount64;
     private bool _compactHeapDone;
-    private long _emptySince;
     private int _passesAtTrim;
     private long _committedAfterTrim;
 
@@ -32,18 +31,13 @@ public sealed partial class DreamManager {
     /// seconds hurts no one, so hand it back then: after start, and after the last player has left.
     /// </summary>
     private void TrimHeap() {
-        if (_connections.Count > 0) {
-            _emptySince = 0;
+        // Once the packer is done with what there is, and not much new comes
+        if (MemoryPacker.Passes == _passesAtTrim || !MemoryPacker.Settled || WorldInstance.TickUsage > 50)
             return;
-        }
 
-        var now = Environment.TickCount64;
-        if (_emptySince == 0)
-            _emptySince = now;
-
-        // After a pass of the packer, when there's something to give back
-        if (now - _emptySince < 10_000 || MemoryPacker.Passes == _passesAtTrim || MemoryPacker.Working ||
-            WorldInstance.TickUsage > 50 || !_config.GetCVar(OpenDreamCVars.TrimHeap))
+        var mode = _config.GetCVar(OpenDreamCVars.TrimHeap);
+        var firstWithPlayers = mode == 2 && _committedAfterTrim == 0;
+        if (mode == 0 || (_connections.Count > 0 && !firstWithPlayers))
             return;
 
         _passesAtTrim = MemoryPacker.Passes;
