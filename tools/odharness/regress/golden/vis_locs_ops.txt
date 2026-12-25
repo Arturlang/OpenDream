@@ -1,0 +1,237 @@
+V.vis_locs += C	ok A:V B:V C:V V<ABC
+V.vis_locs += A	ok A:V B:V V<AB
+V.vis_locs += list(C, T)	ok A:V B:V C:V V<ABCT T:V
+V.vis_locs += list(A, C, C)	ok A:V B:V C:V V<ABC
+V.vis_locs += T	ok A:V B:V V<ABT T:V
+V.vis_locs += V	ok A:V B:V V<AB
+V.vis_locs += R	ok A:V B:V V<AB
+V.vis_locs += I	ok A:V B:V V<ABI I:V
+V.vis_locs += M	ok A:V B:V V<ABM M:V
+V.vis_locs += null	ok A:V B:V V<AB
+V.vis_locs += "text"	ok A:V B:V V<AB
+V.vis_locs += 5	ok A:V B:V V<AB
+V.vis_locs += /obj/v	ok A:V B:V V<AB
+V.vis_locs |= C	ok A:V B:V C:V V<ABC
+V.vis_locs |= A	ok A:V B:V V<AB
+V.vis_locs |= list(A, C, T)	ok A:V B:V C:V V<ABCT T:V
+V.vis_locs |= T	ok A:V B:V V<ABT T:V
+V.vis_locs |= I	ok A:V B:V V<ABI I:V
+V.vis_locs |= null	ok A:V B:V V<AB
+ret = V.vis_locs.Add(C)	ok A:V B:V C:V V<ABC
+ret = V.vis_locs.Add(C, T)	ok A:V B:V C:V V<ABCT T:V
+ret = V.vis_locs.Add(list(C, T))	ok A:V B:V C:V V<ABCT T:V
+ret = V.vis_locs.Add(A)	ok A:V B:V V<AB
+V.vis_locs -= A	ok B:V V<B
+V.vis_locs -= C	ok A:V B:V V<AB
+V.vis_locs -= list(A, B)	ok
+V.vis_locs -= null	ok A:V B:V V<AB
+ret = V.vis_locs.Remove(A)	ok B:V V<B ret=1
+ret = V.vis_locs.Remove(C)	ok A:V B:V V<AB ret=0
+ret = V.vis_locs.Remove(A, B)	ok ret=1
+ret = V.vis_locs.Remove(list(A, B))	ok ret=1
+ret = V.vis_locs.RemoveAll(A)	ok B:V V<B ret=1
+V.vis_locs &= A	ok A:V V<A
+V.vis_locs &= list(B, C)	ok B:V V<B
+V.vis_locs ^= C	ok A:V B:V C:V V<ABC
+V.vis_locs ^= list(A, C)	ok B:V C:V V<BC
+V.vis_locs = null	ok
+V.vis_locs = list()	ok
+V.vis_locs = list(C)	ok C:V V<C
+V.vis_locs = list(B, C, T)	ok B:V C:V V<BCT T:V
+V.vis_locs = list(B, A)	ok A:V B:V V<AB
+V.vis_locs = C	ok
+V.vis_locs = T	ok
+V.vis_locs = R	ok V<X X:V
+V.vis_locs = 5	ok
+V.vis_locs = "text"	ok
+V.vis_locs = V.vis_locs	ok A:V B:V V<AB
+V.vis_locs = A.vis_contents	ok
+V.vis_locs.Cut()	ok
+V.vis_locs.Cut(2); ret = V.vis_locs.len; V.vis_locs.Cut()	ok ret=1
+V.vis_locs.Cut(1, 2); ret = V.vis_locs.len; V.vis_locs.Cut()	ok ret=1
+V.vis_locs[1] = C	threw A:V B:V V<AB
+V.vis_locs[1] = null	threw A:V B:V V<AB
+ret = isnull(V.vis_locs[3])	ok A:V B:V V<AB ret=1
+ret = isnull(V.vis_locs[0])	threw A:V B:V V<AB
+ret = isnull(V.vis_locs[-1])	threw A:V B:V V<AB
+ret = isnull(V.vis_locs["a"])	threw A:V B:V V<AB
+ret = isnull(V.vis_locs[A])	threw A:V B:V V<AB
+V.vis_locs[A] = 1	threw A:V B:V V<AB
+V.vis_locs[3] = C	threw A:V B:V V<AB
+V.vis_locs.len = 0	ok
+V.vis_locs.len = 1; ret = V.vis_locs.len; V.vis_locs.Cut()	ok ret=1
+V.vis_locs.len = 5	threw A:V B:V V<AB
+V.vis_locs.Insert(1, C)	ok A:V B:V C:V V<ABC
+V.vis_locs.Swap(1, 2)	threw A:V B:V V<AB
+V.vis_locs.Splice(1, 3, C)	ok C:V V<C
+ret = vlocs(V.vis_locs + C)	ok A:V B:V V<AB ret=ABC
+ret = vnames(V.vis_locs - A)	ok A:V B:V V<AB ret=B
+ret = vlocs(V.vis_locs | list(A, C))	ok A:V B:V V<AB ret=ABC
+ret = !!V.vis_locs.Find(B)	ok A:V B:V V<AB ret=1
+ret = V.vis_locs.type	ok A:V B:V V<AB ret=/list
+T.vis_locs += C	ok A:V B:V C:T V<AB T<C
+T.vis_locs |= U	ok A:V B:V V<AB T<U U:T
+T.vis_locs += T	ok A:V B:V V<AB
+T.vis_locs += list(C, U); T.vis_locs -= C	ok A:V B:V V<AB T<U U:T
+T.vis_locs += list(C, U); T.vis_locs = null	ok A:V B:V V<AB
+T.vis_locs = list(C, U)	ok A:V B:V C:T V<AB T<CU U:T
+C.vis_contents += list(W, V); W.vis_locs = null	ok A:V B:V C:V V<ABC
+for(var/x in V.vis_locs) V.vis_locs -= x	ok
+var/list/L = V.vis_locs; V.vis_locs = null; ret = L.len	ok ret=0
+V.vis_locs += C; del(C)	ok A:V B:V V<AB
+V.vis_locs += I; V.vis_locs -= I	ok A:V B:V V<AB
+V.vis_locs += I; V.vis_locs = null	ok
+V.vis_locs += I; del(I)	ok A:V B:V V<AB
+V.vis_locs += M; V.vis_locs -= M	ok A:V B:V V<AB
+V.vis_locs += M; V.vis_locs = null	ok
+V.vis_locs += M; del(M)	ok A:V B:V V<AB
+V.vis_contents += A	ok A:V B:V V<AB
+A.vis_locs += V	ok A:V B:V V<AB
+C.vis_contents += A; V.vis_contents += C	ok A:V A<C B:V C:A V<AB
+C.vis_contents += A; C.vis_locs += V	ok A:V A<C B:V C:A V<AB
+V.vis_contents += list(W, C, A)	ok A:V B:V C<V V:WC V<AB W<V
+V.vis_contents = list(W, B)	ok A:V B:V V:W V<AB W<V
+T.vis_contents += V; V.vis_contents += T	ok A:V B:V V:T V<ABT T:V T<V
+V.vis_contents += T; T.vis_contents += V	ok A:V B:V V:T V<AB T<V
+T.vis_contents += U; U.vis_contents += T	ok A:V B:V V<AB T:U T<U U:T U<T
+I.vis_contents += V; V.vis_contents += I	ok A:V B:V V<ABI I:V
+new /obj/v(W); W.contents += C; V.vis_locs = W	ok C:V V<C(2)
+ret = V.vis_locs.Insert(1, C)	ok A:V B:V C:V V<ABC ret=3
+ret = V.vis_locs.Insert(1, A)	ok A:V B:V V<AB ret=2
+ret = V.vis_locs.Insert(5, C)	ok A:V B:V C:V V<ABC ret=3
+V.vis_locs.Insert(0, C, T)	ok A:V B:V C:V V<ABCT T:V
+ret = V.vis_locs.Insert(1, list(C))	ok A:V B:V C:V V<ABC ret=3
+V.vis_locs.Splice(1, 1, list(C))	ok A:V B:V V<AB
+var/list/L = list(); L[C] = 1; V.vis_locs += L	ok A:V B:V C:V V<ABC
+var/list/L = list(); L[C] = 1; V.vis_locs.Add(L)	ok A:V B:V C:V V<ABC
+V.vis_locs.len = 2	ok A:V B:V V<AB
+V.vis_locs.len = 3	threw A:V B:V V<AB
+V.vis_locs.Cut(4)	threw A:V B:V V<AB
+A.vis_contents += W	ok A:VW B:V V<AB W<A
+A.vis_contents += V	ok A:V B:V V<AB
+A.vis_contents += list(W, T)	ok A:VWT B:V V<AB W<A T<A
+A.vis_contents += list(V, W, W)	ok A:VW B:V V<AB W<A
+A.vis_contents += T	ok A:VT B:V V<AB T<A
+A.vis_contents += A	ok A:V B:V V<AB
+A.vis_contents += R	ok A:V B:V V<AB
+A.vis_contents += I	ok A:VI B:V V<AB
+A.vis_contents += M	ok A:VM B:V V<AB
+A.vis_contents += null	ok A:V B:V V<AB
+A.vis_contents |= W	ok A:VW B:V V<AB W<A
+A.vis_contents |= V	ok A:V B:V V<AB
+A.vis_contents |= list(V, W, T)	ok A:VWT B:V V<AB W<A T<A
+ret = A.vis_contents.Add(W, T)	ok A:VWT B:V V<AB W<A T<A
+ret = A.vis_contents.Add(V)	ok A:V B:V V<AB
+A.vis_contents -= V	ok B:V V<B
+A.vis_contents -= W	ok A:V B:V V<AB
+A.vis_contents -= list(V, W)	ok B:V V<B
+ret = A.vis_contents.Remove(V)	ok B:V V<B ret=1
+ret = A.vis_contents.Remove(W)	ok A:V B:V V<AB ret=0
+A.vis_contents &= W	ok B:V V<B
+A.vis_contents &= list(V)	ok A:V B:V V<AB
+A.vis_contents ^= W	ok A:VW B:V V<AB W<A
+A.vis_contents ^= list(V, W)	ok A:W B:V V<B W<A
+A.vis_contents = null	ok B:V V<B
+A.vis_contents = list()	ok B:V V<B
+A.vis_contents = list(W, V, T)	ok A:WVT B:V V<AB W<A T<A
+A.vis_contents = W	ok B:V V<B
+A.vis_contents = T	ok B:V V<B
+A.vis_contents = 5	ok B:V V<B
+A.vis_contents = A.vis_contents	ok A:V B:V V<AB
+A.vis_contents = V.vis_locs	ok A:B B:V B<A V<B
+A.vis_contents.Cut()	ok B:V V<B
+A.vis_contents += list(W, T); A.vis_contents.Cut(2, 3)	ok A:VT B:V V<AB T<A
+A.vis_contents += W; A.vis_contents.Cut(2)	ok A:V B:V V<AB
+A.vis_contents[1] = W	threw A:V B:V V<AB
+A.vis_contents[1] = null	threw A:V B:V V<AB
+ret = isnull(A.vis_contents[3])	threw A:V B:V V<AB
+ret = isnull(A.vis_contents[0])	threw A:V B:V V<AB
+ret = isnull(A.vis_contents[V])	threw A:V B:V V<AB
+A.vis_contents[2] = W	threw A:V B:V V<AB
+A.vis_contents.len = 0	ok B:V V<B
+A.vis_contents.len = 5	threw A:V B:V V<AB
+ret = A.vis_contents.Insert(1, W)	ok A:WV B:V V<AB W<A ret=1
+ret = A.vis_contents.Insert(0, W, T)	ok A:VWT B:V V<AB W<A T<A ret=3
+ret = A.vis_contents.Insert(1, list(W, T))	ok A:V B:V V<AB ret=0
+A.vis_contents += W; ret = A.vis_contents.Insert(1, W)	ok A:VW B:V V<AB W<A ret=0
+ret = A.vis_contents.Insert(1, null)	ok A:V B:V V<AB ret=0
+ret = A.vis_contents.Insert(1, V, W)	ok A:WV B:V V<AB W<A ret=1
+ret = A.vis_contents.Insert(1, W, V)	ok A:WV B:V V<AB W<A ret=1
+ret = A.vis_contents.Insert(1, W, V, T)	ok A:WTV B:V V<AB W<A T<A ret=2
+A.vis_contents.Splice(1, 1, V, W, T)	ok A:WTV B:V V<AB W<A T<A
+var/list/L = list(); L[W] = 1; A.vis_contents += L	ok A:VW B:V V<AB W<A
+var/list/L = list(); L[W] = 1; A.vis_contents |= L	ok A:VW B:V V<AB W<A
+var/list/L = list(); L[W] = 1; A.vis_contents = L	ok A:W B:V V<B W<A
+A.vis_contents &= null	ok B:V V<B
+A.vis_contents.Cut(3)	threw A:V B:V V<AB
+A.vis_contents = list(new /obj/v); A.vis_contents = A.vis_contents	ok A:? B:V V<B
+V = null; A.vis_contents = B.vis_contents; B.vis_contents = null	ok A:V
+C.loc = X; A.vis_contents = R	ok A:XC B:V C<A V<B X<A
+C.loc = T; A.vis_contents = T	ok A:C B:V C<A V<B
+C.loc = T; V.vis_locs = T	ok C:V V<C
+ret = A.vis_contents.Insert(4, W)	threw A:V B:V V<AB
+ret = A.vis_contents.Insert(1, A)	ok A:V B:V V<AB ret=0
+ret = A.vis_contents.Insert(1, I)	ok A:IV B:V V<AB ret=1
+A.vis_contents += list(W, T); A.vis_contents.len = 2	ok A:VW B:V V<AB W<A
+A.vis_contents += list(W, T); A.vis_contents.Swap(3, 1); A.vis_contents -= T	ok A:WV B:V V<AB W<A
+A.vis_contents.Swap(1, 2)	threw A:V B:V V<AB
+A.vis_contents += W; A.vis_contents.Swap(1, 2)	ok A:WV B:V V<AB W<A
+A.vis_contents.Splice(1, 2, W)	ok A:W B:V V<B W<A
+A.vis_contents += W; A.vis_contents.Splice(2, 2, list(V, T))	ok A:VW B:V V<AB W<A
+ret = vnames(A.vis_contents + W)	ok A:V B:V V<AB ret=VW
+ret = vnames(A.vis_contents - V)	ok A:V B:V V<AB ret=
+ret = vnames(A.vis_contents | list(V, W))	ok A:V B:V V<AB ret=VW
+A.vis_contents += list(W, T); ret = A.vis_contents.Find(T)	ok A:VWT B:V V<AB W<A T<A ret=3
+T.vis_contents += V	ok A:V B:V V<ABT T:V
+T.vis_contents |= list(V, U, T)	ok A:V B:V V<ABT T:VU U<T
+T.vis_contents += V; V.vis_locs = null	ok
+I.vis_contents += V	ok A:V B:V V<ABI I:V
+I.vis_contents += V; V.vis_locs = null	ok
+M.vis_contents += V	ok A:V B:V V<ABM M:V
+M.vis_contents += V; V.vis_locs = null	ok
+M.vis_contents += list(V, W); V.vis_locs -= M	ok A:V B:V V<AB W<M M:W
+M.vis_contents += V; del(V)	ok
+M.vis_contents += V; M.vis_contents += V	ok A:V B:V V<ABM M:V
+M.vis_contents += V; M.vis_contents = list(W)	ok A:V B:V V<AB W<M M:W
+I.vis_contents += I	ok A:V B:V V<AB
+A.vis_contents += I; A.vis_contents -= I	ok A:V B:V V<AB
+A.vis_contents += I; A.vis_contents += I	ok A:VI B:V V<AB
+A.vis_contents += list(I, W); A.vis_contents -= V	ok A:IW B:V V<B W<A
+A.vis_contents = list(I)	ok A:I B:V V<B
+A.vis_contents = R	ok A:X B:V V<B X<A
+R.contents += U; A.vis_contents += R	ok A:V B:V V<AB
+W.contents += C; A.vis_contents = W	ok A:C B:V C<A V<B
+A.vis_contents = M	ok B:V V<B
+new /obj/v(W); A.vis_contents += W	ok A:VW B:V V<AB W<A
+var/list/L = A.vis_contents.Copy(); L += W; ret = vnames(L)	ok A:V B:V V<AB ret=VW
+A.vis_contents += W; for(var/x in A.vis_contents) A.vis_contents -= x	ok B:V V<B
+A.appearance = C	ok A:V B:V V<AB
+A.appearance = C; V.vis_locs = null	ok
+A.appearance = C; A.vis_contents -= V	ok B:V V<B
+A.appearance = C; A.vis_contents = null	ok B:V V<B
+A.appearance = C; A.vis_contents += W; A.vis_contents -= V	ok A:W B:V V<B W<A
+C.appearance = A	ok A:V B:V V<AB
+C.appearance = A; V.vis_locs = null	ok
+C.appearance = A.appearance; C.vis_contents += W	ok A:V B:V C:W V<AB W<C
+C.vis_contents += W; C.appearance = A	ok A:V B:V C:W V<AB W<C
+A.appearance = M	ok A:V B:V V<AB
+A.appearance = M; V.vis_locs = null	ok
+M.appearance = A; C.appearance = M	ok A:V B:V V<AB
+M.vis_contents += W; A.appearance = M	ok A:V B:V V<AB W<M M:W
+M.vis_contents += W; A.appearance = M; V.vis_locs = null	ok W<M M:W
+A.appearance = null	ok A:V B:V V<AB
+T.vis_contents += V; T.appearance = C; V.vis_locs = null	ok
+I.vis_contents += V; I.appearance = C	ok A:V B:V V<ABI I:V
+I.appearance = A	ok A:V B:V V<AB
+I.vis_contents += V; I.appearance = C; V.vis_locs = null	ok
+I.vis_contents += V; I.appearance = A; I.vis_contents -= V	ok A:V B:V V<AB
+I.vis_contents += V; var/image/J = image(I); ret = length(J.vis_contents)	ok A:V B:V V<ABI I:V ret=0
+I.vis_contents += V; var/mutable_appearance/N = new(I); ret = length(N.vis_contents)	ok A:V B:V V<ABI I:V ret=0
+M.vis_contents += V; var/mutable_appearance/N = new(M); ret = length(N.vis_contents)	ok A:V B:V V<ABM M:V ret=0
+M.vis_contents += V; M.appearance = C	ok A:V B:V V<ABM M:V
+var/image/J = image(A); ret = length(J.vis_contents)	ok A:V B:V V<AB ret=0
+var/image/J = new(A); J.vis_contents += W; C.appearance = J; ret = vnames(J.vis_contents); del(J)	ok A:V B:V V<AB ret=W
+var/turf/N = new /turf(T); ret = length(N.vis_contents)	ok A:V B:V V<AB ret=0
+T.vis_contents += V; new /turf(T)	ok A:V B:V V<ABT T:V
+C.vis_contents += T; new /turf(T)	ok A:V B:V C:T V<AB T<C
+T.vis_contents += V; new /turf(T); V.vis_locs = null	ok

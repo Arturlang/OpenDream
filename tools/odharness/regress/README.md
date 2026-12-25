@@ -65,6 +65,7 @@ seconds per case.
 | `vars_static` | LOG-1: a datum's `vars` with `var/static`, `var/global` and `var/const`: listed, `in vars`, read, `vars[name] = x`, and /tg/'s duplicate_object loop (`copy.vars[v] = original.vars[v]`). OD listed and read static vars but `in vars` was false and a set threw "Cannot set value of undefined var" (/tg/ admin duplicate stopped half way). |
 | `sleep_backlog` | space2003: sleep(-1) and `set background = 1` yielded at every call / loop end. BYOND 516: sleep(-1) goes on (procs waiting in the tick are no backlog); a background loop lets them run after about 50 ms; neither ends the tick. Also the order of spawn(0), spawn(-1), sleep(0), sleep(-1) in one tick. |
 | `override_before_decl` | space2003: `/turf/updatecell()` comes before the body-less `/turf/proc/updatecell()`. BYOND: with a proc/ declared on the type before the override, the declaration is the base and the override stays on top; else the declaration wins. OD took the declaration in both cases (the air did not move). |
+| `vis_locs_ops` | Goonstation: `vis_locs \|= x` and `+= x` threw, so burning barrels had no particles, and `vis_locs = null` threw after the holder's `appearance` was set. Every operator and list proc on `vis_locs` and `vis_contents`, with atoms, turfs, images, mutable appearances, lists and other values, and what both lists read after it. The order in `vis_locs` is not compared: BYOND sorts it by its own ids. |
 
 A case folder may hold its own `scene.dme` (when the include order matters) and more `.dm` files.
 
