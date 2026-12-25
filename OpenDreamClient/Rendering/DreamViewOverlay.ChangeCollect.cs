@@ -504,6 +504,8 @@ internal sealed partial class DreamViewOverlay {
                 if (((state ^ last) & 3) != 0) {
                     flips = true;
                     FlipTile(at);
+                    if (_shadeLight != 0 && (x == 0 || y == 0 || x == width - 1 || y == height - 1))
+                        QueuePastEdge(at, low, width, height);
                 } else {
                     if (((state ^ last) & TileFar) != 0 || _tileWatches.ContainsKey(at))
                         _changedTiles.Add(at);
@@ -516,8 +518,11 @@ internal sealed partial class DreamViewOverlay {
         for (var x = 0; x < _shownLast.GetLength(0); x++) {
             for (var y = 0; y < _shownLast.GetLength(1); y++) {
                 var at = _shownLowLast + (x, y);
-                if (_shownLast[x, y] != TileNone && (at.X < low.X || at.Y < low.Y || at.X >= low.X + width || at.Y >= low.Y + height))
+                if (_shownLast[x, y] != TileNone && (at.X < low.X || at.Y < low.Y || at.X >= low.X + width || at.Y >= low.Y + height)) {
                     FlipTile(at);
+                    if (_shadeLight != 0)
+                        QueuePastEdge(at, low, width, height);
+                }
             }
         }
 
@@ -533,6 +538,15 @@ internal sealed partial class DreamViewOverlay {
         foreach (var track in tracks) {
             if (track.Reaches)
                 QueueTrack(track);
+        }
+    }
+
+    /// <summary>What's next to a tile at the edge, but has no tile of its own that could change, can hang over it</summary>
+    private void QueuePastEdge(Vector2i tile, Vector2i low, int width, int height) {
+        for (var i = 0; i < 9; i++) {
+            var at = tile + (i % 3 - 1, i / 3 - 1);
+            if (at.X < low.X || at.Y < low.Y || at.X >= low.X + width || at.Y >= low.Y + height)
+                QueueReaching(at);
         }
     }
 
