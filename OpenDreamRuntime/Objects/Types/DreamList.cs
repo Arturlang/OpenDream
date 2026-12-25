@@ -2721,6 +2721,10 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
         throw new DMException("Cannot write to an index of a screen list");
     }
 
+    public override void AddWithOperandAssoc(DreamValue value, IDreamList? from) {
+        AddValue(value); // No associations here
+    }
+
     public override void AddValue(DreamValue value) {
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
             return;
@@ -2832,6 +2836,10 @@ public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientIma
 
     public override void SetValue(DreamValue key, DreamValue value, bool allowGrowth = false) {
         throw new DMException("Cannot write to an index of a client images list");
+    }
+
+    public override void AddWithOperandAssoc(DreamValue value, IDreamList? from) {
+        AddValue(value); // No associations here
     }
 
     public override void AddValue(DreamValue value) {

@@ -193,7 +193,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                 continue;
             }
 
-            // "in oview()" or "in orange()": not on usr (TGMC's Pull was offered on yourself)
+            // "in oview()" and "in orange()" exclude usr
             if (verb.VerbInfo.Arguments[0].ExcludesUsr && target.Type == ClientObjectReference.RefType.Entity &&
                 _entityManager.GetEntity(target.Entity) == GetMob())
                 continue;

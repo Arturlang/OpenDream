@@ -336,7 +336,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             _madeHashes.Add(hex);
             _madeSet.Add(hex);
             if (_madeHashes.Count > MaxMadeFiles) {
-                // The next connect's clean-up deletes it when no list has it
+                // It's deleted on the next connect unless it's in another list
                 _madeSet.Remove(_madeHashes[0]);
                 _madeHashes.RemoveAt(0);
             }

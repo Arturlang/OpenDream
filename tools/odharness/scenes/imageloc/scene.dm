@@ -28,7 +28,10 @@
 	walker.color = "#ff0000"
 	walker.layer = 10
 	walker.loc = locate(2, 7, 1)
-	client.images += walker
+	// Adds a list with associated values, like the docker's list of offsets. Only the images should be added
+	var/list/offsets = list()
+	offsets[walker] = list(1, 2)
+	client.images += offsets
 	// "late": shown first, moved after
 	var/image/late = image('ghost.dmi', origin, "ghost")
 	late.name = "late"

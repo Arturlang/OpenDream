@@ -631,7 +631,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // everything invisible" whenever the eye had no sight component - which is
         // what happens while inside a closet or other container - and gave the player
         // free t-ray vision through floors plus a view of abstract landmarks.
-        // Invisibility 101 is never visible, also at see_invisible 101
+        // Invisibility 101 is never visible, not even with see_invisible 101
         var seeVis = Math.Min(mobSight?.SeeInvisibility ?? 0, (sbyte)100);
         _lightSeeVis = seeVis;
         var sight = mobSight?.Sight ?? 0;

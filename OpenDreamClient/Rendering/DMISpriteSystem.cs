@@ -328,8 +328,8 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
                 TileMarks.Shared.Mark(change.GridIndices, z);
         }
 
-        // A level's tiles go to the marks by place, as opaque movables' moves: the server's PVS sends far chunks of
-        // tiles again while the player walks (thousands a step at a multi-z hole)
+        // Mark a level's tiles by position, like moving opaque atoms. PVS resends far chunks while the player walks,
+        // which can be thousands of tiles per step near a multi-z hole.
         if (!OpacityMarks.AreaOff && !OpacityMarks.TilesOff && IsLevelGrid(ev.Entity)) {
             foreach (var change in ev.Changes) {
                 if (change.NewTile != change.OldTile)

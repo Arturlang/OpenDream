@@ -585,7 +585,7 @@ public sealed partial class DreamResourceManager {
             return false;
 
         if (_liveHashById == null) {
-            // Done (checked above): this does not wait
+            // Already completed, so this doesn't block
             var (ids, _, hashes) = _liveHashes.GetAwaiter().GetResult();
             _liveHashById = new(ids.Length);
             for (var i = 0; i < ids.Length; i++)
