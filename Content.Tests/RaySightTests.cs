@@ -538,6 +538,58 @@ public sealed class RaySightTests {
         Assert.That(shortcut, Is.LessThan(walked));
     }
 
+    /// <summary>The same for the tiles of a station seen from on board of a turned ship</summary>
+    [Test]
+    public void WallShortcutChangesNothingAcrossGrids([Range(1, 8)] int seed) {
+        var random = new System.Random(seed);
+        const int radius = 9;
+        long walked = 0, shortcut = 0;
+        for (var round = 0; round < 40; round++) {
+            var ship = new HashSet<(int, int)>();
+            for (var i = -5; i <= 5; i++) {
+                ship.Add((i, -4));
+                ship.Add((i, 4));
+                if (i is > -4 and < 4) {
+                    ship.Add((-5, i));
+                    ship.Add((5, i));
+                }
+            }
+
+            // Doors and holes
+            for (var i = 0; i < random.Next(6); i++)
+                ship.Remove((random.Next(-5, 6), random.Next(2) == 0 ? -4 : 4));
+            var station = new HashSet<(int, int)>();
+            for (var i = 0; i < 12; i++)
+                station.Add((random.Next(-radius, radius), random.Next(-radius, radius)));
+            var angle = round % 4 == 0 ? 90f * random.Next(4) : (float)random.NextDouble() * 360;
+            var x = (float)random.NextDouble() * 2;
+            var y = (float)random.NextDouble() * 2;
+            var eyeX = random.NextDouble() * 6 - 3;
+            var eyeY = random.NextDouble() * 5 - 2.5;
+            var sights = new RaySight[2];
+            for (var on = 0; on < 2; on++) {
+                var sight = sights[on] = new RaySight { WallShortcut = on == 1 };
+                sight.AddGrid(x, y, angle, 0, 0, (tx, ty) => ship.Contains((tx, ty)));
+                sight.SetOpaqueBox(0, -5, -4, 5, 4);
+                sight.AddGrid(0, 0, 0, 0, 0, (tx, ty) => station.Contains((tx, ty)));
+                sight.SetEyePoint(0, eyeX, eyeY);
+            }
+
+            for (var tx = -radius; tx <= radius; tx++) {
+                for (var ty = -radius; ty <= radius; ty++) {
+                    Assert.That(sights[1].PartSeen(1, tx, ty), Is.EqualTo(sights[0].PartSeen(1, tx, ty)),
+                        $"round {round}, ship at {x},{y} turned {angle}, eye {eyeX},{eyeY}, tile {tx},{ty}");
+                }
+            }
+
+            walked += sights[0].Walks;
+            shortcut += sights[1].Walks;
+        }
+
+        TestContext.Out.WriteLine($"lines walked: {walked} without, {shortcut} with");
+        Assert.That(shortcut, Is.LessThan(walked / 2));
+    }
+
     /// <summary>The fill from the eye gives PartSeen of the tiles: never a tile PartSeen does not reach; it leaves out
     /// only tiles reached by a line along a wall corner through tiles whose points it misses (under 0.3 %)</summary>
     [Test]

@@ -165,6 +165,7 @@ public sealed partial class RaySight {
         _eyeGrid = grid;
         _clearSeen.Clear();
         _clearPartSeen.Clear();
+        _otherPartSeen.Clear();
         _eyeSamples = 0;
         _eyeX = x;
         _eyeY = y;
@@ -179,6 +180,7 @@ public sealed partial class RaySight {
         _eyeGrid = grid;
         _clearSeen.Clear();
         _clearPartSeen.Clear();
+        _otherPartSeen.Clear();
         _eyeX = TileOf(x);
         _eyeY = TileOf(y);
         var g = _grids[grid];
@@ -238,6 +240,20 @@ public sealed partial class RaySight {
     public bool PartSeen(int grid, int x, int y) {
         if (_eyeGrid < 0)
             return false;
+        if (grid == _eyeGrid)
+            return PartSeenNow(grid, x, y);
+        // Asked for the turf and again for each thing on it
+        if (!_otherPartSeen.TryGetValue((grid, x, y), out var seen)) {
+            seen = PartSeenNow(grid, x, y);
+            _otherPartSeen[(grid, x, y)] = seen;
+        }
+
+        return seen;
+    }
+
+    private readonly Dictionary<(int, int, int), bool> _otherPartSeen = new();
+
+    private bool PartSeenNow(int grid, int x, int y) {
         if (EdgeSeen(grid, x, y))
             return true;
         var g = _grids[grid];
@@ -315,8 +331,9 @@ public sealed partial class RaySight {
     private bool EdgeSeen(int grid, int x, int y) {
         if (PointsSeen(grid, x, y))
             return true;
-        var shortcut = WallShortcut && grid == _eyeGrid;
-        if (!(shortcut && BehindOneWall(_eyeGridX, _eyeGridY, x, y)) && TilePointsSeen(grid, x, y, 5))
+        if (grid != _eyeGrid && WallShortcut)
+            CornersOnEyeGrid(grid, x, y);
+        if (!(WallShortcut && BehindOneWall(_eyeGridX, _eyeGridY, grid, x, y)) && TilePointsSeen(grid, x, y, 5))
             return true;
         double eyeWX = _eyeWX, eyeWY = _eyeWY;
         var seen = false;
@@ -324,7 +341,7 @@ public sealed partial class RaySight {
         var near = Math.Max(Math.Abs(tileWX - eyeWX), Math.Abs(tileWY - eyeWY)) < NearEnd + 0.5;
         var samples = near ? _eyeSamples : _farSamples;
         for (var s = 0; s < samples && !seen; s++) {
-            if (shortcut && BehindOneWall(_sampleGridX[s], _sampleGridY[s], x, y))
+            if (WallShortcut && BehindOneWall(_sampleGridX[s], _sampleGridY[s], grid, x, y))
                 continue;
             _eyeWX = _sampleWX[s];
             _eyeWY = _sampleWY[s];
@@ -347,13 +364,61 @@ public sealed partial class RaySight {
     /// A straight row of opaque tiles stops every line from a point of the eye grid to the tile. What's hidden behind a
     /// box is a convex shape, so only the corners of the tile have to be checked.
     /// </summary>
-    private bool BehindOneWall(double ax, double ay, int x, int y) {
+    private bool BehindOneWall(double ax, double ay, int grid, int x, int y) {
         var g = _grids[_eyeGrid];
+        if (grid != _eyeGrid)
+            return OtherBehindOneWall(g, ax, ay);
         return FirstOpaque(g, ax, ay, x, y, out var wallX, out var wallY) &&
                (BehindWall(g, ax, ay, x, y, wallX, wallY, 1, 0) || BehindWall(g, ax, ay, x, y, wallX, wallY, 0, 1));
     }
 
+    // A tile of another grid in the eye grid's tiles: its middle, then its corners
+    private readonly double[] _cornerX = new double[5], _cornerY = new double[5];
+
+    private void CornersOnEyeGrid(int grid, int x, int y) {
+        for (var i = 0; i < 5; i++) {
+            var px = i == 0 ? x : x + ((i & 1) == 0 ? -EdgeInset : EdgeInset);
+            var py = i == 0 ? y : y + (i < 3 ? -EdgeInset : EdgeInset);
+            var (wx, wy) = ToWorld(_grids[grid], px, py);
+            (_cornerX[i], _cornerY[i]) = ToGrid(_grids[_eyeGrid], wx, wy);
+        }
+    }
+
+    private bool OtherBehindOneWall(Grid g, double ax, double ay) {
+        double dx = _cornerX[0] - ax, dy = _cornerY[0] - ay;
+        int startX = TileOf(ax), startY = TileOf(ay);
+        var steps = (int)(2 * Math.Max(Math.Abs(dx), Math.Abs(dy))) + 1;
+        for (var i = 1; i <= steps; i++) {
+            int wallX = TileOf(ax + dx * i / steps), wallY = TileOf(ay + dy * i / steps);
+            if ((wallX == startX && wallY == startY) || !Opaque(g, wallX, wallY, int.MinValue, 0))
+                continue;
+            return CornersBehind(g, ax, ay, wallX, wallY, 1, 0) || CornersBehind(g, ax, ay, wallX, wallY, 0, 1);
+        }
+
+        return false;
+    }
+
+    private bool CornersBehind(Grid g, double ax, double ay, int wallX, int wallY, int stepX, int stepY) {
+        var (lowX, lowY, highX, highY) = WallRow(g, ax, ay, int.MinValue, 0, wallX, wallY, stepX, stepY);
+        for (var i = 1; i < 5; i++) {
+            if (!Meets(ax, ay, _cornerX[i], _cornerY[i], lowX, lowY, highX, highY))
+                return false;
+        }
+
+        return true;
+    }
+
     private static bool BehindWall(Grid g, double ax, double ay, int x, int y, int wallX, int wallY, int stepX, int stepY) {
+        var (lowX, lowY, highX, highY) = WallRow(g, ax, ay, x, y, wallX, wallY, stepX, stepY);
+        return Meets(ax, ay, x - EdgeInset, y - EdgeInset, lowX, lowY, highX, highY) &&
+               Meets(ax, ay, x + EdgeInset, y - EdgeInset, lowX, lowY, highX, highY) &&
+               Meets(ax, ay, x - EdgeInset, y + EdgeInset, lowX, lowY, highX, highY) &&
+               Meets(ax, ay, x + EdgeInset, y + EdgeInset, lowX, lowY, highX, highY);
+    }
+
+    /// <summary>The box round the row of walls through a wall tile</summary>
+    private static (double LowX, double LowY, double HighX, double HighY) WallRow(Grid g, double ax, double ay, int x, int y,
+        int wallX, int wallY, int stepX, int stepY) {
         int minX = wallX, minY = wallY, maxX = wallX, maxY = wallY;
         // The tile a line starts in doesn't stop it
         int startX = TileOf(ax), startY = TileOf(ay);
@@ -369,11 +434,7 @@ public sealed partial class RaySight {
 
         // A little smaller, to stay away from lines along the edge
         const double edge = 0.499;
-        double lowX = minX - edge, lowY = minY - edge, highX = maxX + edge, highY = maxY + edge;
-        return Meets(ax, ay, x - EdgeInset, y - EdgeInset, lowX, lowY, highX, highY) &&
-               Meets(ax, ay, x + EdgeInset, y - EdgeInset, lowX, lowY, highX, highY) &&
-               Meets(ax, ay, x - EdgeInset, y + EdgeInset, lowX, lowY, highX, highY) &&
-               Meets(ax, ay, x + EdgeInset, y + EdgeInset, lowX, lowY, highX, highY);
+        return (minX - edge, minY - edge, maxX + edge, maxY + edge);
 
         bool Stops(int tileX, int tileY) => (tileX != startX || tileY != startY) && Opaque(g, tileX, tileY, x, y);
     }
