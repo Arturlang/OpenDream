@@ -78,7 +78,7 @@ public sealed partial class DreamManager {
         _committedAfterTrim = info.TotalCommittedBytes;
         var after = Memory.ProcessMemory.Read();
         _sawmill.Info(
-            $"Gave unused memory back in {watch.Elapsed.TotalSeconds:0.0} s: heap {committed / Mb:N0} -> {info.TotalCommittedBytes / Mb:N0} MB " +
-            $"({info.HeapSizeBytes / Mb:N0} MB in use), process {before.Private / Mb:N0} -> {after.Private / Mb:N0} MB");
+            $"Gave unused memory back in {watch.Elapsed.TotalSeconds:0.0} s: heap {committed / Mb:0} -> {info.TotalCommittedBytes / Mb:0} MB " +
+            $"({info.HeapSizeBytes / Mb:0} MB in use), process {before.Private / Mb:0} -> {after.Private / Mb:0} MB");
     }
 }

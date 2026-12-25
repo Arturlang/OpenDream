@@ -17,7 +17,8 @@ public sealed class GcEventLog : EventListener {
     private static readonly string[] Reasons = [
         "small allocation", "induced", "low memory", "empty", "large allocation", "out of space (small)",
         "out of space (large)", "induced, not forced", "internal tuning", "induced by low memory", "induced, compacting",
-        "low memory (host)", "PM full GC", "low memory (host, blocking)"
+        "low memory (host)", "PM full GC", "low memory (host, blocking)", "internal tuning (small)", "internal tuning (large)",
+        "stress", "induced, giving memory back"
     ];
 
     private static readonly string[] Types = ["blocking", "background", "blocking during background"];
