@@ -95,7 +95,7 @@
 	log_line("area x0=[x0] y=[y0] z=[z0] floor [x0 + 1]-[x0 + 10] wall [x0 + 21] define=[OD_SPACE_DRIFT_ON]")
 	var/only = fexists("tgdrift_only.txt") ? file2text("tgdrift_only.txt") : ""
 	// tgdrift.py --only-slide: only the slide film (PHYS-3), after tg's spawn freeze
-	if(only == "slide" || only == "diagonal" || only == "gwalk" || only == "pt3" || only == "pt3dash" || only == "zgwall" || only == "lag" || only == "wall lag")
+	if(only == "slide" || only == "diagonal" || only == "gwalk" || only == "pt3" || only == "pt3dash" || only == "zgwall" || only == "lag" || only == "wall lag" || only == "close")
 		M.set_move_intent(MOVE_INTENT_RUN)
 		var/t_wait = world.time
 		while(world.time < t_wait + 200 && (HAS_TRAIT(M, TRAIT_NO_TRANSFORM) || !(M.mobility_flags & MOBILITY_MOVE)))
@@ -109,6 +109,8 @@
 			run_zgwall(C, M)
 			if(only == "wall lag")
 				run_lagfilm(C, M)
+		else if(only == "close")
+			run_zgclose(C, M)
 		else if(only == "lag")
 			run_lagfilm(C, M)
 		else if(only == "pt3")
@@ -1474,6 +1476,91 @@
 
 /// tick_usage each tick is held to (0: none)
 var/GLOB_tgdrift_load = 0
+
+/// Drifts into a north wall, a corner and a shut airlock with no key held, and measures the gap to the wall. Then presses
+/// a key along the wall, away from it or both, while closing the gap, right after touching the wall and at rest for
+/// comparison. Rule 0 turns the closing off (GLOB_tgdrift_no_close). tgdrift.py checks the results.
+/datum/odround_extra/drift/proc/run_zgclose(client/C, mob/living/carbon/human/M)
+#ifdef OPENDREAM_SPACE_DRIFT
+	__odround_zg_pick(C, TRUE)
+	var/list/b = find_block(z0, 26, 14)
+	if(!b)
+		log_line("FAIL no clear block for zgclose")
+		return
+	var/bx = b[1]
+	var/by = b[2]
+	for(var/x in bx + 1 to bx + 20)
+		var/turf/T = locate(x, by + 7, z0)
+		if(x == bx + 16)
+			new /obj/machinery/door/airlock/public/glass(T)
+		else
+			T.ChangeTurf(/turf/closed/wall/r_wall)
+	for(var/y in by + 1 to by + 6)
+		var/turf/T = locate(bx + 21, y, z0)
+		T.ChangeTurf(/turf/closed/wall/r_wall)
+	log_line("zgclose area wall=[by + 7] speed=[10 / M.cached_multiplicative_slowdown] tick=[world.tick_lag]")
+	for(var/rule in 0 to 1)
+		GLOB_tgdrift_no_close = !rule
+		for(var/list/part in list(list("straight", bx + 5, 0.3, 0, 1), list("straight, fast", bx + 5, -0.3, 0, 5),
+			list("at an angle", bx + 5, 0.3, 45, 1), list("at a flat angle", bx + 5, 0, 70, 5), list("shut airlock", bx + 16, 0.2, 0, 1),
+			list("half over the airlock", bx + 15, 0.4, 0, 1)))
+			zgclose_start(M, locate(part[2], by + 5, z0), part[3], part[4], part[5])
+			var/list/path = list()
+			for(var/k in 1 to 40)
+				sleep(world.tick_lag)
+				var/list/p = place(M)
+				path += "[round(p[1], 0.001)],[round(p[2], 0.001)]"
+			log_line("zgclose drift rule=[rule] part=[part[1]] handler=[!!M.drift_handler] path=[jointext(path, " ")]")
+		var/obj/machinery/door/door = locate() in locate(bx + 16, by + 7, z0)
+		log_line("zgclose door rule=[rule] density=[door?.density]")
+		for(var/pick in list(TRUE, FALSE))
+			__odround_zg_pick(C, pick)
+			for(var/key in list(EAST, SOUTH, SOUTHEAST))
+				for(var/from in list("touch", "closing", "rest"))
+					zgclose_key(C, M, locate(bx + 5, by + 5, z0), by + 6, rule, pick, key, from)
+		__odround_zg_pick(C, TRUE)
+	GLOB_tgdrift_no_close = FALSE
+
+/datum/odround_extra/drift/proc/zgclose_start(mob/living/M, turf/T, ox, angle, force)
+	QDEL_NULL(M.drift_handler)
+	M.forceMove(get_step(T, SOUTH))
+	M.forceMove(T)
+	sleep(12)
+	od_drift(M, ox * 10 / world.tick_lag, 0, 1)
+	sleep(world.tick_lag)
+	od_drift_stop(M, 0, 1)
+	sleep(world.tick_lag * 5)
+	M.newtonian_move(angle, instant = TRUE, drift_force = force)
+
+/// Presses a key when the drift touches the wall, while it still closes the gap, or a second after it ended
+/datum/odround_extra/drift/proc/zgclose_key(client/C, mob/living/carbon/human/M, turf/T, contact, rule, pick, key, from)
+	zgclose_start(M, T, 0.3, 0, 1)
+	var/last = 0
+	for(var/k in 1 to 60)
+		var/list/p = place(M)
+		if(from == "closing" ? M.y == contact : from == "touch" && (p[2] >= contact - 0.001 || (M.y == contact && p[2] == last)))
+			break
+		last = p[2]
+		sleep(world.tick_lag)
+	if(from == "rest")
+		sleep(10)
+	var/list/path = list()
+	var/list/s = place(M)
+	path += "[round(s[1], 0.001)],[round(s[2], 0.001)]"
+	C.intended_direction = key
+	for(var/k in 1 to 6)
+		sleep(world.tick_lag)
+		var/list/p = place(M)
+		path += "[round(p[1], 0.001)],[round(p[2], 0.001)]"
+	C.intended_direction = NONE
+	sleep(world.tick_lag * 3)
+	log_line("zgclose key rule=[rule] pick=[pick] key=[key] from=[from] path=[jointext(path, " ")]")
+
+/mob/od_drift_meets_wall(datum/drift_handler/handler)
+	return GLOB_tgdrift_no_close ? FALSE : ..()
+#endif
+
+var/GLOB_tgdrift_no_close = FALSE
 
 /// A key held `ticks` ticks from T's centre (null: from where it is); the place each tick: list(x, y, loc x, loc y)
 /datum/odround_extra/drift/proc/pt3_walk(client/C, mob/living/carbon/human/M, turf/T, dir, ticks)

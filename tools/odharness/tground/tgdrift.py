@@ -18,6 +18,7 @@ offset, ninja dash in space); lines "ODDRIFT pt3 ..." and "ODDRIFT FAIL pt3 ..."
 --only-zgwall: server checks only: wall contact with no gravity against the same keys with gravity. --only-lag: a film of
 moves in space with every tick held to 167 % (40 % time dilation): no step back. Both
 options: both in one round.
+--only-close: server checks only: a drift stops right at the wall, and a key pressed there works immediately.
 --zgpick-early: the zero-g pick test starts at once after the spawn (tg still holds the mob: the failing-first case
 of its wait). --client-cvar NAME=VALUE: a client cvar for a comparison. Each film's fails carry the PC load (other
 OpenDream processes, CPU) and how late server states came; still frames that end on a late state are listed
@@ -628,6 +629,48 @@ def judge_zgwall(text, lines, fails):
             fails.append(f"zgwall: {mode} {name}: rests {dx * 32:+.1f},{dy * 32:+.1f} px from the gravity walk's place")
 
 
+def judge_zgclose(text, lines, fails):
+    """The gap between a drift and its wall, and the ticks until the mob moves after a key press, compared with a press at
+    rest. Rule 0 has the closing turned off and is only listed."""
+    points = lambda s: [tuple(float(v) for v in xy.split(",")) for xy in s.split()]
+    m = re.search(r"ODDRIFT zgclose area wall=([0-9]+)", text)
+    drifts = re.findall(r"ODDRIFT zgclose drift rule=([01]) part=(.+?) handler=([01]) path=(.*)", text)
+    keys = re.findall(r"ODDRIFT zgclose key rule=([01]) pick=([01]) key=([0-9]+) from=([a-z]+) path=(.*)", text)
+    if not m or len(drifts) != 12 or len(keys) != 36:
+        fails.append(f"zgclose: {len(drifts)} drifts and {len(keys)} keys logged")
+        return
+    contact = int(m[1]) - 1
+    for rule, name, handler, path in drifts:
+        pts = points(path)
+        x, y = pts[-1]
+        gap = (contact - y) * 32
+        side = max(abs(b[0] - a[0]) for a, b in zip(pts, pts[1:]))
+        lines.append(f"zgclose: rule {rule}: {name}: gap to the wall {gap:.1f} px, rests at {x:.3f},{y:.3f}, largest step along it {side:.3f}")
+        if rule == "1" and (abs(gap) > 0.1 or handler == "1"):
+            fails.append(f"zgclose: {name}: {gap:.1f} px from the wall, still drifting {handler}")
+        if rule == "1" and "angle" not in name and side > 0.001:
+            fails.append(f"zgclose: {name}: moved {side:.3f} along the wall")
+    for rule, density in re.findall(r"ODDRIFT zgclose door rule=([01]) density=([01]*)", text):
+        if density != "1":
+            fails.append(f"zgclose: rule {rule}: the drift opened the airlock")
+    waits = {}
+    for rule, pick, key, src, path in keys:
+        pts, d = points(path), int(key)
+        want = ((d & 4) // 4 - (d & 8) // 8, (d & 1) - (d & 2) // 2)
+        along = [p[0] * want[0] + p[1] * want[1] for p in pts]
+        waits[rule, pick, key, src] = next((i for i, v in enumerate(along) if i and v > along[i - 1] + 0.001), 99)
+        off = max(a - b for a, b in zip(along, along[1:])) if len(along) > 1 else 0
+        lines.append(f"zgclose: rule {rule}: pick {pick}, key {key} from {src}: moves in sample {waits[rule, pick, key, src]}, "
+                     f"most against the key {off:.3f}, path {path}")
+        if rule == "1" and src == "touch" and off > 0.001:
+            fails.append(f"zgclose: pick {pick}, key {key} at the wall: went {off:.3f} against the key")
+        if rule == "1" and pick == "1" and key == "2" and abs(pts[-1][0] - pts[0][0]) > 0.001:
+            fails.append(f"zgclose: key {key} from {src}: moved {pts[-1][0] - pts[0][0]:.3f} along the wall")
+    for (rule, pick, key, src), n in waits.items():
+        if rule == "1" and n > waits[rule, pick, key, "rest"]:
+            fails.append(f"zgclose: pick {pick}, key {key} from {src}: {n - waits[rule, pick, key, 'rest']} ticks later than from a rest")
+
+
 def analyse_lag(label, rows, lines, fails):
     """Space moves on a slow server: always east, so no drawn frame may step back (mob, then camera)"""
     (OUT / f"rows_{label.replace(' ', '_').replace(',', '')}.json").write_text(json.dumps(rows), "utf-8")
@@ -695,6 +738,8 @@ def main(a):
         only.write_text("pt3dash", "utf-8")
     elif "--only-zgwall" in a:
         only.write_text("wall lag" if "--only-lag" in a else "zgwall", "utf-8")
+    elif "--only-close" in a:
+        only.write_text("close", "utf-8")
     elif "--only-lag" in a:
         only.write_text("lag", "utf-8")
     elif "--only-pt3" in a:
@@ -802,6 +847,8 @@ def main(a):
             stops.setdefault(film_n, []).append(int(m[1]) + (info[2] if len(info) > 2 else 0))
     if "--only-zgwall" in a:
         judge_zgwall(text, lines, fails)
+    if "--only-close" in a:
+        judge_zgclose(text, lines, fails)
     # PC load per film: the checks stay as strict; a fail says when its film ran on a busy PC
     others_end = other_od()
     lines.append(f"load: {gb:.1f} GB free at start, other OpenDream processes {others_start} at start, {others_end} at end")
@@ -860,7 +907,7 @@ def main(a):
     for ln in lines:
         print("  " + ln)
     (OUT / ("metrics_lag.txt" if lag else "metrics.txt")).write_text("\n".join(lines) + "\n", "utf-8")
-    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a and "--only-slide" not in a and "--only-diagonal" not in a and "--only-gwalk" not in a and "--only-pt3" not in a and "--only-pt3dash" not in a and "--only-zgwall" not in a and "--only-lag" not in a:
+    if "no ODDRIFT DONE in time" not in fails and "--only-diag" not in a and "--only-slide" not in a and "--only-diagonal" not in a and "--only-gwalk" not in a and "--only-pt3" not in a and "--only-pt3dash" not in a and "--only-zgwall" not in a and "--only-lag" not in a and "--only-close" not in a:
         odh.write_state(run_state, {**rs, "total_s": round(time.time() - t_run, 1)})
     if fails:
         for f in fails:
