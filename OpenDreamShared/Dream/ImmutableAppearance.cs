@@ -24,6 +24,14 @@ namespace OpenDreamShared.Dream;
 
 // TODO: Wow this is huge! Probably look into splitting this by most used/least used to reduce the size of these
 [Serializable, NetSerializable]
+public sealed class ColorMatrixBox(ColorMatrix matrix) {
+    public readonly ColorMatrix Matrix = matrix;
+
+    /// <summary>Null for the matrix that changes nothing</summary>
+    public static ColorMatrixBox? Of(in ColorMatrix matrix) => matrix.Equals(ColorMatrix.Identity) ? null : new(matrix);
+}
+
+[Serializable, NetSerializable]
 public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
     private uint? _registeredId;
 
@@ -56,7 +64,17 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
     [ViewVariables] public readonly NetEntity[] VisContents;
     [ViewVariables] public readonly DreamFilter[] Filters;
     [ViewVariables] public readonly int[] Verbs;
-    [ViewVariables] public readonly ColorMatrix ColorMatrix = ColorMatrix.Identity;
+    // 80 bytes, and most have none
+    private readonly ColorMatrixBox? _colorMatrix;
+    private static readonly ColorMatrix NoColorMatrix = ColorMatrix.Identity;
+    public ref readonly ColorMatrix ColorMatrix {
+        get {
+            if (_colorMatrix != null)
+                return ref _colorMatrix.Matrix;
+            return ref NoColorMatrix;
+        }
+    }
+
     [ViewVariables] public Vector2i MaptextSize = MutableAppearance.Default.MaptextSize;
     [ViewVariables] public Vector2i MaptextOffset = MutableAppearance.Default.MaptextOffset;
     [ViewVariables] public string? Maptext = MutableAppearance.Default.Maptext;
@@ -107,7 +125,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         Color = appearance.Color;
         Alpha = appearance.Alpha;
         GlideSize = appearance.GlideSize;
-        ColorMatrix = appearance.ColorMatrix;
+        _colorMatrix = ColorMatrixBox.Of(appearance.ColorMatrix);
         Layer = appearance.Layer;
         Plane = appearance.Plane;
         RenderSource = appearance.RenderSource;
@@ -222,7 +240,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (immutableAppearance.Color != Color) return false;
         if (immutableAppearance.Alpha != Alpha) return false;
         if (!immutableAppearance.GlideSize.Equals(GlideSize)) return false;
-        if (!immutableAppearance.ColorMatrix.Equals(ColorMatrix)) return false;
+        if (_colorMatrix != immutableAppearance._colorMatrix && !immutableAppearance.ColorMatrix.Equals(ColorMatrix)) return false;
         if (!immutableAppearance.Layer.Equals(Layer)) return false;
         if (immutableAppearance.Plane != Plane) return false;
         if (immutableAppearance.RenderSource != RenderSource) return false;
@@ -512,13 +530,13 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
                     MouseOpacity = (MouseOpacity)buffer.ReadByte();
                     break;
                 case IconAppearanceProperty.ColorMatrix:
-                    ColorMatrix = new(
+                    _colorMatrix = ColorMatrixBox.Of(new(
                         buffer.ReadSingle(), buffer.ReadSingle(), buffer.ReadSingle(), buffer.ReadSingle(),
                         buffer.ReadSingle(), buffer.ReadSingle(), buffer.ReadSingle(), buffer.ReadSingle(),
                         buffer.ReadSingle(), buffer.ReadSingle(), buffer.ReadSingle(), buffer.ReadSingle(),
                         buffer.ReadSingle(), buffer.ReadSingle(), buffer.ReadSingle(), buffer.ReadSingle(),
                         buffer.ReadSingle(), buffer.ReadSingle(), buffer.ReadSingle(), buffer.ReadSingle()
-                    );
+                    ));
 
                     break;
                 case IconAppearanceProperty.Overlays: {
