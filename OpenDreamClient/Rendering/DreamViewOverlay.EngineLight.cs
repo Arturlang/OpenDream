@@ -267,7 +267,7 @@ internal sealed partial class DreamViewOverlay {
     private sbyte _lightSeeVis;
     private readonly Stopwatch _lightWatch = new();
 
-    /// <summary>The server gives the light and this client has engine lighting on (menu OpenDream > Engine lighting)</summary>
+    /// <summary>The server gives the light and this client has engine lighting on (option engine_lighting)</summary>
     private bool EngineLightOn => _configManager.GetCVar(OpenDreamCVars.EngineLightOn) && EngineLightChosen;
 
     /// <summary>This player chose engine lighting, or the server gives no choice (od_light_force)</summary>

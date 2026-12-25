@@ -273,7 +273,7 @@ proc/od_lumcount(atom/Atom)
 // turf; after the first call only turfs set Lit have it (/tg/: the turfs that would have a lighting object), and the
 // plane keeps what the game draws on the others.
 proc/od_light_tile(turf/Turf, Lit = 1)
-// od_light_hide(Icon): a player who turned engine lighting on (menu OpenDream > Engine lighting; off by default) does
+// od_light_hide(Icon): a player who turned engine lighting on (option engine_lighting, docs/game-menu-options.md; off by default) does
 // not see this icon file: the game's own light objects that the engine's light takes the place of (/tg/: the lighting
 // object icon, the overlay light icons). Players with it off see the game's light as before.
 proc/od_light_hide(Icon)
@@ -285,15 +285,15 @@ proc/od_light_force(On = 1)
 // tile centre reaches past every opaque tile of every level and flying ship.
 // od_sight_rays(0): BYOND's view (the default). Returns the mode before. Also server config opendream.sight_rays.
 proc/od_sight_rays(On = 1)
-// od_sight_picture_choice(On = 1): each player picks the rule their own picture is drawn by (menu OpenDream > SS14
-// vision, saved per player): the hidden tiles and the shading. view() and the rest keep the server's rule, so a player
+// od_sight_picture_choice(On = 1): each player picks the rule their own picture is drawn by (option
+// sight_picture, docs/game-menu-options.md, saved per player): the hidden tiles and the shading. view() and the rest keep the server's rule, so a player
 // whose pick differs sees a picture that does not match the game's sight checks. 0: every picture follows the server's
 // rule (the default). Returns the setting before. Also server config opendream.sight_picture_choice.
 proc/od_sight_picture_choice(On = 1)
 // od_sight_plane(Plane, Z): SS14 vision shading also fades out this plane on level Z, a null Plane turns it off
 proc/od_sight_plane(Plane, Z)
-// od_zerog_walk_choice(On = 1): each player may pick "Zero-g pixel movement" (menu OpenDream, saved per player, off by
-// default). 0: the entry is disabled (the default). Returns the setting before. Also server config
+// od_zerog_walk_choice(On = 1): each player may pick "Zero-g pixel movement" (option zerog_walk, docs/game-menu-options.md, saved per player,
+// off by default). 0: the option is hidden (the default). Returns the setting before. Also server config
 // opendream.zerog_walk_choice. od_zerog_walk(Player): 1 if that client (or mob's client) picked it, else 0 (also 0
 // with no client or when players may not pick). The game decides what the pick does.
 proc/od_zerog_walk_choice(On = 1)

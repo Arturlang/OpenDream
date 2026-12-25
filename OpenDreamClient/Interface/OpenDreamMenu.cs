@@ -21,7 +21,9 @@ namespace OpenDreamClient.Interface;
 /// macOS), in a bar of their own (UI-40). Ctrl+Shift+F11 opens them as a
 /// dropdown at the window's top left on every OS.
 /// The user's own picks are saved (cvars, the client config); a change by the game or a page is for this session.
-/// To add an entry: one Add... call in Register().
+/// To add an entry: one Add... call in Register(). That's only for what works in every game.
+/// Options that need the game's help come from the game: menu elements in "opendream_game" whose command is
+/// ".opendream SETTING [VALUE]", from its skin or a winset (see docs/game-menu-options.md).
 /// </summary>
 public sealed class OpenDreamMenu {
     public const string MenuId = "opendream_menu";
@@ -45,10 +47,8 @@ public sealed class OpenDreamMenu {
         public abstract string Key { get; }
     }
 
-    /// <summary>value / setValue: what is saved and put back, when that is not the mark (default: the mark)</summary>
-    private sealed class ToggleEntry(string id, string name, string parent, Func<bool> get, Action<bool> set,
-        Func<object>? value = null, Action<object>? setValue = null)
-        : OptionEntry(id, name, parent, value ?? (() => get()), setValue ?? (v => set((bool)v))) {
+    private sealed class ToggleEntry(string id, string name, string parent, Func<bool> get, Action<bool> set)
+        : OptionEntry(id, name, parent, () => get(), v => set((bool)v)) {
         public readonly Func<bool> Get = get;
         public readonly Action<bool> Set = set;
         public override string Key => Id;
@@ -63,12 +63,25 @@ public sealed class OpenDreamMenu {
 
     private sealed class SubmenuEntry(string id, string name, string parent) : Entry(id, name, parent);
 
+    /// <summary>A client setting a game can offer. Its value is what's saved, Shown is what the check mark says.</summary>
+    private sealed class Setting(string name, Func<object> value, Action<object> setValue) : OptionEntry(name, name, GameId, value, setValue) {
+        public required Func<int> Shown;
+        public required Action<int> Pick;
+        /// <summary>False hides the game's entries for it</summary>
+        public Func<bool> Available = () => true;
+        /// <summary>True greys them out</summary>
+        public Func<bool> Locked = () => false;
+        public override string Key => Id;
+    }
+
     private readonly DreamInterfaceManager _manager;
     private readonly IConfigurationManager _cfg;
     private readonly ISerializationManager _serialization;
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.menu");
     private readonly List<Entry> _entries = new();
     private readonly Dictionary<string, Entry> _byId = new();
+    private readonly Dictionary<string, Setting> _settings = new();
+    private readonly HashSet<string> _warnedSettings = new();
 
     internal OpenDreamMenu(DreamInterfaceManager manager) {
         _manager = manager;
@@ -81,6 +94,9 @@ public sealed class OpenDreamMenu {
             if (entry is OptionEntry option)
                 _startValues.TryAdd(option.Key, (option, option.Value()));
         }
+
+        foreach (var setting in _settings.Values)
+            _startValues.Add(setting.Key, (setting, setting.Value()));
     }
 
     /// <summary>Each option's value at client start (config and command line), by key</summary>
@@ -208,7 +224,7 @@ public sealed class OpenDreamMenu {
         var descriptor = element.MenuElementDescriptor;
         var entry = new SystemMenuEntry {
             Text = descriptor.Name.AsRaw().Replace("&", string.Empty),
-            Disabled = descriptor.IsDisabled.Value
+            Disabled = descriptor.IsDisabled.Value || element.Locked
         };
 
         if (element.Children.Count > 0) {
@@ -278,21 +294,12 @@ public sealed class OpenDreamMenu {
         _popupBar?.CloseMenu();
     }
 
-    /// <summary>The engine lighting choice (PERF-11): off by default; fixed on while the server forces it</summary>
-    public const string EngineLightId = "opendream_enginelight";
-
-    /// <summary>The SS14 vision mode: this player's picture rule when the server lets players pick, else the server's
-    /// rule shown, disabled</summary>
-    public const string SightRaysId = "opendream_sightrays";
+    /// <summary>The submenu for what the game adds, only shown when there's something in it</summary>
+    public const string GameId = "opendream_game";
+    private const string GameName = "Game";
 
     /// <summary>Browser pages rasterized on the CPU (web.software_raster, saved; read at client start)</summary>
     public const string SoftwarePagesId = "opendream_softwarepages";
-
-    /// <summary>Zero-g pixel movement: this player's pick (saved, off by default) when the game offers it</summary>
-    public const string ZeroGWalkId = "opendream_zerogwalk";
-
-    /// <summary>Pixel movement with gravity: this player's pick (saved, off by default) when the game offers it</summary>
-    public const string GravWalkId = "opendream_gravwalk";
 
     private void Register() {
         AddSubmenu(TopId, "OpenDream", string.Empty);
@@ -302,6 +309,7 @@ public sealed class OpenDreamMenu {
         AddSeparator("opendream_sep1");
         AddToggle("opendream_vsync", "VSync", Robust.Shared.CVars.DisplayVSync);
         AddToggle("opendream_smoothrotate", "Smooth rotations", OpenDreamCVars.SmoothRotate);
+        AddToggle("opendream_lightfx_bloom", "Bloom", OpenDreamCVars.LightBloom);
         // UI-43: wrong letters from the GPU glyph cache on some drivers (an AMD card); the engine's web cvar, by name.
         // The official engine has no such cvar.
         if (_cfg.IsCVarRegistered("web.software_raster")) {
@@ -311,59 +319,6 @@ public sealed class OpenDreamMenu {
                     _cfg.SaveToFile();
                 });
         }
-        AddToggle(EngineLightId, "Engine lighting", OpenDreamCVars.EngineLightClient);
-        _cfg.OnValueChanged(OpenDreamCVars.EngineLightForced, _ => SyncMarks());
-        // The rule this player's picture is drawn by: a pick only when the server lets players pick
-        // (od_sight_picture_choice), else the server's rule shown, disabled
-        AddToggle(SightRaysId, "Line of sight", () => OpenDreamClient.Rendering.DreamViewOverlay.PictureRays(_cfg), on => {
-            if (_cfg.GetCVar(OpenDreamCVars.SightPictureChoice))
-                _cfg.SetCVar(OpenDreamCVars.SightPicture, on);
-            SyncMarks();
-        });
-        _cfg.OnValueChanged(OpenDreamCVars.SightRays, _ => SyncMarks());
-        _cfg.OnValueChanged(OpenDreamCVars.SightPictureChoice, _ => SyncMarks());
-        _cfg.OnValueChanged(OpenDreamCVars.SightPicture, _ => SyncMarks());
-        // How this client draws the engine's static light (saved): checked is the SS14 look. Only the engine's light
-        // has it: with engine lighting off the mark shows tg's (what is drawn), and checking it turns engine lighting
-        // on. Disabled while the server gives no engine light. Saved and reset by the cvar's value, not the mark.
-        Add(new ToggleEntry(LightLookId, "Cast shadows", TopId, () => LightLookShown == 1, on => {
-            _cfg.SetCVar(OpenDreamCVars.LightLook, on ? 1 : 0);
-            if (on && !EngineLightChosen)
-                _cfg.SetCVar(OpenDreamCVars.EngineLightClient, true);
-        }, () => _cfg.GetCVar(OpenDreamCVars.LightLook), v => _cfg.SetCVar(OpenDreamCVars.LightLook, (int)v)));
-        _cfg.OnValueChanged(OpenDreamCVars.LightLook, _ => SyncMarks());
-        _cfg.OnValueChanged(OpenDreamCVars.EngineLightOn, _ => SyncMarks());
-        // Effects of the engine's light (saved). Disabled while this player has engine lighting off or the game gives
-        // no light plane; the mark keeps the pick.
-        AddSubmenu(LightFxId, "Light effects");
-        AddToggle(BloomId, "Bloom", OpenDreamCVars.LightBloom, LightFxId);
-        AddToggle(AnimId, "Animated lights", OpenDreamCVars.LightAnim, LightFxId);
-        AddToggle(FillId, "Shadow fill", OpenDreamCVars.LightShadowFillOn, LightFxId);
-        AddToggle(FeatherId, "Feathering", OpenDreamCVars.LightFeatherOn, LightFxId);
-        AddToggle(WallFadeId, "Walls fade", OpenDreamCVars.LightWallFade, LightFxId);
-        _cfg.OnValueChanged(OpenDreamCVars.EngineLightClient, _ => SyncMarks());
-        _cfg.OnValueChanged(OpenDreamCVars.EngineDynamicLightOn, _ => SyncMarks());
-        // Zero-g pixel movement: a pick only in games that offer it (od_zerog_walk_choice), else shown off, disabled.
-        // Saved and reset by the cvar, not the mark: the mark is off while the game gives no choice.
-        Add(new ToggleEntry(ZeroGWalkId, "Zero-g pixel movement", TopId,
-            () => _cfg.GetCVar(OpenDreamCVars.ZeroGWalkChoice) && _cfg.GetCVar(OpenDreamCVars.ZeroGWalk), on => {
-                if (_cfg.GetCVar(OpenDreamCVars.ZeroGWalkChoice))
-                    _cfg.SetCVar(OpenDreamCVars.ZeroGWalk, on);
-                SyncMarks();
-            }, () => _cfg.GetCVar(OpenDreamCVars.ZeroGWalk), v => _cfg.SetCVar(OpenDreamCVars.ZeroGWalk, (bool)v)));
-        _cfg.OnValueChanged(OpenDreamCVars.ZeroGWalkChoice, _ => SyncMarks());
-        _cfg.OnValueChanged(OpenDreamCVars.ZeroGWalk, _ => SyncMarks());
-        // Pixel movement with gravity: the same, its own pick (off by default)
-        Add(new ToggleEntry(GravWalkId, "Pixel movement with gravity", TopId,
-            () => _cfg.GetCVar(OpenDreamCVars.GravWalkChoice) && _cfg.GetCVar(OpenDreamCVars.GravWalk), on => {
-                if (_cfg.GetCVar(OpenDreamCVars.GravWalkChoice))
-                    _cfg.SetCVar(OpenDreamCVars.GravWalk, on);
-                SyncMarks();
-            }, () => _cfg.GetCVar(OpenDreamCVars.GravWalk), v => _cfg.SetCVar(OpenDreamCVars.GravWalk, (bool)v)));
-        _cfg.OnValueChanged(OpenDreamCVars.GravWalkChoice, _ => SyncMarks());
-        _cfg.OnValueChanged(OpenDreamCVars.GravWalk, _ => SyncMarks());
-        AddChoice("opendream_shuttlecam", "Shuttle camera", OpenDreamCVars.ShuttleCamera, TopId,
-            ("opendream_shuttlecam_ship", "Ship up", 0), ("opendream_shuttlecam_world", "World up", 1));
         AddChoice(PerfDisplay.MenuId, "Performance display", OpenDreamCVars.PerfDisplay, TopId,
             (PerfDisplay.LevelId(0), "Off", 0), (PerfDisplay.LevelId(1), "Small", 1), (PerfDisplay.LevelId(2), "Full", 2));
         AddChoice("opendream_volume", "Volume", Robust.Shared.CVars.AudioMasterVolume, TopId,
@@ -379,14 +334,72 @@ public sealed class OpenDreamMenu {
         AddToggle("opendream_debug_census", "Log entity census", OpenDreamCVars.DebugCensus, "opendream_debug");
         AddToggle("opendream_debug_mousemap", "Log mouse map", OpenDreamCVars.DebugMouseMap, "opendream_debug");
         AddToggle("opendream_debug_contextmenu", "Debug entries in right-click menu", OpenDreamCVars.DebugContextMenu, "opendream_debug");
+        AddSubmenu(GameId, GameName);
+        RegisterSettings();
     }
 
-    public const string LightLookId = "opendream_lightlook";
+    /// <summary>The settings a game can offer, named as their cvars without "opendream."</summary>
+    private void RegisterSettings() {
+        AddSetting(OpenDreamCVars.EngineLightClient, GameGivesLight, () => _cfg.GetCVar(OpenDreamCVars.EngineLightForced),
+            shown: () => EngineLightChosen);
+        // "Cast shadows" only exists in the engine's light, so picking it turns that on
+        AddSetting(OpenDreamCVars.LightLook, () => _cfg.GetCVar(OpenDreamCVars.EngineLightOn),
+            shown: () => LightLookShown, pick: value => {
+                _cfg.SetCVar(OpenDreamCVars.LightLook, value);
+                if (value != 0 && !EngineLightChosen)
+                    _cfg.SetCVar(OpenDreamCVars.EngineLightClient, true);
+            });
+        AddSetting(OpenDreamCVars.LightAnim, GameGivesLight, () => !EngineLightChosen);
+        AddSetting(OpenDreamCVars.LightShadowFillOn, GameGivesLight, () => !EngineLightChosen);
+        AddSetting(OpenDreamCVars.LightWallFade, GameGivesLight, () => !EngineLightChosen);
+        // Also softens the line of sight shading
+        AddSetting(OpenDreamCVars.LightFeatherOn,
+            () => GameGivesLight() || PictureRays || _cfg.GetCVar(OpenDreamCVars.SightPictureChoice),
+            () => !PictureRays && !(EngineLightChosen && GameGivesLight()));
+        AddSetting(OpenDreamCVars.SightPicture, () => _cfg.GetCVar(OpenDreamCVars.SightPictureChoice));
+        AddSetting(OpenDreamCVars.ZeroGWalk, () => _cfg.GetCVar(OpenDreamCVars.ZeroGWalkChoice));
+        AddSetting(OpenDreamCVars.GravWalk, () => _cfg.GetCVar(OpenDreamCVars.GravWalkChoice));
+        AddSetting(OpenDreamCVars.ShuttleCamera);
 
-    /// <summary>Submenu "Light effects" and its entries</summary>
-    public const string LightFxId = "opendream_lightfx", BloomId = "opendream_lightfx_bloom", AnimId = "opendream_lightfx_anim",
-        FillId = "opendream_lightfx_fill", FeatherId = "opendream_lightfx_feather",
-        WallFadeId = "opendream_lightfx_wallfade";
+        // What decides whether those are shown or greyed out
+        _cfg.OnValueChanged(OpenDreamCVars.EngineLightForced, _ => SyncMarks());
+        _cfg.OnValueChanged(OpenDreamCVars.EngineLightOn, _ => SyncMarks());
+        _cfg.OnValueChanged(OpenDreamCVars.EngineDynamicLightOn, _ => SyncMarks());
+        _cfg.OnValueChanged(OpenDreamCVars.SightRays, _ => SyncMarks());
+        _cfg.OnValueChanged(OpenDreamCVars.SightPictureChoice, _ => SyncMarks());
+        _cfg.OnValueChanged(OpenDreamCVars.ZeroGWalkChoice, _ => SyncMarks());
+        _cfg.OnValueChanged(OpenDreamCVars.GravWalkChoice, _ => SyncMarks());
+    }
+
+    private void AddSetting(CVarDef<bool> cvar, Func<bool>? available = null, Func<bool>? locked = null, Func<bool>? shown = null) {
+        shown ??= () => _cfg.GetCVar(cvar);
+        AddSetting(cvar.Name, () => _cfg.GetCVar(cvar), value => _cfg.SetCVar(cvar, (bool)value),
+            () => shown() ? 1 : 0, value => _cfg.SetCVar(cvar, value != 0), available, locked);
+        _cfg.OnValueChanged(cvar, _ => SyncMarks());
+    }
+
+    private void AddSetting(CVarDef<int> cvar, Func<bool>? available = null, Func<bool>? locked = null, Func<int>? shown = null,
+        Action<int>? pick = null) {
+        AddSetting(cvar.Name, () => _cfg.GetCVar(cvar), value => _cfg.SetCVar(cvar, (int)value),
+            shown ?? (() => _cfg.GetCVar(cvar)), pick ?? (value => _cfg.SetCVar(cvar, value)), available, locked);
+        _cfg.OnValueChanged(cvar, _ => SyncMarks());
+    }
+
+    private void AddSetting(string cvarName, Func<object> value, Action<object> setValue, Func<int> shown, Action<int> pick,
+        Func<bool>? available, Func<bool>? locked) {
+        var name = cvarName.Substring("opendream.".Length);
+        var setting = new Setting(name, value, setValue) { Shown = shown, Pick = pick };
+        if (available != null)
+            setting.Available = available;
+        if (locked != null)
+            setting.Locked = locked;
+        _settings.Add(name, setting);
+    }
+
+    private bool PictureRays => OpenDreamClient.Rendering.DreamViewOverlay.PictureRays(_cfg);
+
+    private bool GameGivesLight() =>
+        _cfg.GetCVar(OpenDreamCVars.EngineLightOn) || _cfg.GetCVar(OpenDreamCVars.EngineDynamicLightOn);
 
     /// <summary>This player has engine lighting on, or the server gives no choice</summary>
     private bool EngineLightChosen =>
@@ -457,6 +470,7 @@ public sealed class OpenDreamMenu {
         if (string.IsNullOrEmpty(menuId) || !_manager.Menus.TryGetValue(menuId, out var menu))
             menu = _manager.GetOrMakeMenu(MenuId);
 
+        var skinOptions = TakeSkinOptions(out var skinName);
         foreach (var entry in _entries) {
             if (InMenus(_manager, entry.Id))
                 continue;
@@ -477,28 +491,118 @@ public sealed class OpenDreamMenu {
             menu.AddChild(menu.ElementDescriptor.CreateChildDescriptor(_serialization, attributes)!);
         }
 
+        if (skinOptions.Count > 0) {
+            var gameMenu = FindTop()?.Menu ?? menu;
+            foreach (var option in skinOptions)
+                gameMenu.AddChild(option);
+            if (skinName != null)
+                gameMenu.MenuElementsById[GameId].MenuElementDescriptor.Name = new DMFPropertyString(skinName);
+            gameMenu.CreateMenu();
+        }
+
         SyncMarks();
+    }
+
+    /// <summary>
+    /// The skin's own elements in category "opendream_game", out of whatever menu they're written in. A category
+    /// with no element of its own loads as a new top-level menu, which isn't where they go.
+    /// </summary>
+    private List<MenuElementDescriptor> TakeSkinOptions(out string? name) {
+        name = null;
+        var taken = new List<MenuElementDescriptor>();
+
+        void Take(InterfaceMenu.MenuElement element) {
+            foreach (var child in element.Children) {
+                taken.Add(child.MenuElementDescriptor);
+                Take(child);
+            }
+        }
+
+        foreach (var menu in _manager.Menus.Values) {
+            if (!menu.MenuElementsById.TryGetValue(GameId, out var game) || game.Parent != null)
+                continue;
+
+            Take(game);
+            menu.RemoveElement(game);
+            var given = game.MenuElementDescriptor.Name.Value ?? string.Empty;
+            if (given.Length > 0 && given != GameId)
+                name = given;
+        }
+
+        return taken;
+    }
+
+    /// <summary>The setting a menu element of the game drives and the value it picks (null: a check mark)</summary>
+    private bool TryGetSetting(InterfaceMenu.MenuElement element, out Setting? setting, out int? value) {
+        setting = null;
+        value = null;
+        var command = element.Command.Value ?? string.Empty;
+        if (!command.StartsWith(Command + " ", StringComparison.Ordinal))
+            return false;
+
+        return TryParseSetting(command.Substring(Command.Length + 1), out setting, out value);
+    }
+
+    /// <summary>"SETTING [VALUE]". True with no setting when this client doesn't know it.</summary>
+    private bool TryParseSetting(string text, out Setting? setting, out int? value) {
+        setting = null;
+        value = null;
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length is 0 or > 2 || _byId.ContainsKey(words[0]))
+            return false;
+
+        if (words.Length == 2) {
+            if (!int.TryParse(words[1], out var number)) {
+                if (_warnedSettings.Add(text))
+                    _sawmill.Warning($"{Command}: \"{words[1]}\" is not a number in \"{text}\"");
+                return true;
+            }
+
+            value = number;
+        }
+
+        if (!_settings.TryGetValue(words[0], out setting) && _warnedSettings.Add(words[0]))
+            _sawmill.Warning($"{Command}: no option \"{words[0]}\"");
+        return true;
+    }
+
+    /// <summary>The game made a menu element</summary>
+    internal void ElementAdded(InterfaceMenu.MenuElement element) {
+        if (TryGetSetting(element, out _, out _))
+            SyncMarks();
     }
 
     /// <summary>.opendream ID: the user (or, for this session only, the game) picks an option entry</summary>
     internal void Run(string id, bool fromServer) {
+        int? value = null;
         if (_byId.GetValueOrDefault(id) is not OptionEntry option) {
-            _sawmill.Warning($"{Command}: no option \"{id}\"");
-            return;
+            if (!TryParseSetting(id, out var setting, out value)) {
+                _sawmill.Warning($"{Command}: no option \"{id}\"");
+                return;
+            }
+
+            if (setting == null || !setting.Available() || setting.Locked()) {
+                SyncMarks();
+                return;
+            }
+
+            option = setting;
         }
 
         if (fromServer) {
             NoteGameChange(option);
         } else {
             _userValues.Remove(option.Key);
-            if (option.Key == LightLookId)
-                _userValues.Remove(EngineLightId);
+            if (option.Key == LightLook)
+                _userValues.Remove(EngineLight);
         }
 
         if (option is ToggleEntry toggle)
             toggle.Set(!toggle.Get());
         else if (option is ChoiceEntry choice)
             choice.Select();
+        else if (option is Setting picked)
+            picked.Pick(value ?? (picked.Shown() == 0 ? 1 : 0));
 
         if (!fromServer)
             Save();
@@ -517,6 +621,14 @@ public sealed class OpenDreamMenu {
                 NoteGameChange(choice);
                 choice.Select();
                 break;
+            case null when TryGetSetting(element, out var setting, out var value):
+                if (setting != null && setting.Available() && !setting.Locked() && IsMarked(setting, value) != isChecked &&
+                    (value == null || isChecked)) {
+                    NoteGameChange(setting);
+                    setting.Pick(value ?? (isChecked ? 1 : 0));
+                }
+
+                break;
             default:
                 return;
         }
@@ -524,13 +636,20 @@ public sealed class OpenDreamMenu {
         SyncMarks();
     }
 
+    private static bool IsMarked(Setting setting, int? value) {
+        var shown = setting.Shown();
+        return value == null ? shown != 0 : shown == value;
+    }
+
+    private const string LightLook = "light_look", EngineLight = "engine_lighting";
+
     /// <summary>The user's value of each option the game changed (by key)</summary>
     private readonly Dictionary<string, (OptionEntry Option, object Value)> _userValues = new();
 
     private void NoteGameChange(OptionEntry option) {
         _userValues.TryAdd(option.Key, (option, option.Value()));
         // A game's pick of the SS14 look may turn engine lighting on: that is for this session too
-        if (option.Key == LightLookId && _byId.GetValueOrDefault(EngineLightId) is OptionEntry light)
+        if (option.Key == LightLook && _settings.GetValueOrDefault(EngineLight) is { } light)
             _userValues.TryAdd(light.Key, (light, light.Value()));
     }
 
@@ -551,6 +670,29 @@ public sealed class OpenDreamMenu {
             option.SetValue(value);
     }
 
+    /// <summary>True if the element's mark changed, or if it's shown or greyed out now and wasn't before</summary>
+    private bool SyncGameElement(InterfaceMenu.MenuElement element) {
+        if (_byId.ContainsKey(element.Id.AsRaw()))
+            return false;
+
+        var isSetting = TryGetSetting(element, out var setting, out var value);
+        var available = !isSetting || setting != null && setting.Available();
+        var locked = setting != null && setting.Locked();
+        var changed = element.Available != available || element.Locked != locked;
+        element.Available = available;
+        element.Locked = locked;
+        if (setting == null)
+            return changed;
+
+        var isChecked = IsMarked(setting, value);
+        if (element.MenuElementDescriptor.IsChecked.Value != isChecked) {
+            element.MenuElementDescriptor.IsChecked = new DMFPropertyBool(isChecked);
+            changed = true;
+        }
+
+        return changed;
+    }
+
     /// <summary>Check marks as the options are</summary>
     private void SyncMarks() {
         var changed = new HashSet<InterfaceMenu>();
@@ -567,52 +709,16 @@ public sealed class OpenDreamMenu {
                 if (!menu.MenuElementsById.TryGetValue(entry.Id, out var element))
                     continue;
 
-                // PERF-11: a round with only the engine's light shows Engine lighting fixed on
-                if (entry.Id == EngineLightId) {
-                    var forced = _cfg.GetCVar(OpenDreamCVars.EngineLightForced);
-                    value |= forced;
-                    if (element.MenuElementDescriptor.IsDisabled.Value != forced) {
-                        element.MenuElementDescriptor.IsDisabled = new DMFPropertyBool(forced);
-                        changed.Add(menu);
-                    }
-                }
-
-                if (entry.Id == LightLookId) {
-                    var noLight = !_cfg.GetCVar(OpenDreamCVars.EngineLightOn);
-                    if (element.MenuElementDescriptor.IsDisabled.Value != noLight) {
-                        element.MenuElementDescriptor.IsDisabled = new DMFPropertyBool(noLight);
-                        changed.Add(menu);
-                    }
-                }
-
-                if (entry.Id == AnimId || entry.Id == FillId || entry.Id == FeatherId ||
-                    entry.Id == WallFadeId) {
-                    var noLight = !EngineLightChosen || (!_cfg.GetCVar(OpenDreamCVars.EngineLightOn) &&
-                                                         !_cfg.GetCVar(OpenDreamCVars.EngineDynamicLightOn));
-                    if (element.MenuElementDescriptor.IsDisabled.Value != noLight) {
-                        element.MenuElementDescriptor.IsDisabled = new DMFPropertyBool(noLight);
-                        changed.Add(menu);
-                    }
-                }
-
-                if (entry.Id == SightRaysId || entry.Id == ZeroGWalkId || entry.Id == GravWalkId) {
-                    var choice = OpenDreamCVars.SightPictureChoice;
-                    if (entry.Id == ZeroGWalkId)
-                        choice = OpenDreamCVars.ZeroGWalkChoice;
-                    else if (entry.Id == GravWalkId)
-                        choice = OpenDreamCVars.GravWalkChoice;
-                    var fixedRule = !_cfg.GetCVar(choice);
-                    if (element.MenuElementDescriptor.IsDisabled.Value != fixedRule) {
-                        element.MenuElementDescriptor.IsDisabled = new DMFPropertyBool(fixedRule);
-                        changed.Add(menu);
-                    }
-                }
-
                 if (element.MenuElementDescriptor.IsChecked.Value == value)
                     continue;
 
                 element.MenuElementDescriptor.IsChecked = new DMFPropertyBool(value);
                 changed.Add(menu);
+            }
+
+            foreach (var element in menu.MenuElementsById.Values) {
+                if (SyncGameElement(element))
+                    changed.Add(menu);
             }
         }
 

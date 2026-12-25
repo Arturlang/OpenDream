@@ -6,7 +6,7 @@ using Robust.Shared.Map;
 
 namespace OpenDreamClient.Rendering;
 
-// PERF-11 C, the SS14 look (menu OpenDream > SS14 light look; opendream.light_look 1): the static light of the eye's
+// PERF-11 C, the SS14 look (option light_look; opendream.light_look 1): the static light of the eye's
 // map per pixel. The layers draw black where the engine's light goes (their masks stay: od_light_tile, ship tiles); then
 // each source is a quad added (or taken away) on the same plane: tg's falloff at the pixel, soft shadows of every
 // grid's walls in their own frames (engine_light14_body.swsl). Levels seen below keep the tg look.

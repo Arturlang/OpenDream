@@ -3,7 +3,7 @@ using OpenDreamShared.Rendering;
 
 namespace OpenDreamClient.Rendering;
 
-// Engine light effect "Animated lights" (menu OpenDream > Light effects): a light with an animation (od_light_anim)
+// Engine light effect "Animated lights" (option light_anim): a light with an animation (od_light_anim)
 // has its power times LightAnim.Factor each frame, here on the client: no server work and no state after the first.
 // The server's light level (od_lumcount) stays the base value.
 internal sealed partial class DreamViewOverlay {

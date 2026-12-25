@@ -70,6 +70,8 @@ public sealed class InterfaceMenu : InterfaceElement {
         MenuElementsById.Add(element.Id.AsRaw(), element);
         MenuElementsByName[element.MenuElementDescriptor.Name.AsRaw()] = element;
         CreateMenu(); // Update the menu to include the new child
+        if (!_pauseMenuCreation)
+            (InterfaceManager as DreamInterfaceManager)?.OpenDreamMenu?.ElementAdded(element);
     }
 
     /// <summary>Removes the element and its children (winset parent=none)</summary>
@@ -91,11 +93,14 @@ public sealed class InterfaceMenu : InterfaceElement {
         CreateMenu();
     }
 
-    /// <summary>The elements in menu order: one with index N (1 or more) goes to place N among them</summary>
+    /// <summary>The elements that are shown, in menu order: one with index N (1 or more) goes to place N among them</summary>
     internal static List<MenuElement> Ordered(List<MenuElement> elements) {
         var result = new List<MenuElement>(elements.Count);
         var placed = new List<MenuElement>();
         foreach (var e in elements) {
+            if (!e.IsShown)
+                continue;
+
             if (e.MenuElementDescriptor.Index.Value >= 1)
                 placed.Add(e);
             else
@@ -135,6 +140,29 @@ public sealed class InterfaceMenu : InterfaceElement {
         public MenuElement? Parent;
         public InterfaceMenu Menu => menu;
 
+        /// <summary>False hides it: the option it's for does nothing in this game</summary>
+        public bool Available = true;
+
+        /// <summary>Greyed out by the client, whatever is-disabled says</summary>
+        public bool Locked;
+
+        /// <summary>A submenu goes when everything in it is hidden</summary>
+        public bool IsShown {
+            get {
+                if (!Available)
+                    return false;
+                if (Children.Count == 0)
+                    return Id.AsRaw() != OpenDreamMenu.GameId;
+
+                foreach (var child in Children) {
+                    if (child.IsShown)
+                        return true;
+                }
+
+                return false;
+            }
+        }
+
         public MenuElementDescriptor MenuElementDescriptor => (MenuElementDescriptor) ElementDescriptor;
         public DMFPropertyString Category => MenuElementDescriptor.Category;
         public DMFPropertyString Command => MenuElementDescriptor.Command;
@@ -163,7 +191,7 @@ public sealed class InterfaceMenu : InterfaceElement {
 
             MenuBar.MenuButton menuButton = new() {
                 Text = text,
-                Disabled = MenuElementDescriptor.IsDisabled.Value
+                Disabled = MenuElementDescriptor.IsDisabled.Value || Locked
             };
 
             menuButton.OnPressed += Press;
@@ -172,7 +200,7 @@ public sealed class InterfaceMenu : InterfaceElement {
 
         /// <summary>The user picks this entry</summary>
         public void Press() {
-            if (MenuElementDescriptor.IsDisabled.Value)
+            if (MenuElementDescriptor.IsDisabled.Value || Locked)
                 return;
 
             if(MenuElementDescriptor.CanCheck.Value)
@@ -197,7 +225,7 @@ public sealed class InterfaceMenu : InterfaceElement {
         public override void AddChild(ElementDescriptor descriptor) {
             // Set the child's category to this element
             // TODO: The "parent" and "category" attributes seem to be treated differently in BYOND; not the same thing.
-            descriptor = ((MenuElementDescriptor) descriptor).WithCategory(IoCManager.Resolve<ISerializationManager>(), MenuElementDescriptor.Name);
+            descriptor = ((MenuElementDescriptor) descriptor).WithCategory(IoCManager.Resolve<ISerializationManager>(), MenuElementDescriptor.Id);
 
             // Pass this on to the parent menu
             menu.AddChild(descriptor);

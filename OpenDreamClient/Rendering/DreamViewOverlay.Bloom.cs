@@ -15,7 +15,7 @@ internal sealed partial class DreamViewOverlay {
     private ShaderInstance? _bloomBright, _bloomBrightPremult;
     private readonly List<ShaderInstance> _bloomGrow = new();
 
-    /// <summary>Menu OpenDream > Light effects > Bloom. Only for planes, that's where games put the glow of emissives.</summary>
+    /// <summary>Menu OpenDream > Bloom. Only for planes, that's where games put the glow of emissives.</summary>
     private bool _planeBloom;
 
     public static bool HasGlow(DreamFilterBloom bloom) => bloom.Alpha > 0 && (bloom.Size > 0 || bloom.Offset > 0);

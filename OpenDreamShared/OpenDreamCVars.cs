@@ -287,7 +287,7 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.debug_census", false, CVar.ARCHIVE);
 
     /// <summary>
-    /// PERF-11: this client draws the engine's light (menu OpenDream > Engine lighting), where the game gives it
+    /// PERF-11: this client draws the engine's light (option engine_lighting, which the game adds to the menu), where the game gives it
     /// (od_light_plane). Off (the default): the game's own light objects only. On: the engine's light, and the icons the
     /// game names with od_light_hide (/tg/'s lighting objects and overlay light images) are not drawn.
     /// </summary>
@@ -361,7 +361,7 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.sight_rays", false, CVar.SERVER | CVar.REPLICATED);
 
     /// <summary>
-    /// The server lets each player pick the rule their own picture is drawn by (menu OpenDream > SS14 vision); the
+    /// The server lets each player pick the rule their own picture is drawn by (option sight_picture); the
     /// server's sight answers keep <see cref="SightRays"/>. Off: every picture follows the server's rule.
     /// </summary>
     public static readonly CVarDef<bool> SightPictureChoice =
@@ -372,8 +372,8 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.sight_picture", false, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
-    /// The game lets each player pick "Zero-g pixel movement" (menu OpenDream; od_zerog_walk_choice()). Off: the entry
-    /// is disabled and od_zerog_walk() is 0 for every player.
+    /// The game lets each player pick "Zero-g pixel movement" (option zerog_walk; od_zerog_walk_choice()). Off: the option
+    /// is hidden and od_zerog_walk() is 0 for every player.
     /// </summary>
     public static readonly CVarDef<bool> ZeroGWalkChoice =
         CVarDef.Create("opendream.zerog_walk_choice", false, CVar.SERVER | CVar.REPLICATED);
@@ -383,8 +383,8 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.zerog_walk", false, CVar.CLIENT | CVar.ARCHIVE | CVar.REPLICATED);
 
     /// <summary>
-    /// The game lets each player pick "Pixel movement with gravity" (menu OpenDream; od_grav_walk_choice()). Off: the
-    /// entry is disabled and od_grav_walk() is 0 for every player.
+    /// The game lets each player pick "Pixel movement with gravity" (option grav_walk; od_grav_walk_choice()). Off: the
+    /// option is hidden and od_grav_walk() is 0 for every player.
     /// </summary>
     public static readonly CVarDef<bool> GravWalkChoice =
         CVarDef.Create("opendream.grav_walk_choice", false, CVar.SERVER | CVar.REPLICATED);
@@ -402,7 +402,7 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.drift_rest_slide", false, CVar.SERVERONLY);
 
     /// <summary>
-    /// PERF-11 C: how this client draws the engine's static light (menu OpenDream > SS14 light look, checked = 1): 0 tg's look (corner
+    /// PERF-11 C: how this client draws the engine's static light (option light_look, checked = 1): 0 tg's look (corner
     /// sums, tg's lighting objects' gradients; the default), 1 the SS14 look (each light per pixel, soft shadows of every
     /// grid's walls). The same sources either way; the server's light level is the same.
     /// </summary>
@@ -421,7 +421,7 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.light_keep_verify", false, CVar.CLIENTONLY);
 
     /// <summary>
-    /// Menu OpenDream > Light effects > Bloom: draw the bloom filters that games put on planes, like the glow of
+    /// Menu OpenDream > Bloom: draw the bloom filters that games put on planes, like the glow of
     /// emissives in /tg/
     /// </summary>
     public static readonly CVarDef<bool> LightBloom =
@@ -448,11 +448,11 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<float> LightSize =
         CVarDef.Create("opendream.light_size", 0.1f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
-    /// <summary>Menu OpenDream > Light effects > Shadow fill (saved): light_shadow_fill is used, else none</summary>
+    /// <summary>Option light_shadow_fill_on (saved): light_shadow_fill is used, else none</summary>
     public static readonly CVarDef<bool> LightShadowFillOn =
         CVarDef.Create("opendream.light_shadow_fill_on", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
-    /// <summary>Menu OpenDream > Light effects > Feathering (saved): light_feather is used, else none</summary>
+    /// <summary>Option light_feather_on (saved): light_feather is used, else none</summary>
     public static readonly CVarDef<bool> LightFeatherOn =
         CVarDef.Create("opendream.light_feather_on", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
@@ -501,7 +501,7 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.sight_feather_width", 0.15f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
-    /// Engine light effect (menu OpenDream > Light effects > Animated lights, saved): lights the game gave an animation
+    /// Engine light effect (option light_anim, saved): lights the game gave an animation
     /// (od_light_anim: flicker, pulse, failing, fire) change each frame on this client. Off: each at its base value.
     /// </summary>
     public static readonly CVarDef<bool> LightAnim =
@@ -834,7 +834,7 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// The camera on board a flying ship (SHUTTLE-5): 0 ship up (the ship stays upright, the world turns), 1 world
-    /// up (north stays up, the ship turns). Menu entry opendream_shuttlecam. Saved. The server reads it with
+    /// up (north stays up, the ship turns). Option shuttle_camera. Saved. The server reads it with
     /// od_shuttle_camera() (a game turns the move keys to the view in World up).
     /// </summary>
     public static readonly CVarDef<int> ShuttleCamera =
