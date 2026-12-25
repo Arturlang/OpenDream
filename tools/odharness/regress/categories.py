@@ -128,7 +128,7 @@ CASE_CATS = {
     "fovglide": "sight", "fovworldup": "sight", "fovlevels": "sight", "zlight": "sight light", "fovfeather": "sight",
     "sightlean": "sight", "sightxray": "sight", "shipsmooth": "sight shuttle",
     "losblack": "sight render", "loshides": "sight render", "lospops": "sight render",
-    "losshape": "sight render", "loswindows": "sight", "losround": "sight", "losslivers": "sight",
+    "losshape": "sight render", "loswindows": "sight", "losround": "sight", "losslivers": "sight", "losedge": "sight render",
     "windowgap": "sight light", "turfbake": "render perf", "turfbakecount": "render perf", "xenoclick": "input",
     "lyingclick": "input", "stateguard": "net", "memtools": "perf net browser", "tooltip": "input window", "walkhitch": "movement",
     "diagwalk": "movement", "restpush": "movement", "filepick": "browser input", "moveonly": "anim",

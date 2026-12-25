@@ -192,3 +192,19 @@ var/list/lamps = list()
 		client.screen -= W
 	if(on)
 		client.screen += new /obj/white_plate
+
+/obj/rail
+	icon = 'light.dmi'
+	icon_state = "white"
+	color = "#20A0A0"
+	pixel_y = -16
+
+// Rails hanging half over the tile south of them, all over the dark hall in the north east
+/mob/verb/rails()
+	for(var/turf/T in block(locate(11, 16, 1), locate(world.maxx, world.maxy, 1)))
+		new /obj/rail(T)
+
+/mob/verb/stepglide(dir as num, size as num)
+	animate_movement = SLIDE_STEPS
+	glide_size = size
+	step(src, dir)

@@ -276,3 +276,27 @@ def run_losslivers(case, golden, odh, Probe, ProbeError):
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
+
+
+def run_losedge(case, golden, odh, Probe, ProbeError):
+    """Things on tiles just past the ones sight looks at, that hang over one of those: the kept list has them as soon as
+    the tile they hang over is seen, as a list made from nothing does"""
+    fails = []
+    try:
+        p = start(odh, Probe)
+        p.command("rails")
+        p.command("goto_xy 9 13")
+        settled(p)
+        p.set_cvar("opendream.kept_list_verify", "true")
+        p.send("keptlist", "reset")
+        for way in (2, 2, 8, 1, 1, 4, 2, 2, 1, 1):
+            p.command(f"stepglide {way} 4")
+            time.sleep(0.5)
+        kept = p.send("keptlist")
+        print(f"  {case}: {kept['verified']} frames compared, {kept['differ']} differ {kept['last']}")
+        if kept["verified"] < 50 or kept["differ"]:
+            fails.append(f"{case}: the kept list differs in {kept['differ']} of {kept['verified']} frames: {kept['last']}")
+        p.set_cvar("opendream.kept_list_verify", "false")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails

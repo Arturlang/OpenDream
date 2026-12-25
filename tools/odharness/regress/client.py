@@ -10434,6 +10434,7 @@ CASES["losshape"] = lambda case, golden: sightshape_cases.run_losshape(case, gol
 CASES["loswindows"] = lambda case, golden: sightshape_cases.run_loswindows(case, golden, odh, Probe, ProbeError)
 CASES["losround"] = lambda case, golden: sightshape_cases.run_losround(case, golden, odh, Probe, ProbeError)
 CASES["losslivers"] = lambda case, golden: sightshape_cases.run_losslivers(case, golden, odh, Probe, ProbeError)
+CASES["losedge"] = lambda case, golden: sightshape_cases.run_losedge(case, golden, odh, Probe, ProbeError)
 CASES["windowgap"] = lambda case, golden: fov_cases.run_windowgap(case, golden, odh, Probe, ProbeError)
 import lightfx_cases  # noqa: E402
 CASES["lightfx"] = lambda case, golden: lightfx_cases.run_lightfx(case, golden, odh, Probe, ProbeError)
