@@ -121,7 +121,7 @@ CASE_CATS = {
     "lightdock": "light shuttle", "lightheld": "light shuttle", "lightlaunch": "light shuttle", "lightlook": "light",
     "lightwalls": "light sight", "lightsmall": "light",
     "lightrooms": "light", "lightedges": "light", "lampsize": "light", "lampship": "light shuttle", "shuttleflash": "shuttle light render", "driftfilm": "movement",
-    "driftship": "movement shuttle", "lightfx": "light",
+    "driftship": "movement shuttle", "driftlag": "movement", "lightfx": "light",
     "keptlight": "light perf", "keptlightcount": "light perf", "holdwalk": "perf light sight movement", "holdeye": "perf sight movement",
     "holdanim": "perf anim light", "stepanim": "perf anim",
     "planefilters": "render perf", "atomtargets": "render perf", "mastertint": "render",

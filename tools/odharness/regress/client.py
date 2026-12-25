@@ -10409,6 +10409,8 @@ CASES["lightedges"] = lambda case, golden: light_cases.run_lightedges(case, gold
 CASES["lightrooms"] = lambda case, golden: light_cases.run_lightrooms(case, golden, odh, Probe, ProbeError)
 CASES["lightwalls"] = lambda case, golden: light_cases.run_lightwalls(case, golden, odh, Probe, ProbeError)
 CASES["driftship"] = lambda case, golden: drift_cases.run_driftship(case, golden, odh, Probe, ProbeError)
+import driftlag_cases  # noqa: E402
+CASES["driftlag"] = lambda case, golden: driftlag_cases.run_driftlag(case, golden, odh, Probe, ProbeError)
 import fov_cases  # noqa: E402
 CASES["fovglide"] = lambda case, golden: fov_cases.run_fovglide(case, golden, odh, Probe, ProbeError)
 CASES["fovworldup"] = lambda case, golden: fov_cases.run_fovworldup(case, golden, odh, Probe, ProbeError)
@@ -10506,7 +10508,7 @@ if SELFTEST:
 
 # --shards: cases with a limit on time, frames or frame rate. One that fails beside the other shards and passes alone is
 # no failure (it is counted and named)
-TIMED = SOLO | {"driftfilm", "driftship", "walkhitch", "diagwalk", "restpush", "shuttlewalk", "glideburst",
+TIMED = SOLO | {"driftfilm", "driftlag", "driftship", "walkhitch", "diagwalk", "restpush", "shuttlewalk", "glideburst",
                 "turfbakecount", "perfdisplay", "soundburst", "lookchurn", "outlinelag", "madeicon",
                 "netstorm", "cefthread", "idlebrowser", "lossyenter", "moverate", "coldrsc",
                 # frames of one step on a link that loses 1% of its packets
