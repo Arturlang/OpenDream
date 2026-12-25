@@ -221,6 +221,21 @@
 	regress_log("dash after a step, 3 ticks", place(F))
 	od_drift_stop(F)
 
+	// Stopped in a step's glide, then on: it goes on from its rest place, not from the step's glide again
+	var/obj/body/J = new(locate(30, 20, 1))
+	J.glide_size = 2
+	step(J, EAST)
+	sleep(world.tick_lag * 8)
+	od_drift(J, 1, 0, 1)
+	sleep(world.tick_lag)
+	od_drift_stop(J, 0, 1)
+	sleep(world.tick_lag * 5)
+	regress_log("rest in a glide", place(J))
+	od_drift(J, 1, 0, 1)
+	sleep(world.tick_lag * 2)
+	regress_log("on from there, 2 ticks", place(J))
+	od_drift_stop(J, 0, 1)
+
 /obj/body/asker
 	var/asked_at
 

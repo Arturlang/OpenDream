@@ -28,3 +28,5 @@ tile a tick into a wall, rest	10,27 still
 stopped run-on before a wall, farthest	7
 dash after a step, a tick	30,12 loc 30,12 v 4,0
 dash after a step, 3 ticks	30.4,12 loc 30,12 v 4,0
+rest in a glide	30.5,20 loc 31,20 v 0,0
+on from there, 2 ticks	30.6,20 loc 31,20 v 1,0

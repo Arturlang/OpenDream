@@ -105,6 +105,8 @@ public sealed partial class DreamMapManager {
             if (DriftClock - movable.MoveTick <= 1)
                 body.Carry = movable.CarryVelocity;
             FromGlide(body, turf, velocity + body.Carry);
+            // The body has the step's glide now. Left on, the next drift from its rest place went back into it
+            movable.MoveTick = long.MinValue;
         } else {
             Sync(body);
             // A body that keeps a ship's velocity (let go of a hull) drifts on at it with no velocity of its own
