@@ -232,23 +232,24 @@ public sealed partial class DreamMapManager {
         if (speed > DriftEpsilon) {
             body.Stopping = true;
             body.StopSpeed = speed;
-            body.StopAt = body.Pos + body.Vel * StopTicks / TickRate;
-            // Not past the last tile let in: past it may be a block the look-ahead saw (and the client drew no further)
-            var open = new Vector2(body.Open.X, body.Open.Y);
-            if (body.Vel.X > 0)
-                body.StopAt.X = MathF.Max(MathF.Min(body.StopAt.X, open.X), body.Pos.X);
-            else if (body.Vel.X < 0)
-                body.StopAt.X = MathF.Min(MathF.Max(body.StopAt.X, open.X), body.Pos.X);
-            if (body.Vel.Y > 0)
-                body.StopAt.Y = MathF.Max(MathF.Min(body.StopAt.Y, open.Y), body.Pos.Y);
-            else if (body.Vel.Y < 0)
-                body.StopAt.Y = MathF.Min(MathF.Max(body.StopAt.Y, open.Y), body.Pos.Y);
+            body.StopAt = new Vector2(RunOn(body.Pos.X, body.Vel.X, body.Open.X), RunOn(body.Pos.Y, body.Vel.Y, body.Open.Y));
             body.Vel = Vector2.Zero;
             return;
         }
 
         body.Halted = true;
         body.Vel = Vector2.Zero;
+    }
+
+    /// <summary>Where a stop ends on one axis: StopTicks on, not past the last tile let in (past it may be a block the
+    /// look-ahead saw, and the client drew no further)</summary>
+    private static float RunOn(float pos, float vel, float open) {
+        var end = pos + vel * StopTicks / TickRate;
+        if (vel > 0)
+            return MathF.Max(MathF.Min(end, open), pos);
+        if (vel < 0)
+            return MathF.Min(MathF.Max(end, open), pos);
+        return pos;
     }
 
     /// <summary>A step's glide of this movable is drawn from its rest place: the offset ends</summary>
@@ -527,13 +528,12 @@ public sealed partial class DreamMapManager {
                 return false;
             if (asked == AheadAnswer.Blocked) {
                 body.Open = from;
-                Block(body);
+                Block(body, dir);
                 return false;
             }
 
             body.Checked = ahead;
-            if (body.Open == from)
-                body.Open = ahead;
+            body.Open = Farther(body, body.Open, ahead);
         }
 
         // At least 0.6 tiles: the client may draw on to the last tile let in while a state is late (lag). A Trail body
@@ -547,13 +547,35 @@ public sealed partial class DreamMapManager {
             var asked = AskAhead(body, ahead, dir, way, "od_drift_ahead");
             if (asked == AheadAnswer.Ended)
                 return false;
-            if (asked == AheadAnswer.Blocked)
-                return true;
+            if (asked == AheadAnswer.Blocked) {
+                // At an angle to a wall only one of the two ways may be shut: the other stays open
+                if ((dir & (dir - 1)) == 0)
+                    return true;
+                var side = new Vector2i(ahead.X, body.Open.Y);
+                var sideDir = dir & 12;
+                asked = AskAhead(body, side, sideDir, way, "od_drift_ahead");
+                if (asked == AheadAnswer.Blocked) {
+                    side = new Vector2i(body.Open.X, ahead.Y);
+                    asked = AskAhead(body, side, dir & 3, way, "od_drift_ahead");
+                }
+
+                if (asked == AheadAnswer.Ended)
+                    return false;
+                if (asked == AheadAnswer.Blocked)
+                    return true;
+                ahead = side;
+            }
+
             body.Open = ahead;
         }
 
         return true;
     }
+
+    /// <summary>The farther of two tiles on each axis, the way it moves</summary>
+    private static Vector2i Farther(DriftBody body, Vector2i a, Vector2i b) => new(
+        body.Vel.X < 0 ? Math.Min(a.X, b.X) : Math.Max(a.X, b.X),
+        body.Vel.Y < 0 ? Math.Min(a.Y, b.Y) : Math.Max(a.Y, b.Y));
 
     private enum AheadAnswer { Open, Blocked, Ended }
 
@@ -594,20 +616,23 @@ public sealed partial class DreamMapManager {
         return blocked.IsTruthy() ? AheadAnswer.Blocked : AheadAnswer.Open;
     }
 
-    /// <summary>Blocked ahead: on to the last free tile's centre (Open), then it rests there</summary>
-    private void Block(DriftBody body) {
+    /// <summary>
+    /// Blocked ahead: on to the last free tile's centre (Open), then it rests there. On the axis that is not blocked it
+    /// stops as od_drift_stop() does, where it is.
+    /// </summary>
+    /// <param name="dir">The way it was blocked</param>
+    private void Block(DriftBody body, int dir) {
         // A stop asked for in od_drift_blocked() too: against the block, not where it is
         body.Stopping = true;
         body.Halted = body.HaltAfterGlide = false;
         body.ShiftLeft = Vector2.Zero;
         body.StopSpeed = MathF.Max(body.Vel.Length(), SlideSpeed);
         body.StopAt = new Vector2(body.Open.X, body.Open.Y);
-        // Across the way of motion it stays where it is (a walk along one axis does not slide sideways)
         if (body.Vel.LengthSquared() > DriftEpsilon * DriftEpsilon) {
-            if (MathF.Abs(body.Vel.X) < DriftEpsilon)
-                body.StopAt.X = body.Pos.X;
-            if (MathF.Abs(body.Vel.Y) < DriftEpsilon)
-                body.StopAt.Y = body.Pos.Y;
+            if ((dir & 12) == 0)
+                body.StopAt.X = RunOn(body.Pos.X, body.Vel.X, body.Open.X);
+            if ((dir & 3) == 0)
+                body.StopAt.Y = RunOn(body.Pos.Y, body.Vel.Y, body.Open.Y);
         }
 
         body.Vel = Vector2.Zero;
@@ -701,7 +726,7 @@ public sealed partial class DreamMapManager {
             // Going onto a hull it did not board (a wall refused it): it stays off, at its loc
             if (newTile && HullAt(body.Z, at, null, out var refused) != null && Entering(body, refused!, at)) {
                 body.Open = body.Checked = body.Tile;
-                Block(body);
+                Block(body, 15);
                 return false;
             }
         }
@@ -744,7 +769,7 @@ public sealed partial class DreamMapManager {
 
         // Refused at the edge (something came in after od_drift_blocked): back to its loc's centre
         body.Open = body.Checked = body.Tile;
-        Block(body);
+        Block(body, dir);
         return false;
     }
 
@@ -892,7 +917,7 @@ public sealed partial class DreamMapManager {
             if (!remove && _cfg.GetCVar(OpenDreamShared.OpenDreamCVars.DriftRestSlide) &&
                 movable.Loc is DreamObjectTurf turf && OverBlock(movable, turf)) {
                 var body = NewBody(movable, turf);
-                Block(body);
+                Block(body, 15);
                 remove = true;
             }
 

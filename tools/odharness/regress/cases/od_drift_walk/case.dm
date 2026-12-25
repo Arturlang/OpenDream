@@ -77,7 +77,7 @@
 	sleep(world.tick_lag * 20)
 	regress_log("wall, across kept", place(D))
 
-	// At an angle the stop is still at the centre of the last free tile
+	// Into a wall at an angle: it stops against the wall and isn't centred along it
 	new /turf/wall(locate(23, 25, 1))
 	var/obj/body/E = new(locate(20, 25, 1))
 	od_drift(E, 4, 0.2)
