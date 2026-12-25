@@ -1637,6 +1637,9 @@ internal sealed partial class DreamViewOverlay {
     private Vector2 LogicalLocal(EntityUid uid, TransformComponent xform) {
         if (xform.GridUid is not { } g)
             return xform.LocalPosition;
+        // Through a moving ship's matrix and back it's a little off, by another bit each frame
+        if (xform.ParentUid == g)
+            return _atomGlideSystem.TryGetLogicalPosition(uid, xform, out var logical) ? logical : xform.LocalPosition;
         var world = GetLogicalWorldPosition(uid, xform);
         return Vector2.Transform(world, _transformSystem.GetInvWorldMatrix(g));
     }
