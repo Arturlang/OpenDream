@@ -87,6 +87,17 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
     }
 
+    /// <summary>Whether it looks like a window or a closed door that fills its tile</summary>
+    public bool FillsTile(int tileSize) {
+        // Catwalks have other layers, light and gas overlays can't be clicked
+        if (DMI is not { } dmi || dmi.IconSize.X != tileSize || dmi.IconSize.Y != tileSize ||
+            Appearance is not { Invisibility: 0, Alpha: > 0, Layer: > 2.55f and < 5f, BlendMode: BlendMode.Default or BlendMode.Overlay } look ||
+            look.MouseOpacity == MouseOpacity.Transparent || look.TotalPixelOffset != Vector2i.Zero)
+            return false;
+        var frames = dmi.GetState(_iconState)?.GetFrames(_direction);
+        return frames is { Length: > 0 } && DMIResource.FilledFrames.Contains(frames[0]);
+    }
+
     /// <summary>How long each frame of the state drawn now is shown (test probe)</summary>
     public TimeSpan[] StateDelays() {
         if (DMI == null || Appearance == null || CurrentParsedState(out _) is not { } state)

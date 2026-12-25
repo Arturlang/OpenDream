@@ -52,9 +52,11 @@ public sealed class DMIResource : DreamResource {
 
     /// <param name="Opaque">Frames with no texel under full alpha, by state, dir and index (NoteFrames)</param>
     /// <param name="Hard">Frames with no texel between clear and opaque, the same way</param>
+    /// <param name="Filled">Frames with something drawn nearly everywhere, the same way</param>
     public sealed record Decoded(DMIParser.ParsedDMIDescription Description, Image<Rgba32> Image,
         HashSet<(string State, AtomDirection Dir, int Index)> Opaque,
-        HashSet<(string State, AtomDirection Dir, int Index)> Hard);
+        HashSet<(string State, AtomDirection Dir, int Index)> Hard,
+        HashSet<(string State, AtomDirection Dir, int Index)> Filled);
 
     /// <summary>Icon files parsed and decoded on the main thread, and on workers (test probe)</summary>
     public static long DecodesMain, DecodesWorker, DecodeMainTicks;
@@ -66,13 +68,14 @@ public sealed class DMIResource : DreamResource {
         description.StillMovementOnlyStates();
         dmiStream.Seek(0, SeekOrigin.Begin);
         var image = Image.Load<Rgba32>(dmiStream);
-        var (opaque, hard) = FindAlphaFrames(image, description);
-        return new Decoded(description, image, opaque, hard);
+        var (opaque, hard, filled) = FindAlphaFrames(image, description);
+        return new Decoded(description, image, opaque, hard, filled);
     }
 
     // A scan of all texels: on the decode worker, not in the frame of the load (PERF-44)
-    private static (HashSet<(string, AtomDirection, int)>, HashSet<(string, AtomDirection, int)>) FindAlphaFrames(
-        Image<Rgba32> image, DMIParser.ParsedDMIDescription description) {
+    private static (HashSet<(string, AtomDirection, int)>, HashSet<(string, AtomDirection, int)>, HashSet<(string, AtomDirection, int)>)
+        FindAlphaFrames(Image<Rgba32> image, DMIParser.ParsedDMIDescription description) {
+        var filled = new HashSet<(string, AtomDirection, int)>();
         var opaque = new HashSet<(string, AtomDirection, int)>();
         var hard = new HashSet<(string, AtomDirection, int)>();
         var pixels = image.GetPixelSpan();
@@ -85,11 +88,15 @@ public sealed class DMIResource : DreamResource {
                         opaque.Add((parsedState.Name, dir, i));
                     if (isHard)
                         hard.Add((parsedState.Name, dir, i));
+                    // Only the first frame, it's enough to know a window or a door by
+                    if (i == 0 && (isOpaque || FrameFilled(pixels, image.Width, image.Height, parsedFrames[i].X, parsedFrames[i].Y,
+                            description.Width, description.Height)))
+                        filled.Add((parsedState.Name, dir, i));
                 }
             }
         }
 
-        return (opaque, hard);
+        return (opaque, hard, filled);
     }
 
     private ProcessedDMIData ProcessDMIData(Decoded? decoded) {
@@ -144,6 +151,7 @@ public sealed class DMIResource : DreamResource {
 
         NoteFrames(decoded.Opaque, states, OpaqueFrames);
         NoteFrames(decoded.Hard, states, HardFrames);
+        NoteFrames(decoded.Filled, states, FilledFrames);
         return new ProcessedDMIData(texture, iconSize, description, states, movementStates);
     }
 
@@ -155,6 +163,9 @@ public sealed class DMIResource : DreamResource {
 
     /// <summary>Frames whose texels are all clear or all opaque, none in between (turf chunk images, DEV-51)</summary>
     public static readonly HashSet<AtlasTexture> HardFrames = new();
+
+    /// <summary>First frames with something drawn on at least 4/5 of them, like a window or a closed door</summary>
+    public static readonly HashSet<AtlasTexture> FilledFrames = new();
 
     private static void NoteFrames(HashSet<(string State, AtomDirection Dir, int Index)> found,
         Dictionary<string, State> states, HashSet<AtlasTexture> into) {
@@ -185,6 +196,21 @@ public sealed class DMIResource : DreamResource {
         }
 
         return (opaque, true);
+    }
+
+    private static bool FrameFilled(Span<Rgba32> pixels, int width, int height, int x0, int y0, int w, int h) {
+        if (x0 < 0 || y0 < 0 || x0 + w > width || y0 + h > height)
+            return false;
+
+        var clearLeft = w * h / 5;
+        for (var y = y0; y < y0 + h; y++) {
+            foreach (var pixel in pixels.Slice(y * width + x0, w)) {
+                if (pixel.A == 0 && --clearLeft < 0)
+                    return false;
+            }
+        }
+
+        return true;
     }
 
     private ProcessedDMIData LoadTextureOnMainThread(Decoded decoded) {
