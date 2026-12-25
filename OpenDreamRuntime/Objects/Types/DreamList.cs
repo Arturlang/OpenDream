@@ -843,7 +843,7 @@ public class DreamList : DreamObject, IDreamList {
         UpdateTracyContentsMemory();
     }
 
-    public void Swap(int index1, int index2) {
+    public virtual void Swap(int index1, int index2) {
         // Exchanged in place: associations belong to the keys and move with them. Going through SetValue would drop
         // them, since replacing an item by index discards its association.
         if (_values != null && index1 >= 1 && index2 >= 1 && index1 <= _values.Count && index2 <= _values.Count) {
@@ -858,7 +858,7 @@ public class DreamList : DreamObject, IDreamList {
         SetValue(new DreamValue(index2), temp);
     }
 
-    public void Resize(int size) {
+    public virtual void Resize(int size) {
         var count = _values?.Count ?? 0;
         if (size > count) {
             (_values ??= new List<DreamValue>(size)).EnsureCapacity(size);
@@ -950,7 +950,7 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     /// <summary>Adds an item and its association in from (null: none)</summary>
-    public void AddWithOperandAssoc(DreamValue value, IDreamList? from) {
+    public virtual void AddWithOperandAssoc(DreamValue value, IDreamList? from) {
         AddValue(value);
         if (from != null && value.Type != DreamValue.DreamValueType.Float && TryGetOperandAssoc(from, value, out var assoc))
             SetValue(value, assoc);
@@ -1722,8 +1722,9 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
 public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted {
     private readonly PvsOverrideSystem? _pvsOverrideSystem;
 
-    private readonly List<DreamObjectAtom> _visContents = new();
+    private readonly List<DreamObject> _visContents = new(); // Atoms and images
     private readonly DreamObject _owner; // atom or image
+    private readonly bool _drawn; // A mutable_appearance keeps the list but doesn't show it
     // Turfs in this list, and the owner's level when each was added (for VisTurfViewSystem)
     private Dictionary<DreamObjectTurf, int>? _turfLinks;
 
@@ -1738,6 +1739,7 @@ public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted 
 
         _pvsOverrideSystem = pvsOverrideSystem;
         _owner = atom;
+        _drawn = atom is not DreamObjectImage { IsMutableAppearance: true };
     }
 
     protected override void HandleDeletion() {
@@ -1758,16 +1760,54 @@ public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted 
     public override void Cut(int start = 1, int end = 0) {
         int count = _visContents.Count + 1;
         if (end == 0 || end > count) end = count;
+        if (end <= start)
+            return;
 
-        for (int i = start - 1; i < end - 1; i++) {
-            Unlink(_visContents[i]);
-            _visContents[i].DecRef();
-        }
-
+        var removed = _visContents.GetRange(start - 1, end - start);
         _visContents.RemoveRange(start - 1, end - start);
-        AtomManager.UpdateAppearance(_owner, appearance => {
+        UpdateLook(appearance => {
             appearance.VisContents.RemoveRange(start - 1, end - start);
         });
+
+        foreach (var item in removed) {
+            Unlink(item);
+            item.DecRef();
+        }
+    }
+
+    private void UpdateLook(Action<MutableAppearance> update) {
+        if (_drawn)
+            AtomManager.UpdateAppearance(_owner, update);
+    }
+
+    /// <summary>vis_contents = value</summary>
+    public void Assign(DreamValue value) {
+        if (value.TryGetValueAsDreamList(out var list) && list == this)
+            return;
+
+        var items = AssignedItems(value);
+        Cut();
+        // TODO: This should postpone UpdateAppearance until after everything is added
+        foreach (var item in items) {
+            AddValue(item);
+            item.DecRef();
+        }
+    }
+
+    /// <summary>What vis_contents or vis_locs takes when set to value: a list's items or an atom's contents (each with a ref)</summary>
+    public static DreamValue[] AssignedItems(DreamValue value) {
+        DreamValue[] items = [];
+        if (value.TryGetValueAsDreamList(out var list)) {
+            items = list.CopyToArray();
+        } else if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom)) {
+            using var contents = atom.GetVariable("contents");
+            if (contents.TryGetValueAsDreamList(out list))
+                items = list.CopyToArray();
+        }
+
+        foreach (var item in items)
+            item.IncRef();
+        return items;
     }
 
     /// <summary>The atom or image this list is the vis_contents of</summary>
@@ -1777,9 +1817,9 @@ public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted 
     private EntityUid? HolderEntity => _owner is DreamObjectMovable { Entity: var e } && e != EntityUid.Invalid ? e : null;
 
     public override DreamValue GetValue(DreamValue key) {
-        if (!key.TryGetValueAsInteger(out var visContentsIndex) || visContentsIndex < 1)
+        if (!key.TryGetValueAsInteger(out var visContentsIndex))
             throw new DMException($"Invalid index into vis_contents list: {key}");
-        if (visContentsIndex > _visContents.Count)
+        if (visContentsIndex < 1 || visContentsIndex > _visContents.Count)
             throw new DMException($"Atom only has {_visContents.Count} vis_contents element(s), cannot index {visContentsIndex}");
 
         var value = _visContents[visContentsIndex - 1];
@@ -1792,73 +1832,131 @@ public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted 
     }
 
     public override void AddValue(DreamValue value) {
-        EntityUid entity = EntityUid.Invalid;
-        NetEntity netEntity;
-        if (value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable)) {
-            if (_visContents.Contains(movable))
-                return; // vis_contents cannot contain duplicates
+        TryInsert(_visContents.Count, value);
+    }
+
+    public override void AddWithOperandAssoc(DreamValue value, IDreamList? from) {
+        AddValue(value); // No associations here
+    }
+
+    public override void Insert(int index, DreamValue value) {
+        TryInsert(index - 1, value);
+    }
+
+    public override void Swap(int index1, int index2) {
+        (_visContents[index1 - 1], _visContents[index2 - 1]) = (_visContents[index2 - 1], _visContents[index1 - 1]);
+        UpdateLook(appearance => {
+            var shown = appearance.VisContents;
+            (shown[index1 - 1], shown[index2 - 1]) = (shown[index2 - 1], shown[index1 - 1]);
+        });
+    }
+
+    public override void Resize(int size) {
+        if (size > _visContents.Count)
+            throw new DMException("list index out of bounds");
+
+        Cut(Math.Max(size, 0) + 1);
+    }
+
+    /// <summary>Would showing this item make a loop back to the owner? BYOND doesn't look into turfs.</summary>
+    private bool ShowsOwner(DreamObject item) {
+        if (item == _owner)
+            return true;
+
+        var shown = item switch {
+            DreamObjectMovable movable => movable.VisContentsIfMade,
+            DreamObjectImage image => image.VisContentsIfMade,
+            _ => null
+        };
+        if (shown == null)
+            return false;
+
+        foreach (var inner in shown._visContents) {
+            if (ShowsOwner(inner))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Puts value at index (from 0). False if it can't be in the list or is already there.</summary>
+    public bool TryInsert(int index, DreamValue value) {
+        if (!value.TryGetValueAsDreamObject(out var item) || item == null || _visContents.Contains(item) || ShowsOwner(item))
+            return false;
+
+        var entity = EntityUid.Invalid;
+        var netEntity = NetEntity.Invalid;
+        if (item is DreamObjectMovable movable) {
             movable.IncRef();
-            _visContents.Add(movable);
+            _visContents.Insert(index, movable);
             entity = movable.Entity;
             netEntity = EntityManager.GetNetEntity(entity);
             (movable.VisHolders ??= new()).Add(this);
             movable.AddHolder(this);
             // A movable holder: the atom goes to the clients that get the holder. Else to all clients, with one
             // override for all such holders, gone with the last of them.
-            if (HolderEntity is { } holderEntity) {
+            if (!_drawn) {
+                entity = EntityUid.Invalid;
+            } else if (HolderEntity is { } holderEntity) {
                 _pvsOverrideSystem?.AddDependent(holderEntity, entity);
                 entity = EntityUid.Invalid;
             } else if (movable.VisGlobalHolders++ > 0) {
                 entity = EntityUid.Invalid;
             }
-        } else if (value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf)) {
-            if (_visContents.Contains(turf))
-                return; // vis_contents cannot contain duplicates
+        } else if (item is DreamObjectTurf turf) {
             turf.IncRef();
-            _visContents.Add(turf);
+            _visContents.Insert(index, turf);
             // A turf is not an entity: its place goes in the entry, and the client draws it from its copy of the map
             VisTurfRef.TryEncode(turf.X, turf.Y, turf.Z, out netEntity);
-            var ownerZ = OwnerZ;
-            (_turfLinks ??= new())[turf] = ownerZ;
             (turf.VisHolders ??= new()).Add(this);
-            var visTurfView = EntityManager.System<VisTurfViewSystem>();
-            visTurfView.AddLink(ownerZ, turf.Z);
-            // The view points read the turf's place when placed, so a moved turf (shuttle) is followed
-            visTurfView.AddHolderTurf(_owner, turf);
+            if (_drawn) {
+                var ownerZ = OwnerZ;
+                (_turfLinks ??= new())[turf] = ownerZ;
+                var visTurfView = EntityManager.System<VisTurfViewSystem>();
+                visTurfView.AddLink(ownerZ, turf.Z);
+                // The view points read the turf's place when placed, so a moved turf (shuttle) is followed
+                visTurfView.AddHolderTurf(_owner, turf);
+            }
+        } else if (item is DreamObjectImage image) {
+            // BYOND keeps an /image or /mutable_appearance in the list. It isn't drawn here.
+            image.IncRef();
+            _visContents.Insert(index, image);
+            image.AddHolder(this);
         } else {
             // BYOND 516 adds nothing and gives no error for null, an area, text, a number, a type, a file, an
-            // icon or a datum. (It does keep an /image or /mutable_appearance; OD does not yet.) PARITY-7
-            return;
+            // icon or a datum
+            return false;
         }
 
         // TODO: Only override the entity's visibility if its parent atom is visible
         if (entity != EntityUid.Invalid)
             _pvsOverrideSystem?.AddGlobalOverride(entity);
 
-        AtomManager.UpdateAppearance(_owner, appearance => {
+        UpdateLook(appearance => {
             // Add even an invalid one to keep this and _visContents in sync
-            appearance.VisContents.Add(netEntity);
+            appearance.VisContents.Insert(index, netEntity);
         });
+        return true;
     }
 
     public override void RemoveValue(DreamValue value) {
-        if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
-            Remove(atom);
+        if (value.TryGetValueAsDreamObject(out var item) && item != null)
+            Remove(item);
     }
 
-    public void Remove(DreamObjectAtom atom) {
+    public void Remove(DreamObject item) {
         // Remove by index so _visContents and appearance.VisContents stay in sync,
         // including the invalid UIDs deliberately inserted by AddValue above.
-        int index = _visContents.LastIndexOf(atom);
+        int index = _visContents.LastIndexOf(item);
         if (index == -1)
             return;
 
         _visContents.RemoveAt(index);
-        Unlink(atom);
-        atom.DecRef();
-        AtomManager.UpdateAppearance(_owner, appearance => {
+        UpdateLook(appearance => {
             appearance.VisContents.RemoveAt(index);
         });
+        Unlink(item);
+        item.DecRef();
     }
 
     public override int GetLength() {
@@ -1866,12 +1964,12 @@ public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted 
     }
 
     public override int FindValue(DreamValue value, int start = 1, int end = 0) {
-        if (!value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
+        if (!value.TryGetValueAsDreamObject(out var item) || item == null)
             return 0;
 
         if (end == 0 || end > _visContents.Count) end = _visContents.Count;
         for (var i = start; i <= end; i++) {
-            if (_visContents[i - 1] == atom)
+            if (_visContents[i - 1] == item)
                 return i;
         }
 
@@ -1890,34 +1988,35 @@ public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted 
 
     /// <summary>An item is deleted: it goes out of the list, as in BYOND</summary>
     public void DropDeleted(DreamObject deleted) {
-        if (deleted is not DreamObjectAtom atom)
-            return;
-
-        var index = _visContents.LastIndexOf(atom);
+        var index = _visContents.LastIndexOf(deleted);
         if (index == -1)
             return;
 
         // No DecRef: the object is in deletion
         _visContents.RemoveAt(index);
-        Unlink(atom);
+        Unlink(deleted);
         if (!_owner.Deleted)
-            AtomManager.UpdateAppearance(_owner, appearance => {
+            UpdateLook(appearance => {
                 appearance.VisContents.RemoveAt(index);
             });
     }
 
-    /// <summary>The atom left this list: out of its vis_locs, and its PVS override goes with its last holder</summary>
-    private void Unlink(DreamObjectAtom atom) {
-        atom.VisHolders?.Remove(this);
-        if (atom is DreamObjectMovable movable) {
-            movable.RemoveHolder(this);
+    /// <summary>The item left this list: out of its vis_locs, and its PVS override goes with its last holder</summary>
+    private void Unlink(DreamObject item) {
+        (item as DreamObjectAtom)?.VisHolders?.Remove(this);
+        if (item is not DreamObjectTurf)
+            item.RemoveHolder(this);
+        if (!_drawn)
+            return;
+
+        if (item is DreamObjectMovable movable) {
             if (HolderEntity is { } holderEntity)
                 _pvsOverrideSystem?.RemoveDependent(holderEntity, movable.Entity);
             else if (--movable.VisGlobalHolders <= 0) {
                 movable.VisGlobalHolders = 0;
                 _pvsOverrideSystem?.RemoveGlobalOverride(movable.Entity);
             }
-        } else if (atom is DreamObjectTurf turf && _turfLinks != null && _turfLinks.Remove(turf, out var fromZ)) {
+        } else if (item is DreamObjectTurf turf && _turfLinks != null && _turfLinks.Remove(turf, out var fromZ)) {
             var visTurfView = EntityManager.System<VisTurfViewSystem>();
             visTurfView.RemoveLink(fromZ, turf.Z);
             visTurfView.RemoveHolderTurf(_owner, turf);
@@ -1955,10 +2054,13 @@ public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted 
         turf.IncRef();
         _visContents[index] = turf;
         old.DecRef();
+        (turf.VisHolders ??= new()).Add(this);
+        if (!_drawn)
+            return;
+
         VisTurfRef.TryEncode(turf.X, turf.Y, turf.Z, out var place);
         var ownerZ = OwnerZ;
         (_turfLinks ??= new())[turf] = ownerZ;
-        (turf.VisHolders ??= new()).Add(this);
         var visTurfView = EntityManager.System<VisTurfViewSystem>();
         visTurfView.AddLink(ownerZ, turf.Z);
         visTurfView.AddHolderTurf(_owner, turf);
@@ -1982,16 +2084,13 @@ public sealed class DreamVisContentsList : DreamList, DreamObject.IDropsDeleted 
     }
 
     public override bool ContainsValue(DreamValue value) {
-        if (!value.TryGetValueAsDreamObject<DreamObjectAtom>(out var dreamObject))
-            return false;
-
-        return _visContents.Contains(dreamObject);
+        return value.TryGetValueAsDreamObject(out var item) && item != null && _visContents.Contains(item);
     }
 }
 
 /// <summary>
-/// atom.vis_locs: the atoms and images whose vis_contents hold the atom. Read from the vis_contents lists; removing
-/// a holder takes the atom out of that holder's vis_contents. /tg/'s SSvis_overlays deletes a shared overlay with no
+/// atom.vis_locs: the atoms and images whose vis_contents hold the atom. Read from the vis_contents lists; adding or
+/// removing a holder changes that holder's vis_contents. /tg/'s SSvis_overlays deletes a shared overlay with no
 /// vis_locs: always empty on OD, so plastic flaps lost theirs (TG-12).
 /// </summary>
 public sealed class DreamVisLocsList(DreamObjectDefinition listDef, DreamObjectAtom atom) : DreamList(listDef, 0) {
@@ -2009,8 +2108,12 @@ public sealed class DreamVisLocsList(DreamObjectDefinition listDef, DreamObjectA
     }
 
     public override DreamValue GetValue(DreamValue key) {
-        if (!key.TryGetValueAsInteger(out var index) || index < 1 || index > Holders.Count)
+        if (!key.TryGetValueAsInteger(out var index))
+            throw new DMException("bad index");
+        if (index < 1)
             throw new DMException("list index out of bounds");
+        if (index > Holders.Count)
+            return DreamValue.Null; // Unlike vis_contents
 
         var owner = Holders[index - 1].Owner;
         owner.IncRef();
@@ -2022,7 +2125,44 @@ public sealed class DreamVisLocsList(DreamObjectDefinition listDef, DreamObjectA
     }
 
     public override void AddValue(DreamValue value) {
-        throw new DMException("Cannot add to a vis_locs list; add to the holder's vis_contents");
+        // Other values, and areas, have no vis_contents: BYOND ignores them
+        if (value.TryGetValueAsDreamObject<DreamObjectImage>(out var image))
+            image.VisContents.AddValue(new(atom));
+        else if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var holder) && holder is not DreamObjectArea)
+            holder.VisContents.AddValue(new(atom));
+    }
+
+    public override void AddWithOperandAssoc(DreamValue value, IDreamList? from) {
+        AddValue(value); // No associations here
+    }
+
+    /// <summary>The list has no order of its own, so the index means nothing</summary>
+    public override void Insert(int index, DreamValue value) {
+        AddValue(value);
+    }
+
+    public override void Swap(int index1, int index2) {
+        throw new DMException("Cannot swap the items of a vis_locs list");
+    }
+
+    public override void Resize(int size) {
+        if (size > Holders.Count)
+            throw new DMException("list index out of bounds");
+
+        Cut(Math.Max(size, 0) + 1);
+    }
+
+    /// <summary>vis_locs = value</summary>
+    public void Assign(DreamValue value) {
+        if (value.TryGetValueAsDreamList(out var list) && list == this)
+            return;
+
+        var items = DreamVisContentsList.AssignedItems(value);
+        Cut();
+        foreach (var item in items) {
+            AddValue(item);
+            item.DecRef();
+        }
     }
 
     public override void RemoveValue(DreamValue value) {

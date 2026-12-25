@@ -12,11 +12,17 @@ namespace OpenDreamRuntime.Procs.Native {
         public static DreamValue NativeProc_Add(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
             IDreamList list = (IDreamList)src!;
 
+            AddItems(list, bundle.Arguments);
+            return DreamValue.Null;
+        }
+
+        private static void AddItems(IDreamList list, ReadOnlySpan<DreamValue> items) {
             // Items of a list are added with their associations
-            foreach (var argument in bundle.Arguments) {
+            var takesAssoc = list is not (DreamVisContentsList or DreamVisLocsList);
+            foreach (var argument in items) {
                 if (argument.TryGetValueAsIDreamList(out var argumentList)) {
                     foreach (DreamValue value in argumentList.EnumerateValues().ToList()) {
-                        if (argumentList.IsAssociative && argumentList.ContainsKey(value)) {
+                        if (takesAssoc && argumentList.IsAssociative && argumentList.ContainsKey(value)) {
                             using var assoc = argumentList.GetValue(value);
                             list.AddValue(value);
                             list.SetValue(value, assoc);
@@ -28,8 +34,6 @@ namespace OpenDreamRuntime.Procs.Native {
                     list.AddValue(argument);
                 }
             }
-
-            return DreamValue.Null;
         }
 
         /// <summary>
@@ -115,8 +119,15 @@ namespace OpenDreamRuntime.Procs.Native {
                 index = 0;
 
             if (index <= 0) index = list.GetLength() + 1;
-            if (index > list.GetLength() + 1) throw new DMException("bad index");
+            if (index > list.GetLength() + 1 && list is not DreamVisLocsList) throw new DMException("bad index");
             if (bundle.Arguments.Length < 2) throw new DMException("No value given to insert");
+
+            if (list is DreamVisContentsList visContents)
+                return new DreamValue(InsertVisContents(visContents, index, bundle.Arguments[1..]));
+            if (list is DreamVisLocsList) { // Has no order, so any index is fine
+                AddItems(list, bundle.Arguments[1..]);
+                return new DreamValue(list.GetLength());
+            }
 
             for (var i = 1; i < bundle.Arguments.Length; i++) {
                 var item = bundle.Arguments[i];
@@ -131,6 +142,17 @@ namespace OpenDreamRuntime.Procs.Native {
             }
 
             return new DreamValue(index);
+        }
+
+        /// <summary>The position of the last item that went in, or 0. BYOND ignores lists here.</summary>
+        private static int InsertVisContents(DreamVisContentsList list, int index, ReadOnlySpan<DreamValue> items) {
+            var last = 0;
+            foreach (var item in items) {
+                if (list.TryInsert(index - 1, item))
+                    last = index++;
+            }
+
+            return last;
         }
 
         [DreamProc("Join")]
@@ -314,11 +336,18 @@ namespace OpenDreamRuntime.Procs.Native {
                 (startIndex, end) = (end, startIndex);
             list.Cut(startIndex, end);
 
+            if (list is DreamVisContentsList visContents) {
+                InsertVisContents(visContents, startIndex, bundle.Arguments[2..]);
+                return DreamValue.Null;
+            }
+
             // i = 2 is Item1
             for (var i = 2; i < bundle.Arguments.Length; i++) {
                 var item = bundle.Arguments[i];
 
                 if (item.TryGetValueAsIDreamList(out var valueList)) {
+                    if (list is DreamVisLocsList)
+                        continue; // BYOND ignores lists here
                     foreach (DreamValue value in valueList.EnumerateValues()) {
                         list.Insert(startIndex++, value);
                     }

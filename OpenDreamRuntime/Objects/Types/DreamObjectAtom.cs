@@ -4,7 +4,7 @@
 public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObject(objectDefinition) {
     private DreamOverlaysList Overlays => _overlays ??= new(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, false);
     private DreamOverlaysList Underlays => Rare.Underlays ??= new(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, true);
-    private DreamVisContentsList VisContents => _visContents ??= new(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
+    public DreamVisContentsList VisContents => _visContents ??= new(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
     private DreamFilterList Filters => Rare.Filters ??= new(ObjectTree.List.ObjectDefinition, this);
     private DreamVisLocsList VisLocs => Rare.VisLocs ??= new(ObjectTree.List.ObjectDefinition, this);
 
@@ -182,9 +182,8 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 newAppearance.Dispose();
                 break;
             case "vis_locs":
-                // vis_locs = null takes the atom out of every vis_contents (/tg/'s Destroy). Nothing else is set.
-                if (value.IsNull || (value.TryGetValueAsDreamList(out var locsList) && locsList.GetLength() == 0))
-                    VisLocs.Cut();
+                // vis_locs = null takes the atom out of every vis_contents (/tg/'s Destroy)
+                VisLocs.Assign(value);
                 break;
             case "overlays": {
                 Overlays.ReplaceWith(value);
@@ -194,20 +193,9 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 Underlays.ReplaceWith(value);
                 break;
             }
-            case "vis_contents": {
-                VisContents.Cut();
-
-                if (value.TryGetValueAsDreamList(out var valueList)) {
-                    // TODO: This should postpone UpdateAppearance until after everything is added
-                    foreach (DreamValue visContentsValue in valueList.EnumerateValues()) {
-                        VisContents.AddValue(visContentsValue);
-                    }
-                }
-
-                // A value that is not a list (even an atom) only clears it, as in BYOND 516 (PARITY-7)
-
+            case "vis_contents":
+                VisContents.Assign(value);
                 break;
-            }
             case "filters": {
                 Filters.Cut();
 

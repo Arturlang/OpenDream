@@ -21,7 +21,7 @@ public sealed class DreamObjectImage : DreamObject {
     // Made on first use: most images never read their lists, and four lists cost about 600 bytes
     private DreamList? _overlays;
     private DreamList? _underlays;
-    private DreamList? _visContents;
+    private DreamVisContentsList? _visContents;
     private DreamList? _filters;
 
     private DreamList Overlays => _overlays ??= IsMutableAppearance
@@ -30,9 +30,9 @@ public sealed class DreamObjectImage : DreamObject {
     private DreamList Underlays => _underlays ??= IsMutableAppearance
         ? new DreamMutableAppearanceList(ObjectTree.List.ObjectDefinition, this, true)
         : new DreamOverlaysList(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, true);
-    private DreamList VisContents => _visContents ??= IsMutableAppearance
-        ? new DreamMutableAppearanceVisList(ObjectTree.List.ObjectDefinition)
-        : new DreamVisContentsList(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
+    public DreamVisContentsList VisContents => _visContents ??= new(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
+    /// <summary>The vis_contents list, if one was made</summary>
+    public DreamVisContentsList? VisContentsIfMade => _visContents;
     // A mutable_appearance's filters are in its appearance too, so they go with it into overlays and appearance
     private DreamList Filters => _filters ??= new DreamFilterList(ObjectTree.List.ObjectDefinition, this);
     public readonly bool IsMutableAppearance;
@@ -240,22 +240,9 @@ public sealed class DreamObjectImage : DreamObject {
 
                 break;
             }
-            case "vis_contents": {
-                value.TryGetValueAsDreamList(out var valueList);
-
-                VisContents.Cut();
-
-                if (valueList != null) {
-                    // TODO: This should postpone UpdateAppearance until after everything is added
-                    foreach (DreamValue visContentValue in valueList.EnumerateValues()) {
-                        VisContents.AddValue(visContentValue);
-                    }
-                }
-
-                // A value that is not a list (even an atom) only clears it, as in BYOND 516 (PARITY-7)
-
+            case "vis_contents":
+                VisContents.Assign(value);
                 break;
-            }
             case "filters": {
                 value.TryGetValueAsDreamList(out var valueList);
 
@@ -419,22 +406,10 @@ public sealed class DreamObjectImage : DreamObject {
         loc?.DecRef();
         _overlays?.DecRef();
         _underlays?.DecRef();
-        (_visContents as DreamVisContentsList)?.ClearVisContentsRefs();
+        _visContents?.ClearVisContentsRefs();
         _visContents?.DecRef();
         _filters?.DecRef();
         base.HandleDeletion();
-    }
-}
-
-/// <summary>
-/// A mutable_appearance's vis_contents. As in BYOND 516 it takes atoms, images and mutable appearances, and
-/// quietly takes nothing else (PARITY-7).
-/// </summary>
-public sealed class DreamMutableAppearanceVisList(DreamObjectDefinition listDef) : DreamList(listDef, 0) {
-    public override void AddValue(DreamValue value) {
-        if (value.TryGetValueAsDreamObject<DreamObjectMovable>(out _) || value.TryGetValueAsDreamObject<DreamObjectTurf>(out _) ||
-            value.TryGetValueAsDreamObject<DreamObjectImage>(out _))
-            base.AddValue(value);
     }
 }
 
