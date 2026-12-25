@@ -165,6 +165,25 @@ def run_loswindows(case, golden, odh, Probe, ProbeError):
                 print(f"  {case}: eye {eye} mode {mode}: {len(worst)} windows, darkest point {min(worst.values()):.2f}")
                 if cut or len(worst) < 3:
                     fails.append(f"{case}: eye {eye} mode {mode}: windows cut by the shading: {cut} of {len(worst)}")
+
+        # The light alone: the lamp at 9,10 shines past the wall at 10,9 onto the windows below it
+        for cvar, value in (("engine_lighting", "true"), ("light_look", "1"), ("light_feather_on", "false")):
+            p.set_cvar("opendream." + cvar, value)
+        p.command(f"sightflags {SEE_TURFS}")
+        img = settled(p, f"{case}_cast")
+        if img is None:
+            return [f"{case}: no frame of the light"]
+        h, w = img.shape[:2]
+        t = min(w, h) / VIEW
+        light = img.max(axis=2).astype(int)
+        for x, y in WINDOWS[:3]:
+            cx, cy = w / 2 + (x - 8) * t, h / 2 - (y - 7) * t
+            part = light[int(cy - 0.45 * t):int(cy + 0.45 * t), int(cx - 0.45 * t):int(cx + 0.45 * t)]
+            step = max(int(np.abs(np.diff(part, axis=0)).max()), int(np.abs(np.diff(part, axis=1)).max()))
+            print(f"  {case}: cast shadows: window {x},{y} light {part.min()} to {part.max()}, steepest step {step}")
+            if step > 12:
+                fails.append(f"{case}: a cast shadow cuts the window at {x},{y} (a step of {step} between two pixels)")
+        p.command("sightflags 0")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
