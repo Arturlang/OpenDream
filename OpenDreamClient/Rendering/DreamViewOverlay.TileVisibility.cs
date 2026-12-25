@@ -220,7 +220,9 @@ internal partial class DreamViewOverlay {
         var populatedTiles = GatherTiles(newTileInfo, gridUid, grid, eyeTile, seeVis, fillEmpty, true);
 
         var centerTile = newTileInfo[_tileInfoEyeIndex.X, _tileInfoEyeIndex.Y];
-        if ((populatedTiles == 0 || centerTile == null) && oldTileInfo != null) {
+        // Someone who holds onto a ship's hull is on its grid, but not on one of its tiles
+        var offHull = centerTile is { NoTile: true };
+        if ((populatedTiles == 0 && !offHull || centerTile == null) && oldTileInfo != null) {
             SpareTileArray(newTileInfo);
             return oldTileInfo;
         }
@@ -356,7 +358,7 @@ internal partial class DreamViewOverlay {
             populatedTiles++;
         }
 
-        if (populatedTiles == 0 || newTileInfo[_tileInfoEyeIndex.X, _tileInfoEyeIndex.Y] == null)
+        if (newTileInfo[_tileInfoEyeIndex.X, _tileInfoEyeIndex.Y] == null && !(fillEmpty && eyeTile.Tile.IsEmpty))
             return populatedTiles;
 
         // Apply entities' opacity
