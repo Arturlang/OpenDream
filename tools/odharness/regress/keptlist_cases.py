@@ -32,7 +32,7 @@ ACTS = [
     ("viscut", 0, False), ("belowanim", 0.4, False), ("belowobjanim", 0.4, True), ("belownew", 0, False),
     ("belowdel", 0, False), ("crossout", 0.4, False), ("crossin", 0.4, True), ("faraway", 0, False), ("animstop", 0.2, True),
     ("eyeeast", 0.4, True), ("eyewest", 0.4, False),
-    ("boxless", 0, False), ("edgeholes", 0.2, False), ("eyeeast", 0.6, False), ("eyewest", 0.6, True), ("rays", 0, True), ("dimturf", 0, False), ("dimarea", 0, True), ("dimopen", 0, False), ("dimeast", 0.4, True),
+    ("boxless", 0, False), ("edgeholes", 0.2, False), ("eyeeast", 0.6, False), ("eyewest", 0.6, True), ("rays", 0, True), ("hiddenturf", 0, False), ("hiddenarea", 0, True), ("dimopen", 0, False), ("dimeast", 0.4, True),
     ("raysoff", 0, False), ("down", 0, False), ("up", 0, True),
 ]
 
@@ -123,7 +123,7 @@ def run_drawcuts(case, golden, odh, Probe, ProbeError, server_log):
             fails.append(f"{case}: {clears:.2f} clears of empty planes a frame (want under 0.2)")
         same("made")
         for name in ("look", "colour", "layer", "overlayadd", "turflook", "walknorth", "turfimage", "objimage", "plane",
-                     "fill", "unfill", "turfanim", "turfflick", "area", "group", "target", "maptext", "many", "eyeeast", "dimarea"):
+                     "fill", "unfill", "turfanim", "turfflick", "area", "group", "target", "maptext", "many", "eyeeast", "hiddenarea"):
             p.command(f"act {name}")
             _wait_done(server_log, name)
             time.sleep(0.4)
@@ -172,8 +172,8 @@ def run_keptlist(case, golden, odh, Probe, ProbeError, server_log, side=False):
             p.framewatch(12)
             now = p.send("keptlist")
             frames = now["verified"] - last["verified"]
-            if name == "dimarea" and not now["dim_turfs"]:
-                fails.append(f"{case}: {name}: no turf drawn dim")
+            if name == "hiddenarea" and not now["hidden_turfs"]:
+                fails.append(f"{case}: {name}: no hidden turf drawn")
             if now["differ"] > last["differ"]:
                 fails.append(f"{case}: {name}: {now['differ'] - last['differ']} of {frames} frames differ: {now['last']}")
             if frames < 5:

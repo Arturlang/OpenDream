@@ -351,12 +351,12 @@ var/image/onobj
 			for(var/i in 1 to 3)
 				step(src, WEST)
 				sleep(2)
-		if("rays") // Turfs behind the wall at 14,16 are now drawn dim
+		if("rays") // Turfs behind the wall at 14,16 are now hidden
 			od_light_plane(10, 0.01)
 			od_sight_rays(1)
-		if("dimturf")
+		if("hiddenturf")
 			new /turf/floor/red(locate(11, 16, 2))
-		if("dimarea")
+		if("hiddenarea")
 			var/area/tinted/A = locate(/area/tinted) in world
 			A.contents += locate(12, 16, 2)
 		if("dimopen")

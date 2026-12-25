@@ -9605,7 +9605,7 @@ def run_odmenu(case, golden):
         shown, menus = bar()
         od = menus.get("OpenDream", [])
         want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations",
-                "Draw pages without GPU (after restart)", "Engine lighting", "(off) Line of sight", "Dim hidden map", "(off) Cast shadows", "Light effects>", "(off) Zero-g pixel movement",
+                "Draw pages without GPU (after restart)", "Engine lighting", "(off) Line of sight", "(off) Cast shadows", "Light effects>", "(off) Zero-g pixel movement",
                 "(off) Pixel movement with gravity", "Shuttle camera>", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
@@ -10423,13 +10423,17 @@ CASES["tooltip"] = lambda case, golden: tooltip_cases.run_tooltip(case, golden, 
 CASES["zlight"] = lambda case, golden: fov_cases.run_zlight(case, golden, odh, Probe, ProbeError)
 CASES["fovfeather"] = lambda case, golden: fov_cases.run_fovfeather(case, golden, odh, Probe, ProbeError)
 CASES["sightlean"] = lambda case, golden: fov_cases.run_sightlean(case, golden, odh, Probe, ProbeError)
-CASES["sightdim"] = lambda case, golden: fov_cases.run_sightdim(case, golden, odh, Probe, ProbeError)
 CASES["sightxray"] = lambda case, golden: fov_cases.run_sightxray(case, golden, odh, Probe, ProbeError)
 CASES["shipsmooth"] = lambda case, golden: fov_cases.run_shipsmooth(case, golden, odh, Probe, ProbeError)
 import sightlevel_cases  # noqa: E402
 CASES["losblack"] = lambda case, golden: sightlevel_cases.run_losblack(case, golden, odh, Probe, ProbeError)
 CASES["loshides"] = lambda case, golden: sightlevel_cases.run_loshides(case, golden, odh, Probe, ProbeError)
 CASES["lospops"] = lambda case, golden: sightlevel_cases.run_lospops(case, golden, odh, Probe, ProbeError)
+import sightshape_cases  # noqa: E402
+CASES["losshape"] = lambda case, golden: sightshape_cases.run_losshape(case, golden, odh, Probe, ProbeError)
+CASES["loswindows"] = lambda case, golden: sightshape_cases.run_loswindows(case, golden, odh, Probe, ProbeError)
+CASES["losround"] = lambda case, golden: sightshape_cases.run_losround(case, golden, odh, Probe, ProbeError)
+CASES["losslivers"] = lambda case, golden: sightshape_cases.run_losslivers(case, golden, odh, Probe, ProbeError)
 CASES["windowgap"] = lambda case, golden: fov_cases.run_windowgap(case, golden, odh, Probe, ProbeError)
 import lightfx_cases  # noqa: E402
 CASES["lightfx"] = lambda case, golden: lightfx_cases.run_lightfx(case, golden, odh, Probe, ProbeError)

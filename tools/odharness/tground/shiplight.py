@@ -17,7 +17,7 @@ from probe import Probe  # noqa: E402
 
 KEEP_SHARE = 0.7  # relative to the docked share
 OUT = odh.OUT / f"shiplight{odh.SLOT or ''}"
-CVARS = ("opendream.engine_lighting=true", "opendream.sight_picture=true", "opendream.sight_hidden_on=false")
+CVARS = ("opendream.engine_lighting=true", "opendream.sight_picture=true")
 
 
 def wait(rx, secs):

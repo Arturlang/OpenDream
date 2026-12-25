@@ -14,7 +14,7 @@ VIEW_TILES = 11
 SEEN_MIN, HIDDEN_MAX = 25, 4  # brightness at the center of a tile, out of 255
 SAME_MAX = 10  # how much a tile may change between docked and flying
 CVARS = (("opendream.light_look", "1", "0"), ("opendream.sight_picture", "true", "false"),
-         ("opendream.sight_hidden_on", "false", "true"), ("opendream.light_anim", "false", "true"))
+         ("opendream.light_anim", "false", "true"))
 # Eye position: tiles that should be seen and hidden, relative to the eye (x east, y north). See eye() in the scene.
 EYES = {0: (((-1, 0), (-2, 0), (0, 2), (0, -2)), ((2, 0),)),
         1: (((2, 0), (3, 0), (4, 0)), ((3, 2), (3, -2), (4, 2), (4, -2))),

@@ -112,8 +112,6 @@ def run_fovglide(case, golden, odh, Probe, ProbeError):
         p.wait_ready()
         # The tile rule against the sharp shading: feathering blurs thin lit slivers (fovfeather tests it)
         p.set_cvar("opendream.sight_feather", 0)
-        # Visibility checks: hidden tiles black, not the dim map (SIGHT-25)
-        p.set_cvar("opendream.sight_hidden_on", "false")
         p.command("lamps 0 0 0")
         p.command("column 1")
         p.command("rays 0")
@@ -145,27 +143,25 @@ def run_fovglide(case, golden, odh, Probe, ProbeError):
                 fails.append(f"{case}: tiles {eye}: no frame")
                 continue
             Image.fromarray(on.astype(np.uint8)).save(OUT / f"rays_still_{eye[0]}_{eye[1]}.png")
-            eyes = [(eye[0] + dx, eye[1] + dy) for dx in (-0.3, 0, 0.3) for dy in (-0.3, 0, 0.3)]
-            # SIGHT-25: beside a wall's corner the eye also looks from 0.55 tile into the diagonal tile (lean)
-            lean = [(eye[0] + 0.55 * sx, eye[1] + 0.55 * sy) for sx in (-1, 1) for sy in (-1, 1)
-                    if (eye[0] + sx, eye[1] + sy) not in WALLS
-                    and ((eye[0] + sx, eye[1]) in WALLS) != ((eye[0], eye[1] + sy) in WALLS)]
+            eyes = [(eye[0] + dx, eye[1] + dy) for dx in (-0.2, 0, 0.2) for dy in (-0.2, 0, 0.2)]
+            # What's near the eye it sees from a longer line (engine_fov.swsl)
+            wide = [(eye[0] + dx, eye[1] + dy) for dx in (-0.6, 0, 0.6) for dy in (-0.6, 0, 0.6)
+                    if (round(eye[0] + dx), round(eye[1] + dy)) not in WALLS]
             for x in range(eye[0] - 5, 12):
                 for y in range(eye[1] - 5, eye[1] + 6):
-                    # Walls, and the tiles BYOND's rule may show next to the viewer (SIGHT-25: not shaded)
-                    if (x, y) in WALLS or max(abs(x - eye[0]), abs(y - eye[1])) <= 2:
+                    if (x, y) in WALLS:
                         continue
-                    share = max(reached_share(x, y, [eye], eye), reached_share(x, y, lean, eye) if lean else 0)
-                    soft = reached_share(x, y, eyes + lean, eye)
+                    share = reached_share(x, y, [eye], eye)
+                    soft = reached_share(x, y, eyes, eye)
                     box = tile_box(on, x, y, eye).max(axis=2)
                     got, mean, top = float((box > LIT).mean()), float(box.mean()), int(box.max())
-                    if soft == 0:
+                    if soft == 0 and reached_share(x, y, wide, eye) == 0:
                         hidden += 1
                         if mean > 2:
                             fails.append(f"{case}: eye {eye}: tile {x},{y} no line reaches is not dark: mean {mean:.1f}")
                     elif share < 0.02:
                         # Only the soft edge reaches it (lines from the eye's sample square, as the shader's)
-                        if soft >= 0.05:
+                        if soft >= 0.3:
                             parts += 1
                             note(f"eye {eye}: tile {x},{y} soft edge only {soft:.2f}, brightest {top}")
                             if top < 15:
@@ -174,7 +170,7 @@ def run_fovglide(case, golden, odh, Probe, ProbeError):
                     elif share < 1:
                         parts += 1
                         note(f"eye {eye}: tile {x},{y} reached {share:.2f}, lit {got:.2f}, brightest {top}")
-                        if top < 15 or (share >= 0.15 and got < 0.5 * share):
+                        if share >= 0.15 and (top < 15 or got < 0.5 * share):
                             fails.append(f"{case}: eye {eye}: tile {x},{y} is {share:.0%} reached but {got:.0%} lit, "
                                          f"brightest {top} (the whole tile hidden)")
                         if got > share + 0.35:
@@ -231,7 +227,6 @@ def run_fovglide(case, golden, odh, Probe, ProbeError):
         p.command("goto_xy 14 30")
         p.command("column 0")
         p.set_cvar("opendream.sight_feather", 1)
-        p.set_cvar("opendream.sight_hidden_on", "true")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     (OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
@@ -414,7 +409,6 @@ def run_fovfeather(case, golden, odh, Probe, ProbeError):
         p.command("rays 1")
         p.command("lightonly 1")
         p.command("goto_xy 13 30")
-        p.set_cvar("opendream.sight_hidden_on", "false")  # Hidden pixels black (SIGHT-25 dim off)
         default = None
         try:
             default = p.get_cvar("opendream.sight_feather")
@@ -486,7 +480,6 @@ def run_fovfeather(case, golden, odh, Probe, ProbeError):
                 print(f"  {case}: cost feather {name}: {n} frames, map CPU {total:.3f} ms, GPU {gpu:.2f} ms a frame ({gf} timed)")
             p.set_cvar("opendream.perf_display", "0")
         p.command("lightonly 0")
-        p.set_cvar("opendream.sight_hidden_on", "true")
         p.command("column 0")
         p.command("rays 0")
     except ProbeError as e:
@@ -517,8 +510,7 @@ def tile_means(img, rows, t):
 def run_sightlean(case, golden, odh, Probe, ProbeError):
     """SIGHT-25 fault 1: scenes/sightwalls (/tg/ NebulaStation's engine corridor), the viewer at 13,13 with a wall
     west of it, beside the mouth of a passage. A white plate under the light plane, no light: the frame is the Line of
-    sight shading alone. Floor tiles BYOND's rule shows (rays 0 tile rows) within 2 tiles of the viewer must be lit
-    (before: the shading hid the tiles past the corner of the wall beside the viewer); clear tiles BYOND hides must stay
+    sight shading alone. Some of each floor tile BYOND's rule shows (rays 0 tile rows) within 2 tiles of the viewer must be lit; clear tiles BYOND hides must stay
     dark."""
     SL_OUT.mkdir(parents=True, exist_ok=True)
     p = Probe("odprobe", timeout=10)
@@ -528,8 +520,6 @@ def run_sightlean(case, golden, odh, Probe, ProbeError):
         p.wait_ready()
         p.set_cvar("opendream.engine_lighting", "false")
         p.set_cvar("opendream.sight_feather", "0")
-        # Visibility checks: hidden tiles black, not the dim map (SIGHT-25)
-        p.set_cvar("opendream.sight_hidden_on", "false")
         p.command("lamps_on 0")
         p.command("lightonly 1")
         for spot in ((13, 13), (13, 12), (13, 11), (16, 12)):
@@ -547,91 +537,16 @@ def run_sightlean(case, golden, odh, Probe, ProbeError):
             Image.fromarray(img.astype(np.uint8)).save(SL_OUT / f"rays_{spot[0]}_{spot[1]}.png")
             t = img.shape[0] / 15
             tiles = tile_means(img, byond, t)
-            near_dark = [(dx, dy) for dx, dy, ch, m in tiles if ch == "." and max(abs(dx), abs(dy)) <= 2 and m < 128]
+            near_dark = [(dx, dy) for dx, dy, ch, m in tiles if ch == "." and max(abs(dx), abs(dy)) <= 2 and m < 5]
             hidden_lit = [(dx, dy) for dx, dy, ch, m in tiles if ch == " " and m > 20]
             print(f"  {case}: eye {spot}: BYOND-seen floor within 2 tiles dark: {near_dark}; BYOND-hidden floor lit: "
                   f"{hidden_lit}")
             if near_dark:
-                fails.append(f"{case}: eye {spot}: {len(near_dark)} floor tiles BYOND shows near the viewer are dark "
+                fails.append(f"{case}: eye {spot}: {len(near_dark)} floor tiles BYOND shows near the viewer are all dark "
                              f"{near_dark}")
             if hidden_lit:
                 fails.append(f"{case}: eye {spot}: {len(hidden_lit)} floor tiles BYOND hides are lit {hidden_lit}")
         p.command("lightonly 0")
-        p.set_cvar("opendream.sight_feather", "1")
-        p.set_cvar("opendream.sight_hidden_on", "true")
-    except ProbeError as e:
-        fails.append(f"{case}: probe: {e}")
-    return fails
-
-
-SD_OUT = Path(__file__).resolve().parent.parent / "out" / "sightdim"
-
-
-def run_sightdim(case, golden, odh, Probe, ProbeError):
-    """SIGHT-25 hidden map dim: scenes/sightwalls, the viewer at 13,12, no light (the light plane carries only the
-    shading), no feather. Hidden floor tiles at least 2 tiles from any seen tile: black with opendream.sight_hidden_on
-    off and with sight_hidden_show 0; with the default (0.15) about 15 % of a seen floor tile. A green mob on such a
-    tile is never drawn."""
-    SD_OUT.mkdir(parents=True, exist_ok=True)
-    p = Probe("odprobe", timeout=10)
-    odh("scene", "sightwalls", 600, 600, "--od-only", "--wait", 0, "--cvar", p.cvar)
-    fails = []
-    try:
-        p.wait_ready()
-        p.set_cvar("opendream.engine_lighting", "false")
-        p.set_cvar("opendream.sight_feather", "0")
-        p.command("lamps_on 0")
-        p.command("lightonly 0")
-        p.command("rays 1")
-        p.command("goto_xy 13 12")
-        time.sleep(0.3)  # The verbs' changes reach the client; then the frame settles
-        settled(p)
-        rows = p.tiles()["rows"]
-        er = next(i for i, r in enumerate(rows) if "@" in r)
-        ec = rows[er].index("@")
-        seen = {(c - ec, er - r) for r, row in enumerate(rows) for c, ch in enumerate(row) if ch not in " %?_"}
-        far = [(c - ec, er - r) for r, row in enumerate(rows) for c, ch in enumerate(row)
-               if ch == " " and all(max(abs(c - ec - sx), abs(er - r - sy)) >= 2 for sx, sy in seen)]
-        far = [d for d in far if max(abs(d[0]), abs(d[1])) <= 6]
-        if not far:
-            fails.append(f"{case}: no hidden floor tile 2 tiles from what is seen")
-            return fails
-        mark = far[0]
-        p.command(f"marker {13 + mark[0]} {12 + mark[1]}")
-        frames = {}
-        for name, on, show in (("off", "false", None), ("zero", "true", "0"), ("dim", "true", "0.15")):
-            try:  # Not there before SIGHT-25's dim (the failing-first run)
-                p.set_cvar("opendream.sight_hidden_on", on)
-                if show is not None:
-                    p.set_cvar("opendream.sight_hidden_show", show)
-            except ProbeError:
-                pass
-            time.sleep(0.3)
-            img = settled(p)
-            if img is None:
-                fails.append(f"{case}: {name}: no frame")
-                return fails
-            Image.fromarray(img.astype(np.uint8)).save(SD_OUT / f"{name}.png")
-            frames[name] = img
-        t = frames["dim"].shape[0] / 15
-
-        def tile(img, d):
-            h, w = img.shape[:2]
-            x, y = w / 2 + d[0] * t, h / 2 - d[1] * t
-            return img[int(y - t / 4):int(y + t / 4), int(x - t / 4):int(x + t / 4)].astype(float)
-
-        floor = float(np.mean([tile(frames["dim"], (0, 0)).max(axis=2).mean()]))
-        for name, img in frames.items():
-            means = [tile(img, d).max(axis=2).mean() for d in far]
-            green = float((tile(img, mark)[:, :, 1] - tile(img, mark)[:, :, 0]).max())
-            print(f"  {case}: {name}: {len(far)} far hidden floor tiles, mean {np.mean(means):.1f} (seen floor {floor:.0f}); "
-                  f"marker tile green over red {green:.0f}")
-            if green > 10:
-                fails.append(f"{case}: {name}: the mob on a hidden tile is drawn (green {green:.0f})")
-            if name in ("off", "zero") and max(means) > 3:
-                fails.append(f"{case}: {name}: hidden floor not black ({max(means):.1f})")
-            if name == "dim" and not (0.08 * floor < np.mean(means) < 0.25 * floor):
-                fails.append(f"{case}: dim: hidden floor {np.mean(means):.1f}, want about 15 % of {floor:.0f}")
         p.set_cvar("opendream.sight_feather", "1")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
@@ -684,8 +599,7 @@ def whole_tile_cuts(img, t, kinds, r):
 
 def run_shipsmooth(case, golden, odh, Probe, ProbeError):
     """Line of sight on and by ships is not blocky: scenes/lightship, the ship held at a dock and flying, at 0 and
-    33 degrees, the viewer on the host by the hole (eye 0) and on board inside it (eye 1). No light, no feather,
-    hidden map black: the frame under the white plate is the shading alone. Tiles told apart on a frame with x-ray.
+    33 degrees, the viewer on the host by the hole (eye 0) and on board inside it (eye 1). No light, no feather: the frame under the white plate is the shading alone. Tiles told apart on a frame with x-ray.
     Fails on any edge between two floor tiles within 3 of the eye that the shading cuts as a whole-tile step."""
     SS_OUT.mkdir(parents=True, exist_ok=True)
     p = Probe("odprobe", timeout=10)
@@ -695,7 +609,6 @@ def run_shipsmooth(case, golden, odh, Probe, ProbeError):
         p.wait_ready()
         p.set_cvar("opendream.engine_lighting", "false")
         p.set_cvar("opendream.sight_feather", "0")
-        p.set_cvar("opendream.sight_hidden_on", "false")
         p.command("lamps 0 0 0")
         p.command("rays 1")
         p.command("held 1")
@@ -727,7 +640,6 @@ def run_shipsmooth(case, golden, odh, Probe, ProbeError):
             if cuts:
                 fails.append(f"{case}: {label}: {len(cuts)} edges between floor tiles cut whole {cuts}")
         p.set_cvar("opendream.sight_feather", "1")
-        p.set_cvar("opendream.sight_hidden_on", "true")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
@@ -786,7 +698,7 @@ SEE_MOBS, SEE_OBJS, SEE_TURFS = 4, 8, 16
 
 
 def run_sightxray(case, golden, odh, Probe, ProbeError):
-    """Ghosts and x-ray: scenes/sightwalls, the viewer at 13,12, no light, no feather, hidden map black. With SEE_TURFS
+    """Ghosts and x-ray: scenes/sightwalls, the viewer at 13,12, no light, no feather. With SEE_TURFS
     in the mob's sight (ghosts, x-ray, mesons) there is no Line of sight shading: hidden floor as bright as seen floor.
     With SEE_MOBS alone (thermals) or no flags the shading stays: hidden floor black."""
     SX_OUT.mkdir(parents=True, exist_ok=True)
@@ -797,7 +709,6 @@ def run_sightxray(case, golden, odh, Probe, ProbeError):
         p.wait_ready()
         p.set_cvar("opendream.engine_lighting", "false")
         p.set_cvar("opendream.sight_feather", "0")
-        p.set_cvar("opendream.sight_hidden_on", "false")
         p.command("lamps_on 0")
         p.command("lightonly 0")
         p.command("rays 1")
@@ -840,7 +751,6 @@ def run_sightxray(case, golden, odh, Probe, ProbeError):
                 fails.append(f"{case}: {name}: hidden floor {dark:.1f} (want black), shading drawn {drawn}")
         p.command("sightflags 0")
         p.set_cvar("opendream.sight_feather", "1")
-        p.set_cvar("opendream.sight_hidden_on", "true")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails

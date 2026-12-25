@@ -64,6 +64,34 @@
 	plane = LIGHTING_PLANE
 	blend_mode = BLEND_MULTIPLY
 
+// With DELTA: a corridor of /tg/ DeltaStation by arrivals. Walls with rows of windows between them (y 14 and x 10),
+// a wall one tile wide like the one its sign hangs on (15,14), and a room behind the windows.
+#ifdef DELTA
+var/list/map_rows = list(
+	".....#...#...............",
+	".....#...#...............",
+	".....#...#...............",
+	".....#...#...............",
+	".....#...#...............",
+	".....#DDD#...............",
+	"....#...*....*...........",
+	"....#....................",
+	"....#....................",
+	".....#...##WWW#WWW#WWW#WW",
+	".....#...LW..............",
+	".....#...LW........*.....",
+	".....#....W..............",
+	".....#...########W.......",
+	".....#...#......#........",
+	".....#...W.*....#........",
+	".....#*..W......#........",
+	".....#...W......#........",
+	".....#...########........",
+	".....#...#...............",
+	".....#...#...............",
+	".....#...#...............",
+	".....#...#...............")
+#else
 var/list/map_rows = list(
 	"##WWW#WDW#WWW##OO######D#",
 	".....L...L.......*.#..*..",
@@ -88,6 +116,7 @@ var/list/map_rows = list(
 	".#...........#..........",
 	".#...........#...........",
 	".#...........#...........")
+#endif
 
 var/list/lamps = list()
 
@@ -130,7 +159,7 @@ var/list/lamps = list()
 	loc = locate(x, y, 1)
 	animate_movement = old
 
-// A green mob on host x, y (sightdim: a mob on a hidden tile must stay unseen)
+// A green mob on host x, y
 /mob/marker
 	icon = 'light.dmi'
 	icon_state = "white"

@@ -80,13 +80,10 @@ def start(odh, Probe, scene):
 
 
 def run_losblack(case, golden, odh, Probe, ProbeError):
-    """No black tile: with Dim hidden map on, a hidden place shows its floor dim on every level (before: nothing on
-    open space). What's seen looks as it does with x-ray."""
+    """What's hidden is black on every level, what's seen looks as it does with x-ray"""
     fails = []
     try:
         p = start(odh, Probe, "sightlevels")
-        p.set_cvar("opendream.sight_hidden_on", "true")
-        p.set_cvar("opendream.sight_hidden_show", 0.15)
         p.command("show 0 0 0 0")
         # The planes the shading covers are known a frame late: what was kept before has to be made again
         for c in ("relay_light 0", "place 9 12", "place 14 11", "relay_light 1"):
@@ -103,18 +100,13 @@ def run_losblack(case, golden, odh, Probe, ProbeError):
             _, hidden = sure(eye, xs, ys, 0.5)
             a, b = full[rows, cols].astype(float), img[rows, cols].astype(float)
             share = b.sum(axis=1) / np.maximum(a.sum(axis=1), 1)
-            near = np.maximum(abs(xs - eye[0]), abs(ys - eye[1])) < 3  # whole tiles by BYOND's rule beside the eye
-            hidden &= ~near
-            black = float((share[hidden] < 0.12).mean()) if hidden.any() else 1
             off = float((np.abs(share[seen] - 1) > 0.05).mean()) if seen.any() else 0
-            print(f"  {case}: eye {eye}: {hidden.sum()} hidden points, {black:.0%} black; {seen.sum()} seen points, {off:.0%} not as with x-ray")
-            if black > 0.01:
-                fails.append(f"{case}: eye {eye}: {black:.0%} of the hidden places are black, not dim")
+            print(f"  {case}: eye {eye}: {hidden.sum()} hidden points; {seen.sum()} seen points, {off:.0%} not as with x-ray")
             if off > 0.01:
                 fails.append(f"{case}: eye {eye}: {off:.0%} of the seen places aren't drawn in full")
-            bright = float((share[hidden] > 0.4).mean()) if hidden.any() else 1
-            if bright > 0.01:
-                fails.append(f"{case}: eye {eye}: {bright:.0%} of the hidden places are brighter than dim")
+            shows = float((share[hidden] > 0.03).mean()) if hidden.any() else 1
+            if shows > 0.002:
+                fails.append(f"{case}: eye {eye}: {shows:.1%} of the hidden places aren't black")
             if kept is not None:
                 stale = int((np.abs(kept - img).max(axis=2) > 6).sum())
                 kept = None
@@ -134,7 +126,6 @@ def run_loshides(case, golden, odh, Probe, ProbeError):
     fails = []
     try:
         p = start(odh, Probe, "sightlevels")
-        p.set_cvar("opendream.sight_hidden_on", "false")
         p.command("show 1 1 1 1")
         for eye in ((14, 11), (14, 10), (15, 11)):
             name = f"hides_{eye[0]}_{eye[1]}"
@@ -155,7 +146,7 @@ def run_loshides(case, golden, odh, Probe, ProbeError):
 
 
 # Marker: its size in map pixels, its colour, how much of it may come or go from one frame to the next, and where the
-# walk past it starts. The near one is 2 tiles from the eye, where BYOND's rule shows whole tiles past a corner.
+# walk past it starts. The near one is 2 tiles from the eye, where it sees more round corners.
 MARKS = {"pink": (4096, (230, 0, 230), 0.1, "14 13"), "cyan": (4096, (0, 220, 220), 0.1, "14 13"),
          "glow": (1024, (240, 240, 0), 0.25, "14 13"), "near": (1024, (240, 240, 0), 0.25, "13 14")}
 
@@ -174,7 +165,6 @@ def run_lospops(case, golden, odh, Probe, ProbeError):
     fails = []
     try:
         p = start(odh, Probe, "sightlevels")
-        p.set_cvar("opendream.sight_hidden_on", "false")
         for i, mark in enumerate(MARKS):
             full, color, limit, place = MARKS[mark]
             p.command("show " + " ".join("1" if i == j else "0" for j in range(4)))
@@ -203,7 +193,6 @@ def run_lospops(case, golden, odh, Probe, ProbeError):
         # The kept list and the held frames, each compared to what they stand for, on a walk with everything there
         for cvar in ("kept_list_verify", "hold_verify"):
             p.set_cvar("opendream." + cvar, "true")
-        p.set_cvar("opendream.sight_hidden_on", "true")
         p.command("show 1 1 1 1")
         p.command("place 14 13")
         p.send("keptlist", "reset")
