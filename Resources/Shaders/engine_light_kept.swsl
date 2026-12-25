@@ -1,6 +1,7 @@
 // Adds the kept picture of the static lights to the light plane, the way engine_light14.swsl adds each light.
 light_mode unshaded;
 blend_mode inset;
+#include "/Shaders/freevertex.swsl"
 
 void fragment() {
     COLOR = vec4(texture(TEXTURE, UV).rgb, 0.0);

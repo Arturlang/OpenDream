@@ -1630,7 +1630,7 @@ internal static partial class TestProbeHook {
 
                         if (parts.Length > 2 && parts[2] == "reset") {
                             DreamViewOverlay.KeptLightVerified = DreamViewOverlay.KeptLightDiffer = 0;
-                            DreamViewOverlay.KeptLightOff1 = DreamViewOverlay.KeptLightPixels = 0;
+                            DreamViewOverlay.KeptLightOff1 = DreamViewOverlay.KeptLightOff16 = DreamViewOverlay.KeptLightPixels = 0;
                             DreamViewOverlay.KeptLightWorst = 0;
                             DreamViewOverlay.KeptLightLastDiffer = null;
                             DreamViewOverlay.KeptLightFallback.Clear();
@@ -1653,6 +1653,7 @@ internal static partial class TestProbeHook {
                             ["on"] = cfg.GetCVar(OpenDreamCVars.LightKeep), ["verify"] = cfg.GetCVar(OpenDreamCVars.LightKeepVerify),
                             ["verified"] = DreamViewOverlay.KeptLightVerified, ["differ"] = DreamViewOverlay.KeptLightDiffer,
                             ["worst"] = DreamViewOverlay.KeptLightWorst, ["last"] = DreamViewOverlay.KeptLightLastDiffer,
+                            ["turned"] = DreamViewOverlay.KeptLightTurned, ["pixels_over_16"] = DreamViewOverlay.KeptLightOff16,
                             ["pixels_off"] = DreamViewOverlay.KeptLightOff1, ["pixels"] = DreamViewOverlay.KeptLightPixels,
                             ["frames"] = DreamViewOverlay.KeptLightFrames, ["cells"] = DreamViewOverlay.KeptLightCellsDrawn,
                             ["quads"] = DreamViewOverlay.KeptLightQuads, ["live"] = DreamViewOverlay.KeptLightLive,

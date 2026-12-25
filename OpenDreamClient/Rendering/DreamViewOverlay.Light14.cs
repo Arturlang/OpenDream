@@ -36,7 +36,7 @@ internal sealed partial class DreamViewOverlay {
 
         _light14Plane = _lightLayers.TryGetValue(_currentLightEyeGrid, out var eyeLayer) ? eyeLayer.Plane : 0;
         foreach (var (light, xform, uid) in LightCandidates(mapId)) {
-            if (light.Dynamic || light.Range <= 0 || light.Power == 0 || !StaticLightPlace(light, xform, out var center, out var origin, out var toView))
+            if (light.Dynamic || light.Range <= 0 || light.Power == 0 || !StaticLightPlace(light, xform, out var center, out var origin, out var toView, out var local))
                 continue;
 
             // The fan's dir turned with its grid (clockwise from north)
@@ -45,7 +45,11 @@ internal sealed partial class DreamViewOverlay {
             var power = MathF.Abs(light.Power) * AnimFactor(light, uid);
             _lights14.Add(new StaticLight(center, origin, light.Range, light.Height, light.Angle, dirAngle,
                 new Color(light.Color.R * power, light.Color.G * power, light.Color.B * power, 1), light.Power < 0, WallFade));
-            _light14Infos.Add((uid, light.AnimKind != LightAnim.None && AnimOn));
+            _light14Infos.Add((uid, light.AnimKind != LightAnim.None && AnimOn, xform.GridUid!.Value, _lights14[^1] with {
+                Center = local + light.Offset,
+                Origin = local + Vector2.Clamp(light.Offset, new Vector2(-0.45f), new Vector2(0.45f)),
+                DirAngle = (light.DirAngle % 360 + 360) % 360
+            }));
         }
 
         // A change asks for a full draw (no held frame)
@@ -60,12 +64,12 @@ internal sealed partial class DreamViewOverlay {
     }
 
     private bool StaticLightPlace(DreamLightComponent light, TransformComponent xform, out Vector2 center, out Vector2 origin) =>
-        StaticLightPlace(light, xform, out center, out origin, out _);
+        StaticLightPlace(light, xform, out center, out origin, out _, out _);
 
     /// <summary>A static light's place in the view's tiles, where its holder is drawn now; false off the view's grids</summary>
     private bool StaticLightPlace(DreamLightComponent light, TransformComponent xform, out Vector2 center, out Vector2 origin,
-        out Matrix3x2 toView) {
-        center = origin = default;
+        out Matrix3x2 toView, out Vector2 tileOnGrid) {
+        center = origin = tileOnGrid = default;
         toView = Matrix3x2.Identity;
         if (xform.GridUid is not { } lightGrid)
             return false;
@@ -82,7 +86,7 @@ internal sealed partial class DreamViewOverlay {
                 glide = (HoldWalkOn ? WholePixels(movableXform.LocalPosition) : movableXform.LocalPosition) - local;
         }
 
-        var tileOnGrid = new Vector2(MathF.Floor(local.X + 0.001f), MathF.Floor(local.Y + 0.001f)) + glide;
+        tileOnGrid = new Vector2(MathF.Floor(local.X + 0.001f), MathF.Floor(local.Y + 0.001f)) + glide;
         if (lightGrid != _currentLightEyeGrid) {
             if (!_otherGridFrames.TryGetValue(lightGrid, out var frame))
                 return false;
@@ -151,19 +155,19 @@ internal sealed partial class DreamViewOverlay {
 
     private void DrawLight14(DrawingHandleWorld handle, in StaticLight light, Vector2 positionOffset) {
         var shader = NextLight14Shader(light.Negative);
-        SetLight14(shader, light);
+        SetLight14(shader, light, _wallLayers, _cameraTurned ? 0 : IconSize * _drawScale);
         handle.UseShader(shader);
         var extent = light.Range + StaticLight.Ring;
         var corner = (light.Center - new Vector2(extent) + positionOffset) * IconSize;
         handle.DrawTextureRect(Texture.White, Box2.FromDimensions(corner, new Vector2(2 * extent * IconSize)));
     }
 
-    private void SetLight14(ShaderInstance shader, in StaticLight light) {
-        SetDynamicWalls(shader, sides: true, gaps: true);
+    private void SetLight14(ShaderInstance shader, in StaticLight light, List<LightLayer> walls, int pixels) {
+        SetDynamicWalls(shader, walls, sides: true, gaps: true, ownTiles: walls == _keptLightLayer);
         shader.SetParameter("softSamples", _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f);
         shader.SetParameter("lightSoft", ShadowSoftness);
         shader.SetParameter("lampSize", MathF.Min(LampSize * light.Range, LampSizeMax));
-        shader.SetParameter("pixels", _cameraTurned ? 0f : IconSize * _drawScale);
+        shader.SetParameter("pixels", (float)pixels);
         shader.SetParameter("center", light.Center);
         shader.SetParameter("origin", light.Origin);
         shader.SetParameter("range", light.Range);

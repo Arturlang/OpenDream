@@ -8,31 +8,55 @@ using Color = Robust.Shared.Maths.Color;
 
 namespace OpenDreamClient.Rendering;
 
-// opendream.light_keep: the static lights of the Cast shadows look are kept in a picture in the eye grid's coordinates,
-// and only tiles that come into view or whose light changed are drawn again. The view's corner is on whole pixels, so
-// the picture is copied without resampling. Adding light saturates and never goes down, so it doesn't matter which
-// lights are added first and the ones that keep changing can go on top.
+// opendream.light_keep: the static lights of the Cast shadows look are kept in a picture for each grid, in the grid's own
+// tiles, and only tiles that come into view or whose light changed are drawn again. The view's corner is on whole pixels,
+// so the eye grid's picture is copied without resampling. Another grid's is drawn turned, as one quad. Adding light
+// saturates and never goes down, so it doesn't matter which lights are added first and the ones that keep changing can go
+// on top. So do those that another grid's walls could shade.
 internal sealed partial class DreamViewOverlay {
-    private readonly KeptLightCells _keptLight = new();
-    private readonly KeptLightSources _keptLightSources = new();
-    // The windows and doors between walls change the light too
-    private readonly KeptLightWalls _keptLightWalls = new(), _keptLightRows = new();
-    private readonly List<(EntityUid Uid, bool Animated)> _light14Infos = new();
+    private sealed class KeptLightPicture {
+        public readonly KeptLightCells Cells = new();
+        public readonly KeptLightSources Sources = new();
+        // The windows and doors between walls change the light too
+        public readonly KeptLightWalls Walls = new(), Rows = new();
+        public IRenderTexture? Target;
+        /// <summary>Pixels a tile</summary>
+        public int Unit;
+        public (MapId Map, float Soft, float LightSoft, float LampSize, bool WallFade)? Look;
+        public bool[] WallTiles = Array.Empty<bool>(), RowTiles = Array.Empty<bool>();
+        public (LightLayer? Layer, OwnedTexture? Occ, (Box2i, Box2i, int, int, bool, bool) Key, int Rows) WallKey;
+        public LightLayer? Layer;
+        public Matrix3x2 ToView;
+        /// <summary>Its pixels fall on the view's</summary>
+        public bool Straight;
+        /// <summary>The grid's lights in its own tiles, and their indices in _lights14</summary>
+        public readonly List<StaticLight> Lights = new();
+        public readonly List<(EntityUid Uid, bool Animated)> Infos = new();
+        public readonly List<int> Indices = new();
+        public uint LastUsed;
+    }
+
+    /// <summary>Fewer lights than this on another grid aren't worth a picture</summary>
+    private const int KeptLightMinimum = 6;
+
+    private readonly Dictionary<EntityUid, KeptLightPicture> _keptLights = new();
+    private readonly List<EntityUid> _keptLightsOld = new();
+    private readonly List<int> _keptLightLive = new();
+    private readonly List<(EntityUid Uid, bool Animated, EntityUid Grid, StaticLight Local)> _light14Infos = new();
+    private readonly List<LightLayer> _keptLightLayer = new();
     private readonly List<Box2i> _keptLightBad = new();
     private readonly List<(Box2i Cells, Vector2i At)> _keptLightBadPieces = new(), _keptLightPieces = new();
-    private IRenderTexture? _keptLightTarget;
-    private ShaderInstance? _keptLightShader;
-    private Action? _drawKeptLightBad;
+    private ShaderInstance? _keptLightShader, _keptLightTurnedShader;
+    private Action? _drawKeptLightBad, _drawKeptLightWhole;
     private DrawingHandleWorld? _keptLightHandle;
-    private (EntityUid Grid, MapId Map, int IconSize, float Soft, float LightSoft, float LampSize, bool WallFade)? _keptLightLook;
-    private bool[] _keptLightWallTiles = Array.Empty<bool>(), _keptLightRowTiles = Array.Empty<bool>();
-    private (LightLayer? Layer, OwnedTexture? Occ, (Box2i, Box2i, int, int, bool, bool) Key, int Rows) _keptLightWallKey;
+    private KeptLightPicture? _keptLightNow;
+    private uint _keptLightFrame;
 
-    /// <summary>Test probe counters: frames from the kept picture, cells drawn into it, lights drawn into it and on top</summary>
-    public static long KeptLightFrames, KeptLightCellsDrawn, KeptLightQuads, KeptLightLive;
+    /// <summary>Test probe counters: frames from the kept pictures, cells drawn into them, lights drawn into them and on top</summary>
+    public static long KeptLightFrames, KeptLightCellsDrawn, KeptLightQuads, KeptLightLive, KeptLightTurned;
     public static readonly Dictionary<string, long> KeptLightFallback = new();
 
-    /// <summary>Cells drawn into the picture in the last frame (test probe)</summary>
+    /// <summary>Cells drawn into the pictures in the last frame (test probe)</summary>
     public static int KeptLightLastCells;
 
     private bool KeptLightVerify => _configManager.GetCVar(OpenDreamCVars.LightKeepVerify);
@@ -43,13 +67,8 @@ internal sealed partial class DreamViewOverlay {
             return "off";
         if (_planeHoldReference)
             return "reference";
-        if (_cameraTurned)
-            return "turned camera";
-        if (_drawScale != 1)
-            return "map scale";
-        // A ship's walls move against the grid the picture is in
-        if (_wallLayers.Count > 1 || (_wallLayers.Count == 1 && !_wallLayers[0].ToView.IsIdentity))
-            return "other grid's walls";
+        if (!ShipCuts && (_cameraTurned || _drawScale != 1 || _wallLayers.Count > 1))
+            return "ship cuts off";
         var corner = -positionOffset * IconSize;
         if (MathF.Abs(corner.X - MathF.Round(corner.X)) > 0.01f || MathF.Abs(corner.Y - MathF.Round(corner.Y)) > 0.01f)
             return "part of a pixel";
@@ -63,7 +82,7 @@ internal sealed partial class DreamViewOverlay {
         return null;
     }
 
-    /// <summary>Adds the static lights to the plane being drawn, most of them from the kept picture</summary>
+    /// <summary>Adds the static lights to the plane being drawn, most of them from the kept pictures</summary>
     /// <returns>False if they have to be drawn in full</returns>
     private bool DrawKeptLights(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
         if (KeptLightRefusal(targetSize, positionOffset) is { } why) {
@@ -71,52 +90,152 @@ internal sealed partial class DreamViewOverlay {
             return false;
         }
 
-        UpdateKeptLights(handle, targetSize, positionOffset);
+        GatherKeptLights();
+        KeptLightLastCells = 0;
+        foreach (var picture in _keptLights.Values) {
+            if (picture.LastUsed == _keptLightFrame)
+                UpdateKeptLights(picture, handle, targetSize, positionOffset);
+        }
+
         ComposeKeptLights(handle, targetSize, positionOffset);
         KeptLightFrames++;
-        KeptLightLive += _keptLightSources.Live.Count;
+        KeptLightLive += _keptLightLive.Count;
         if (KeptLightVerify)
             DrawKeptLightCheck(handle, targetSize, positionOffset);
         return true;
     }
 
-    private void UpdateKeptLights(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
-        var corner = KeptLightCorner(positionOffset);
-        var area = new Box2i(FloorDiv(corner.X), FloorDiv(corner.Y),
-            FloorDiv(corner.X + targetSize.X - 1) + 1, FloorDiv(corner.Y + targetSize.Y - 1) + 1);
-
-        // One more than the view needs, as it's on part of a tile while gliding
-        var size = new Vector2i((targetSize.X + IconSize - 1) / IconSize + 1, (targetSize.Y + IconSize - 1) / IconSize + 1);
-        if (_keptLightTarget == null || _keptLight.Size != size || _keptLightTarget.Size != size * IconSize) {
-            _keptLightTarget?.Dispose();
-            _keptLightTarget = _clyde.CreateRenderTarget(size * IconSize, new(RenderTargetColorFormat.Rgba8), name: "Kept light");
-            _keptLight.Reset(size);
+    /// <summary>Hands the lights out to the pictures of their grids</summary>
+    private void GatherKeptLights() {
+        _keptLightFrame++;
+        _keptLightLive.Clear();
+        foreach (var picture in _keptLights.Values) {
+            picture.Lights.Clear();
+            picture.Infos.Clear();
+            picture.Indices.Clear();
         }
 
-        _keptLight.Move(area);
-        var look = (_currentLightEyeGrid, _currentLightEyeMap, IconSize,
-            _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f, ShadowSoftness, LampSize, WallFade);
-        if (_keptLightLook != look) {
-            _keptLightLook = look;
-            _keptLight.DropAll();
+        for (var i = 0; i < _lights14.Count; i++) {
+            var info = _light14Infos[i];
+            if (!_keptLights.TryGetValue(info.Grid, out var picture)) {
+                picture = new KeptLightPicture();
+                _keptLights.Add(info.Grid, picture);
+            }
+
+            if (picture.Lights.Count == 0) {
+                picture.ToView = info.Grid != _currentLightEyeGrid && _otherGridFrames.TryGetValue(info.Grid, out var frame)
+                    ? frame.ToView : Matrix3x2.Identity;
+                picture.Layer = _lightLayers.TryGetValue(info.Grid, out var layer) && _wallLayers.Contains(layer) ? layer : null;
+                picture.Straight = info.Grid == _currentLightEyeGrid && !_cameraTurned;
+            }
+
+            picture.Lights.Add(info.Local);
+            picture.Infos.Add((info.Uid, info.Animated || NearOtherWalls(picture, info.Local)));
+            picture.Indices.Add(i);
         }
 
-        _keptLightSources.Update(_lights14, _light14Infos, _gameTiming.RealTime.TotalSeconds, _keptLight);
-        UpdateKeptLightWalls();
-        _keptLight.TakeBad(_keptLightBad);
-        KeptLightLastCells = 0;
+        _keptLightsOld.Clear();
+        foreach (var (grid, picture) in _keptLights) {
+            var few = picture.Lights.Count < KeptLightMinimum && grid != _currentLightEyeGrid;
+            if (picture.Lights.Count > 0 && !few && ScaleOf(picture.ToView) == 1) {
+                picture.LastUsed = _keptLightFrame;
+                continue;
+            }
+
+            _keptLightLive.AddRange(picture.Indices);
+            if (_keptLightFrame - picture.LastUsed > 240)
+                _keptLightsOld.Add(grid);
+        }
+
+        foreach (var grid in _keptLightsOld) {
+            _keptLights.Remove(grid, out var picture);
+            picture!.Target?.Dispose();
+        }
+    }
+
+    /// <summary>Whether another grid's walls, or a grid above this one, reach into a light</summary>
+    private bool NearOtherWalls(KeptLightPicture picture, in StaticLight local) {
+        if (_wallLayers.Count < 2)
+            return false;
+        // The soft edges look a little past the light
+        var box = KeptLightSources.BoxOf(local).Enlarged(1);
+        foreach (var other in _wallLayers) {
+            if (other == picture.Layer)
+                continue;
+            if (!Matrix3x2.Invert(other.ToView, out var fromView))
+                return true;
+            var near = BoundsOf(box, picture.ToView * fromView).Translated(new Vector2(0.5f));
+            var size = other.Occ!.Size;
+            var low = other.TileBox.BottomLeft;
+            var over = picture.Layer == null || other.Rank > picture.Layer.Rank;
+            int left = Math.Max((int)MathF.Floor(near.Left) - low.X, 0), right = Math.Min((int)MathF.Floor(near.Right) - low.X, size.X - 1);
+            int bottom = Math.Max((int)MathF.Floor(near.Bottom) - low.Y, 0), top = Math.Min((int)MathF.Floor(near.Top) - low.Y, size.Y - 1);
+            for (var y = bottom; y <= top; y++) {
+                var row = (size.Y - 1 - y) * size.X;
+                for (var x = left; x <= right; x++) {
+                    var tile = other.OccPixels[row + x];
+                    if (tile.R != 0 || tile.G != 0 || (over && tile.B != 0))
+                        return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private void UpdateKeptLights(KeptLightPicture picture, DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
+        Box2i area;
+        Vector2i size;
+        var unit = IconSize;
+        if (picture.Straight) {
+            var corner = KeptLightCorner(positionOffset);
+            area = new Box2i(FloorDiv(corner.X), FloorDiv(corner.Y),
+                FloorDiv(corner.X + targetSize.X - 1) + 1, FloorDiv(corner.Y + targetSize.Y - 1) + 1);
+            // One more than the view needs, as it's on part of a tile while gliding
+            size = new Vector2i((targetSize.X + IconSize - 1) / IconSize + 1, (targetSize.Y + IconSize - 1) / IconSize + 1);
+            unit *= _drawScale;
+        } else {
+            // Any turn of the view fits, so the size stays the same in a turn
+            var view = Box2.FromDimensions(-positionOffset, (Vector2)targetSize / IconSize);
+            var side = (int)MathF.Ceiling(view.Size.Length()) + 2;
+            size = new Vector2i(side, side);
+            Matrix3x2.Invert(picture.ToView * _camera, out var fromDrawn);
+            var middle = Vector2.Transform(view.Center, fromDrawn);
+            area = Box2i.FromDimensions(new Vector2i((int)MathF.Floor(middle.X - side / 2f + 0.5f), (int)MathF.Floor(middle.Y - side / 2f + 0.5f)), size);
+        }
+
+        if (picture.Target == null || picture.Cells.Size != size || picture.Unit != unit) {
+            picture.Target?.Dispose();
+            picture.Target = _clyde.CreateRenderTarget(size * unit, new(RenderTargetColorFormat.Rgba8), name: "Kept light");
+            picture.Unit = unit;
+            picture.Cells.Reset(size);
+        }
+
+        picture.Cells.Move(area);
+        var look = (_currentLightEyeMap, _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f, ShadowSoftness, LampSize, WallFade);
+        if (picture.Look != look) {
+            picture.Look = look;
+            picture.Cells.DropAll();
+        }
+
+        picture.Sources.Update(picture.Lights, picture.Infos, _gameTiming.RealTime.TotalSeconds, picture.Cells);
+        foreach (var i in picture.Sources.Live)
+            _keptLightLive.Add(picture.Indices[i]);
+        UpdateKeptLightWalls(picture);
+        picture.Cells.TakeBad(_keptLightBad);
         if (_keptLightBad.Count == 0)
             return;
 
         _keptLightBadPieces.Clear();
         foreach (var bad in _keptLightBad) {
-            _keptLight.Split(bad, _keptLightBadPieces);
+            picture.Cells.Split(bad, _keptLightBadPieces);
             KeptLightLastCells += bad.Width * bad.Height;
+            KeptLightCellsDrawn += bad.Width * bad.Height;
         }
 
-        KeptLightCellsDrawn += KeptLightLastCells;
         _keptLightHandle = handle;
-        handle.RenderInRenderTarget(_keptLightTarget, _drawKeptLightBad ??= DrawKeptLightBad, null);
+        _keptLightNow = picture;
+        handle.RenderInRenderTarget(picture.Target, _drawKeptLightBad ??= DrawKeptLightBad, null);
         _keptLightHandle = null;
         return;
 
@@ -127,66 +246,70 @@ internal sealed partial class DreamViewOverlay {
         new((int)MathF.Round(-positionOffset.X * IconSize), (int)MathF.Round(-positionOffset.Y * IconSize));
 
     /// <summary>Compares the walls the shader reads (the uploaded texture's pixels) when they were uploaded again</summary>
-    private void UpdateKeptLightWalls() {
-        var layer = _wallLayers.Count > 0 ? _wallLayers[0] : null;
+    private static void UpdateKeptLightWalls(KeptLightPicture picture) {
+        var layer = picture.Layer;
         var key = (layer, layer?.Occ, layer?.MaskKey ?? default, layer?.RowVersion ?? 0);
-        if (key == _keptLightWallKey)
+        if (key == picture.WallKey)
             return;
 
-        _keptLightWallKey = key;
+        picture.WallKey = key;
         if (layer == null) {
-            _keptLightWalls.Update(_keptLightWallTiles, default, _lights14, _keptLight);
-            _keptLightRows.Update(_keptLightRowTiles, default, _lights14, _keptLight);
+            picture.Walls.Update(picture.WallTiles, default, picture.Lights, picture.Cells);
+            picture.Rows.Update(picture.RowTiles, default, picture.Lights, picture.Cells);
             return;
         }
 
         var size = layer.Occ!.Size;
-        if (_keptLightWallTiles.Length < size.X * size.Y) {
-            _keptLightWallTiles = new bool[size.X * size.Y];
-            _keptLightRowTiles = new bool[size.X * size.Y];
+        if (picture.WallTiles.Length < size.X * size.Y) {
+            picture.WallTiles = new bool[size.X * size.Y];
+            picture.RowTiles = new bool[size.X * size.Y];
         }
 
         for (var y = 0; y < size.Y; y++) {
             var row = (size.Y - 1 - y) * size.X; // from the north
             for (var x = 0; x < size.X; x++) {
-                _keptLightWallTiles[y * size.X + x] = layer.OccPixels[row + x].R > 127;
-                _keptLightRowTiles[y * size.X + x] = layer.OccPixels[row + x].G > 127;
+                picture.WallTiles[y * size.X + x] = layer.OccPixels[row + x].R > 127;
+                picture.RowTiles[y * size.X + x] = layer.OccPixels[row + x].G > 127;
             }
         }
 
         var tiles = Box2i.FromDimensions(layer.TileBox.BottomLeft, size);
-        _keptLightWalls.Update(_keptLightWallTiles, tiles, _lights14, _keptLight);
-        _keptLightRows.Update(_keptLightRowTiles, tiles, _lights14, _keptLight);
+        picture.Walls.Update(picture.WallTiles, tiles, picture.Lights, picture.Cells);
+        picture.Rows.Update(picture.RowTiles, tiles, picture.Lights, picture.Cells);
     }
 
     private void DrawKeptLightBad() {
         var handle = _keptLightHandle!;
-        var target = _keptLightTarget!;
-        handle.SetTransform(CreateRenderTargetFlipMatrix(target.Size, Vector2.Zero));
+        var picture = _keptLightNow!;
+        var unit = picture.Unit;
+        handle.SetTransform(CreateRenderTargetFlipMatrix(picture.Target!.Size, Vector2.Zero));
         handle.UseShader(null);
         foreach (var (cells, at) in _keptLightBadPieces)
-            handle.DrawRect(Box2.FromDimensions(at * IconSize, cells.Size * IconSize), Color.Black);
+            handle.DrawRect(Box2.FromDimensions(at * unit, cells.Size * unit), Color.Black);
 
-        foreach (var i in _keptLightSources.Kept) {
-            var light = _lights14[i];
+        _keptLightLayer.Clear();
+        if (picture.Layer != null)
+            _keptLightLayer.Add(picture.Layer);
+        foreach (var i in picture.Sources.Kept) {
+            var light = picture.Lights[i];
             var extent = light.Range + StaticLight.Ring;
-            var quad = Box2.FromDimensions((light.Center - new Vector2(extent)) * IconSize, new Vector2(2 * extent * IconSize));
+            var quad = Box2.FromDimensions((light.Center - new Vector2(extent)) * unit, new Vector2(2 * extent * unit));
             ShaderInstance? shader = null;
             foreach (var (cells, at) in _keptLightBadPieces) {
-                var piece = new Box2(cells.Left * IconSize, cells.Bottom * IconSize, cells.Right * IconSize, cells.Top * IconSize);
+                var piece = new Box2(cells.Left * unit, cells.Bottom * unit, cells.Right * unit, cells.Top * unit);
                 var part = piece.Intersect(quad);
                 if (part.Width <= 0 || part.Height <= 0)
                     continue;
 
                 if (shader == null) {
                     shader = NextLight14Shader(false);
-                    SetLight14(shader, light);
+                    SetLight14(shader, light, _keptLightLayer, unit);
                     handle.UseShader(shader);
                 }
 
                 var from = (part.BottomLeft - quad.BottomLeft) / quad.Size;
                 var to = (part.TopRight - quad.BottomLeft) / quad.Size;
-                handle.DrawTextureRectRegion(Texture.White, part.Translated((Vector2)(at * IconSize) - piece.BottomLeft), null,
+                handle.DrawTextureRectRegion(Texture.White, part.Translated((Vector2)(at * unit) - piece.BottomLeft), null,
                     new UIBox2(from.X, 1 - to.Y, to.X, 1 - from.Y));
                 KeptLightQuads++;
             }
@@ -195,29 +318,77 @@ internal sealed partial class DreamViewOverlay {
         handle.UseShader(null);
     }
 
-    /// <summary>Copies the view's part of the kept picture and adds the lights that aren't in it</summary>
+    /// <summary>Copies the view's part of the kept pictures and adds the lights that aren't in them</summary>
     private void ComposeKeptLights(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
-        var corner = KeptLightCorner(positionOffset);
-        var view = Box2.FromDimensions(corner, targetSize);
-        var size = _keptLightTarget!.Size;
-        _keptLightPieces.Clear();
-        _keptLight.Split(_keptLight.Area, _keptLightPieces);
-        handle.SetTransform(CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero));
         _keptLightShader ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineLightKept).InstanceUnique();
-        handle.UseShader(_keptLightShader);
-        foreach (var (cells, at) in _keptLightPieces) {
-            var piece = new Box2(cells.Left * IconSize, cells.Bottom * IconSize, cells.Right * IconSize, cells.Top * IconSize);
-            var part = piece.Intersect(view);
-            if (part.Width <= 0 || part.Height <= 0)
+        foreach (var picture in _keptLights.Values) {
+            if (picture.LastUsed != _keptLightFrame || picture.Sources.Kept.Count == 0)
                 continue;
-            var from = part.BottomLeft - piece.BottomLeft + at * IconSize;
-            handle.DrawTextureRectRegion(_keptLightTarget.Texture, part.Translated(-(Vector2)corner), null,
-                new UIBox2(from.X, size.Y - from.Y - part.Height, from.X + part.Width, size.Y - from.Y));
+            if (picture.Straight)
+                DrawKeptLightStraight(picture, handle, targetSize, positionOffset);
+            else
+                DrawKeptLightTurned(picture, handle, targetSize, positionOffset);
         }
 
         SetLight14Transform(handle, targetSize, positionOffset);
-        foreach (var i in _keptLightSources.Live)
+        foreach (var i in _keptLightLive)
             DrawLight14(handle, _lights14[i], positionOffset);
+        handle.UseShader(null);
+    }
+
+    private void DrawKeptLightStraight(KeptLightPicture picture, DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
+        var corner = KeptLightCorner(positionOffset) * _drawScale;
+        var pixels = targetSize * _drawScale;
+        handle.SetTransform(CreateRenderTargetFlipMatrix(pixels, Vector2.Zero));
+        handle.UseShader(_keptLightShader);
+        DrawKeptLightPieces(picture, handle, Box2.FromDimensions(corner, pixels), corner);
+    }
+
+    private void DrawKeptLightPieces(KeptLightPicture picture, DrawingHandleWorld handle, Box2 view, Vector2i corner) {
+        var unit = picture.Unit;
+        var size = picture.Target!.Size;
+        _keptLightPieces.Clear();
+        picture.Cells.Split(picture.Cells.Area, _keptLightPieces);
+        foreach (var (cells, at) in _keptLightPieces) {
+            var piece = new Box2(cells.Left * unit, cells.Bottom * unit, cells.Right * unit, cells.Top * unit);
+            var part = piece.Intersect(view);
+            if (part.Width <= 0 || part.Height <= 0)
+                continue;
+            var from = part.BottomLeft - piece.BottomLeft + at * unit;
+            handle.DrawTextureRectRegion(picture.Target.Texture, part.Translated(-(Vector2)corner), null,
+                new UIBox2(from.X, size.Y - from.Y - part.Height, from.X + part.Width, size.Y - from.Y));
+        }
+    }
+
+    /// <summary>Another grid's picture: put back in one piece first, or the seams would show where it wraps round</summary>
+    private void DrawKeptLightTurned(KeptLightPicture picture, DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
+        var whole = _renderTargetPool.RentFiltered(picture.Target!.Size);
+        _renderTargetPool.ReturnAtEndOfFrame(whole);
+        _keptLightHandle = handle;
+        _keptLightNow = picture;
+        handle.RenderInRenderTarget(whole, _drawKeptLightWhole ??= DrawKeptLightWhole, Color.Black);
+        _keptLightHandle = null;
+
+        if (_keptLightTurnedShader == null) {
+            _keptLightTurnedShader = _protoManager.Index<ShaderPrototype>(OdShaderId.EngineLightKept).InstanceUnique();
+            _keptLightTurnedShader.SetParameter("freeVertex", true);
+        }
+
+        var area = picture.Cells.Area;
+        handle.SetTransform(ToTarget(GridPixelMatrix(picture.ToView * _camera, positionOffset, IconSize) *
+                                     CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
+        handle.UseShader(_keptLightTurnedShader);
+        handle.DrawTextureRect(whole.Texture, Box2.FromDimensions((area.BottomLeft + positionOffset) * IconSize, (Vector2)area.Size * IconSize));
+        KeptLightTurned++;
+    }
+
+    private void DrawKeptLightWhole() {
+        var handle = _keptLightHandle!;
+        var picture = _keptLightNow!;
+        var corner = picture.Cells.Area.BottomLeft * picture.Unit;
+        handle.SetTransform(CreateRenderTargetFlipMatrix(picture.Target!.Size, Vector2.Zero));
+        handle.UseShader(_keptLightShader);
+        DrawKeptLightPieces(picture, handle, Box2.FromDimensions(corner, picture.Target.Size), corner);
         handle.UseShader(null);
     }
 
@@ -226,7 +397,7 @@ internal sealed partial class DreamViewOverlay {
     private IRenderTexture? _keptLightCheckA, _keptLightCheckB;
     private bool _keptLightChecked;
 
-    public static long KeptLightVerified, KeptLightDiffer, KeptLightOff1, KeptLightPixels;
+    public static long KeptLightVerified, KeptLightDiffer, KeptLightOff1, KeptLightOff16, KeptLightPixels;
     public static int KeptLightWorst;
     public static string? KeptLightLastDiffer;
 
@@ -234,11 +405,12 @@ internal sealed partial class DreamViewOverlay {
     public static Action<Image<Rgba32>, Image<Rgba32>>? KeptLightDump;
 
     private void DrawKeptLightCheck(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
-        if (_keptLightCheckA == null || _keptLightCheckA.Size != targetSize) {
+        var pixels = targetSize * _drawScale;
+        if (_keptLightCheckA == null || _keptLightCheckA.Size != pixels) {
             _keptLightCheckA?.Dispose();
             _keptLightCheckB?.Dispose();
-            _keptLightCheckA = _clyde.CreateRenderTarget(targetSize, new(RenderTargetColorFormat.Rgba8), name: "Kept light check A");
-            _keptLightCheckB = _clyde.CreateRenderTarget(targetSize, new(RenderTargetColorFormat.Rgba8), name: "Kept light check B");
+            _keptLightCheckA = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba8), name: "Kept light check A");
+            _keptLightCheckB = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba8), name: "Kept light check B");
         }
 
         handle.RenderInRenderTarget(_keptLightCheckA, () => ComposeKeptLights(handle, targetSize, positionOffset), Color.Black);
@@ -255,7 +427,7 @@ internal sealed partial class DreamViewOverlay {
         // The two can come back in either order
         Image<Rgba32>? kept = null, full = null;
         var cells = KeptLightLastCells;
-        var live = _keptLightSources.Live.Count;
+        var live = _keptLightLive.Count;
         _keptLightCheckA!.CopyPixelsToMemory<Rgba32>(image => {
             kept = image;
             Compare();
@@ -291,6 +463,8 @@ internal sealed partial class DreamViewOverlay {
             off++;
             if (d > 1)
                 over++;
+            if (d > 16)
+                KeptLightOff16++;
             if (d <= worst)
                 continue;
             worst = d;
