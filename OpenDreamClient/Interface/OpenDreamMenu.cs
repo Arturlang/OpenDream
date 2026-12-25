@@ -309,10 +309,10 @@ public sealed class OpenDreamMenu {
         AddSeparator("opendream_sep1");
         AddToggle("opendream_vsync", "VSync", Robust.Shared.CVars.DisplayVSync);
         AddToggle("opendream_smoothrotate", "Smooth rotations", OpenDreamCVars.SmoothRotate);
-        // Screen pixels for each map pixel at most. High goes up to the window's own size.
+        // Screen pixels for each map pixel at most, never more than the window has
         AddChoice("opendream_smoothquality", "Smooth rotation quality", OpenDreamCVars.SmoothRotateMaxScale, TopId,
-            ("opendream_smoothquality_low", "Low", 1), ("opendream_smoothquality_normal", "Normal", 2),
-            ("opendream_smoothquality_high", "High", 4));
+            ("opendream_smoothquality_1", "1x resolution", 1), ("opendream_smoothquality_2", "2x resolution", 2),
+            ("opendream_smoothquality_4", "4x resolution", 4));
         AddToggle("opendream_lightfx_bloom", "Bloom", OpenDreamCVars.LightBloom);
         // UI-43: wrong letters from the GPU glyph cache on some drivers (an AMD card); the engine's web cvar, by name.
         // The official engine has no such cvar.
