@@ -71,6 +71,41 @@ def run_shiphold(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+def run_shipjitter(case, golden, odh, Probe, ProbeError):
+    """The player's sprite stays on the same pixel of the screen while they walk on a ship that flies"""
+    fails = []
+    p = _start(odh, Probe)
+    try:
+        p.set_cvar("opendream.engine_lighting", "false")
+        p.command("board 18 20")
+        p.command("fps 60")
+        for smooth in ("false", "true"):
+            p.set_cvar("opendream.smooth_rotate", smooth)
+            for motion in ("0 0 0", "1.7 0.9 0", "1.7 0.9 25"):
+                p.command("pose 25 25 17")
+                p.command("board 18 20")
+                p.command(f"motion {motion}")
+                p.command("patrol 14 4")
+                p.framewatch(4)
+                p.framedump(110, 110)
+                places = {}
+                for f in sorted((p.dir / "framedump").glob("*.png")):
+                    img = np.asarray(Image.open(f).convert("RGB")).astype(np.int16)
+                    ys, xs = np.nonzero((np.abs(img - 255).max(axis=2) < 12))
+                    if len(xs):
+                        at = round(float(xs.mean())), round(float(ys.mean()))
+                        places[at] = places.get(at, 0) + 1
+                label = f"smooth {smooth}, motion {motion}"
+                print(f"  {case}: {label}: the player's places on the screen and frames in each {places}")
+                if len(places) != 1:
+                    fails.append(f"{case}: {label}: the player is at {len(places)} places on the screen: {places}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        _reset(p)
+    return fails
+
+
 def run_shiplist(case, golden, odh, Probe, ProbeError):
     """The kept sprite list with a ship in view, checked against sprites made again in every frame, while the ship flies and
     things change on it and on the station. SHIPLIST_BREAK=1 makes the list miss changes, which has to fail."""
@@ -113,7 +148,8 @@ def run_shiplist(case, golden, odh, Probe, ProbeError):
 
 def run_shiplightkept(case, golden, odh, Probe, ProbeError):
     """The kept light pictures against a full redraw in every frame while the ship flies over a lit station. The eye grid's
-    own picture has to be the same. The other grid's is turned, which may move a hard edge by a part of a pixel."""
+    own picture has to be the same. The other grid's is turned, which may move a hard edge by a part of a pixel. With smooth
+    rotations the lights near the ship are enlarged, which softens their edges."""
     fails = []
     p = _start(odh, Probe)
     try:
@@ -144,7 +180,7 @@ def run_shiplightkept(case, golden, odh, Probe, ProbeError):
                     label = f"smooth {smooth}, {'world' if camera else 'ship'} up, {where}"
                     print(f"  {case}: {label}: {s['verified']} frames compared, {turned} turned pictures, worst {s['worst']}, "
                           f"pixels over 16: {share:.5%}, fallback {s['fallback']}")
-                    if s["verified"] < 20 or s["fallback"] or share > 0.0005 or (not turned and s["worst"] > 1):
+                    if s["verified"] < 20 or s["fallback"] or share > (0.0025 if smooth == "true" else 0.0005) or (not turned and smooth == "false" and s["worst"] > 1):
                         fails.append(f"{case}: {label}: {s}")
                     if not turned and where.startswith("board"):
                         fails.append(f"{case}: {label}: the station's light isn't kept")

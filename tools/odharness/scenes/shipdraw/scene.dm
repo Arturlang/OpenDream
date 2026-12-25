@@ -10,6 +10,7 @@
 //  letgo(): lets go of it
 //  lamps(ship, station): two lamps on board and two on the station, or many small ones when station is 2
 //  act(name): changes one thing, see below
+//  fps(n): client.fps
 //  patrol(n, delay): n steps round on the deck, one every delay ticks
 
 #define LIGHTING_PLANE 10
@@ -226,6 +227,10 @@ var/list/small_lamps = list()
 			else
 				new /turf/station/wall(T)
 	world.log << "act [name]"
+
+/mob/verb/fps(n as num)
+	client.fps = n
+	world.log << "fps [n]"
 
 /mob/verb/patrol(n as num, delay as num)
 	set waitfor = FALSE

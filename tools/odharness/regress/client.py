@@ -10359,6 +10359,7 @@ import shipdraw_cases  # noqa: E402
 CASES["shiphold"] = lambda case, golden: shipdraw_cases.run_shiphold(case, golden, odh, Probe, ProbeError)
 CASES["shiplightkept"] = lambda case, golden: shipdraw_cases.run_shiplightkept(case, golden, odh, Probe, ProbeError)
 CASES["shiplist"] = lambda case, golden: shipdraw_cases.run_shiplist(case, golden, odh, Probe, ProbeError)
+CASES["shipjitter"] = lambda case, golden: shipdraw_cases.run_shipjitter(case, golden, odh, Probe, ProbeError)
 CASES["shipbackdrop"] = lambda case, golden: shipdraw_cases.run_shipbackdrop(case, golden, odh, Probe, ProbeError)
 import lightpace_cases  # noqa: E402
 import throw_cases  # noqa: E402
