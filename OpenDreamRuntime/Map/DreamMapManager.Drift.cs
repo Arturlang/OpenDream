@@ -533,6 +533,8 @@ public sealed partial class DreamMapManager {
                     return false;
                 // Open on the axis that isn't shut: it runs on there
                 body.Open = new Vector2i((dir & 12) == 0 ? ahead.X : from.X, (dir & 3) == 0 ? ahead.Y : from.Y);
+                if (!OpenRunOn(body, dir, way))
+                    return false;
                 Block(body, dir);
                 return false;
             }
@@ -581,6 +583,23 @@ public sealed partial class DreamMapManager {
     private static Vector2i Farther(DriftBody body, Vector2i a, Vector2i b) => new(
         body.Vel.X < 0 ? Math.Min(a.X, b.X) : Math.Max(a.X, b.X),
         body.Vel.Y < 0 ? Math.Min(a.Y, b.Y) : Math.Max(a.Y, b.Y));
+
+    /// <summary>Lets in the tile a run-on along a block goes into, else it ended at its tile's centre. False: it ended
+    /// in DM.</summary>
+    private bool OpenRunOn(DriftBody body, int dir, Vector2 way) {
+        if ((dir & 12) != 0 && (dir & 3) != 0)
+            return true;
+        var step = (dir & 12) == 0 ? new Vector2i(MathF.Sign(body.Vel.X), 0) : new Vector2i(0, MathF.Sign(body.Vel.Y));
+        var end = body.Pos + body.Vel * StopTicks / TickRate;
+        var open = new Vector2(body.Open.X, body.Open.Y);
+        if (step == Vector2i.Zero || Vector2.Dot(end - open, new Vector2(step.X, step.Y)) <= AheadSlack)
+            return true;
+        var side = step.X > 0 ? 4 : step.X < 0 ? 8 : step.Y > 0 ? 1 : 2;
+        var asked = AskAhead(body, body.Open + step, side, way, "od_drift_ahead");
+        if (asked == AheadAnswer.Open)
+            body.Open += step;
+        return asked != AheadAnswer.Ended;
+    }
 
     /// <summary>Blocked at an angle: dir becomes the way that is shut. False: it ended in DM.</summary>
     private bool ShutAxis(DriftBody body, Vector2i from, Vector2i ahead, Vector2 way, ref int dir) {

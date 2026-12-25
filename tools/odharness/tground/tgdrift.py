@@ -608,6 +608,9 @@ def judge_zgwall(text, lines, fails):
             fails.append(f"zgwall: {mode} {name}: pulled {back * 32:.1f} px back along the wall")
         if down > PX and name != "straight along thin windows":
             fails.append(f"zgwall: {mode} {name}: pulled {down * 32:.1f} px off the wall")
+        # A stop that happens to end on a tile centre looks the same as being centred there
+        if mode != "gr" and name.endswith("then into wall") and abs(x1 - round(x1)) < 0.002:
+            fails.append(f"zgwall: {mode} {name}: rests on the tile's centre {x1:.3f}")
         if jump > max(tick, 5 / 20 if "drift" in name else 0) * 1.1 + 0.01:
             fails.append(f"zgwall: {mode} {name}: a step of {jump:.3f} along the wall in a tick (a tick is {tick:.3f})")
         ref = parts.get(("gr", name))
