@@ -135,6 +135,18 @@
 	regress_log("side, under the obj", place(V))
 	od_drift_stop(V)
 
+	// The same beside an obj the game lets it past (a thin window on another edge): the offset stays
+	new /obj/body(locate(36, 31, 1))
+	var/obj/body/thin/V2 = new(locate(32, 30, 1))
+	od_drift(V2, 0, 2)
+	sleep(world.tick_lag * 2)
+	od_drift_stop(V2)
+	sleep(world.tick_lag * 4)
+	od_drift(V2, 4, 0)
+	sleep(world.tick_lag * 18)
+	regress_log("side, past a thin window", place(V2))
+	od_drift_stop(V2)
+
 	// A walk with no momentum (Trail) asks the tile ahead at contact (its front edge at the tile's edge), not up to
 	// a tile before: a crate it bumps is pushed from too far
 	new /obj/body(locate(10, 3, 1))
@@ -235,6 +247,9 @@
 	sleep(world.tick_lag * 2)
 	regress_log("on from there, 2 ticks", place(J))
 	od_drift_stop(J, 0, 1)
+
+/obj/body/thin/od_drift_ahead(turf/T, Dir)
+	return FALSE
 
 /obj/body/asker
 	var/asked_at

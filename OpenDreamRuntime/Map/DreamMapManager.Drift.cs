@@ -986,8 +986,13 @@ public sealed partial class DreamMapManager {
             if (other == movable || other is DreamObjectMob)
                 continue;
             using var density = other.GetVariable("density");
-            if (density.IsTruthy())
-                return true;
+            if (!density.IsTruthy())
+                continue;
+
+            // A thin window on another edge of that tile isn't in the way, and only the game knows
+            var dir = (dx > 0 ? 4 : dx < 0 ? 8 : 0) | (dy > 0 ? 1 : dy < 0 ? 2 : 0);
+            using var shut = EngineMoveProc(movable, "od_drift_ahead", new DreamValue(cell.Turf), new DreamValue(dir));
+            return shut.IsTruthy();
         }
 
         return false;

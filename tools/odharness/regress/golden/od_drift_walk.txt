@@ -14,6 +14,7 @@ trail, stop now	5.8,38 loc 6,38 v 0,0
 trail, slower at once	10.65,38 loc 11,38 v 1,0
 side, rest north	26,30.4 loc 26,30 v 0,0
 side, under the obj	29.6,30 loc 30,30 v 4,0
+side, past a thin window	35.6,30.4 loc 36,30 v 4,0
 trail, asked at	8.67
 trail, stopped at	9,3 still
 drift, asked at	8.67
