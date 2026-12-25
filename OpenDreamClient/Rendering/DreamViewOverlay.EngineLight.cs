@@ -54,6 +54,8 @@ internal sealed partial class DreamViewOverlay {
         public readonly List<Vector2i> RowOrder = new();
         public int RowNext;
         public bool RowsMade;
+        /// <summary>Steps when a tile starts or stops being filled</summary>
+        public int RowVersion;
         public byte[] MaskBits = Array.Empty<byte>(), LastMaskBits = Array.Empty<byte>();
         public bool UseMask;
         public int ScanEpoch = -1, LastMaskVersion = -2;
@@ -419,6 +421,7 @@ internal sealed partial class DreamViewOverlay {
 
         _lightOpaqueMovables.Clear();
         CollectWallLayers();
+        UpdateWallRows();
         UpdateFov(eyeTile);
         CollectDynamicLights(mapId);
         CollectLights14(mapId);

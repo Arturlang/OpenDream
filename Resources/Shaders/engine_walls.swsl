@@ -148,13 +148,13 @@ highp vec2 cornerEnd(highp vec2 a, highp vec2 c) {
 
 // If 1, walls are only lit or seen through their open sides
 uniform highp float wallSides;
-// 1: a clear tile between two walls (a 1-tile window or door) takes the light of its open sides too, as the walls
+// 1: windows and doors in a row of walls take the light of their open sides too, as the walls
 uniform highp float gapSides;
 // If 1, static lights fade out towards the far side of a wall like in the tg look, instead of lighting it evenly
 uniform highp float wallFade;
 
 bool gapTile(highp float k, highp vec2 t) {
-    return (opaqueTile(k, t - vec2(1.0, 0.0)) && opaqueTile(k, t + vec2(1.0, 0.0))) ||
+    return tileKind(k, t).g > 0.5 || (opaqueTile(k, t - vec2(1.0, 0.0)) && opaqueTile(k, t + vec2(1.0, 0.0))) ||
         (opaqueTile(k, t - vec2(0.0, 1.0)) && opaqueTile(k, t + vec2(0.0, 1.0)));
 }
 
@@ -270,12 +270,12 @@ highp float freeWay(highp vec2 p, highp vec2 dir, highp float size, highp vec4 w
 }
 
 // The share of a line through a that sees the same place on a line through b. Low and high are how far each line goes
-// back and on. Bisects for the edge as averaging shows steps. hard: a and b alone. gap: how far apart it looks at first
-// (of 2), what's narrower can be missed.
+// back and on. Bisects for the edge as averaging shows steps. hard: a and b alone. fine: finds what half of a half sees.
 highp float seenSpan(highp vec2 a, highp vec2 aLow, highp vec2 aHigh, highp vec2 b, highp vec2 bLow, highp vec2 bHigh,
-        highp vec4 walk, bool plain, bool hard, highp float gap) {
+        highp vec4 walk, bool plain, bool hard, bool fine) {
     highp float total = 0.0;
     highp float lo = -1.0;
+    highp float hi = 0.0;
     highp float seenLo = 0.0;
     highp float seenHi = 0.0;
     highp vec2 change = vec2(0.0);
@@ -288,13 +288,18 @@ highp float seenSpan(highp vec2 a, highp vec2 aLow, highp vec2 aHigh, highp vec2
         if (i == 0) {
             seenLo = v;
         } else if (halvings == 0) {
-            if (v == seenLo) {
-                total += v * gap;
-                lo = t;
-            } else {
+            if (v != seenLo) {
                 seenHi = v;
+                hi = t;
                 change = vec2(lo, t);
                 halvings = 1;
+            } else if (fine && v < 0.5 && t - lo > 0.75) {
+                // Nothing at both ends, there can be a sliver between them
+                t = lo + 0.5;
+                continue;
+            } else {
+                total += v * (hi - lo);
+                lo = hi;
             }
         } else {
             if (v == seenLo)
@@ -304,15 +309,20 @@ highp float seenSpan(highp vec2 a, highp vec2 aLow, highp vec2 aHigh, highp vec2
             halvings++;
             if (halvings > 6) {
                 highp float at = (change.x + change.y) * 0.5;
-                total += (at - lo) * seenLo + (lo + gap - at) * seenHi;
-                lo += gap;
+                total += (at - lo) * seenLo + (hi - at) * seenHi;
+                lo = hi;
                 seenLo = seenHi;
                 halvings = 0;
             }
         }
         if (lo > 0.99)
             break;
-        t = halvings > 0 ? (change.x + change.y) * 0.5 : lo + gap;
+        if (halvings > 0) {
+            t = (change.x + change.y) * 0.5;
+        } else {
+            hi = lo < -0.75 || abs(lo) < 0.25 ? lo + 1.0 : lo + 0.5;
+            t = hi;
+        }
     }
     return (total + (1.0 - lo) * seenLo) * 0.5;
 }
@@ -326,7 +336,7 @@ highp float seenLine(highp vec2 a, highp vec2 b, highp float size, highp float s
     highp vec4 way = vec4(0.0); // for a and b, in both directions along n
     if (!hard)
         way = vec4(freeWay(a, -n, size, walk), freeWay(a, n, size, walk), freeWay(b, -n, spread, walk), freeWay(b, n, spread, walk));
-    return seenSpan(a, n * way.x, n * way.y, b, n * way.z, n * way.w, walk, plain, hard, 1.0);
+    return seenSpan(a, n * way.x, n * way.y, b, n * way.z, n * way.w, walk, plain, hard, false);
 }
 
 // How much of the light reaches b past the walls of the given grids. Walls use their open sides or blend their corners.

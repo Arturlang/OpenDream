@@ -84,7 +84,6 @@ internal sealed partial class DreamViewOverlay {
         _probeFovTile = eyeTile.GridIndices;
         var low = eyeTile.GridIndices - _tileInfoEyeIndex;
         _fovArea = Box2.FromDimensions(new Vector2(low.X - 0.5f, low.Y - 0.5f), new Vector2(_tileInfo.GetLength(0), _tileInfo.GetLength(1)));
-        UpdateWallRows();
         _fovReady = true;
     }
 

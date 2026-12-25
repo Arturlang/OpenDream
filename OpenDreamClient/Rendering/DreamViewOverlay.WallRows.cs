@@ -4,8 +4,8 @@ using SixLabors.ImageSharp.PixelFormats;
 
 namespace OpenDreamClient.Rendering;
 
-// Windows and doors in a row of walls, which the Line of sight shading shows whole like the walls. The client doesn't know
-// what's dense, so it looks for icons that fill a tile between two walls.
+// Windows and doors in a row of walls, which Line of sight shows whole and cast shadows don't cut, like the walls. The client
+// doesn't know what's dense, so it looks for icons that fill a tile between two walls.
 internal sealed partial class DreamViewOverlay {
     /// <summary>The longest run of windows between two walls</summary>
     private const int WallRowReach = 7;
@@ -16,6 +16,8 @@ internal sealed partial class DreamViewOverlay {
     private readonly Dictionary<Vector2i, bool> _oldRows = new();
 
     private void UpdateWallRows() {
+        if (!SightRaysOn && !(EngineLightOn && Look14))
+            return;
         foreach (var (uid, layer) in _lightLayers) {
             if (!_wallLayers.Contains(layer))
                 continue;
@@ -66,6 +68,7 @@ internal sealed partial class DreamViewOverlay {
         ref var pixel = ref layer.OccPixels[at.Y * size.X + at.X];
         pixel.G = filled ? (byte)255 : (byte)0;
         layer.Occ.SetSubImage<Rgba32>(at, Vector2i.One, layer.OccPixels.AsSpan(at.Y * size.X + at.X, 1));
+        layer.RowVersion++;
         RequestRedraw("wall row");
     }
 

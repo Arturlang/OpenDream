@@ -15,7 +15,8 @@ namespace OpenDreamClient.Rendering;
 internal sealed partial class DreamViewOverlay {
     private readonly KeptLightCells _keptLight = new();
     private readonly KeptLightSources _keptLightSources = new();
-    private readonly KeptLightWalls _keptLightWalls = new();
+    // The windows and doors between walls change the light too
+    private readonly KeptLightWalls _keptLightWalls = new(), _keptLightRows = new();
     private readonly List<(EntityUid Uid, bool Animated)> _light14Infos = new();
     private readonly List<Box2i> _keptLightBad = new();
     private readonly List<(Box2i Cells, Vector2i At)> _keptLightBadPieces = new(), _keptLightPieces = new();
@@ -24,8 +25,8 @@ internal sealed partial class DreamViewOverlay {
     private Action? _drawKeptLightBad;
     private DrawingHandleWorld? _keptLightHandle;
     private (EntityUid Grid, MapId Map, int IconSize, float Soft, float LightSoft, bool WallFade)? _keptLightLook;
-    private bool[] _keptLightWallTiles = Array.Empty<bool>();
-    private (LightLayer? Layer, OwnedTexture? Occ, (Box2i, Box2i, int, int, bool, bool) Key) _keptLightWallKey;
+    private bool[] _keptLightWallTiles = Array.Empty<bool>(), _keptLightRowTiles = Array.Empty<bool>();
+    private (LightLayer? Layer, OwnedTexture? Occ, (Box2i, Box2i, int, int, bool, bool) Key, int Rows) _keptLightWallKey;
 
     /// <summary>Test probe counters: frames from the kept picture, cells drawn into it, lights drawn into it and on top</summary>
     public static long KeptLightFrames, KeptLightCellsDrawn, KeptLightQuads, KeptLightLive;
@@ -128,26 +129,34 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Compares the walls the shader reads (the uploaded texture's pixels) when they were uploaded again</summary>
     private void UpdateKeptLightWalls() {
         var layer = _wallLayers.Count > 0 ? _wallLayers[0] : null;
-        var key = (layer, layer?.Occ, layer?.MaskKey ?? default);
+        var key = (layer, layer?.Occ, layer?.MaskKey ?? default, layer?.RowVersion ?? 0);
         if (key == _keptLightWallKey)
             return;
 
         _keptLightWallKey = key;
         if (layer == null) {
             _keptLightWalls.Update(_keptLightWallTiles, default, _lights14, _keptLight);
+            _keptLightRows.Update(_keptLightRowTiles, default, _lights14, _keptLight);
             return;
         }
 
         var size = layer.Occ!.Size;
-        if (_keptLightWallTiles.Length < size.X * size.Y)
+        if (_keptLightWallTiles.Length < size.X * size.Y) {
             _keptLightWallTiles = new bool[size.X * size.Y];
-        for (var y = 0; y < size.Y; y++) {
-            var row = (size.Y - 1 - y) * size.X; // from the north
-            for (var x = 0; x < size.X; x++)
-                _keptLightWallTiles[y * size.X + x] = layer.OccPixels[row + x].R > 127;
+            _keptLightRowTiles = new bool[size.X * size.Y];
         }
 
-        _keptLightWalls.Update(_keptLightWallTiles, Box2i.FromDimensions(layer.TileBox.BottomLeft, size), _lights14, _keptLight);
+        for (var y = 0; y < size.Y; y++) {
+            var row = (size.Y - 1 - y) * size.X; // from the north
+            for (var x = 0; x < size.X; x++) {
+                _keptLightWallTiles[y * size.X + x] = layer.OccPixels[row + x].R > 127;
+                _keptLightRowTiles[y * size.X + x] = layer.OccPixels[row + x].G > 127;
+            }
+        }
+
+        var tiles = Box2i.FromDimensions(layer.TileBox.BottomLeft, size);
+        _keptLightWalls.Update(_keptLightWallTiles, tiles, _lights14, _keptLight);
+        _keptLightRows.Update(_keptLightRowTiles, tiles, _lights14, _keptLight);
     }
 
     private void DrawKeptLightBad() {
