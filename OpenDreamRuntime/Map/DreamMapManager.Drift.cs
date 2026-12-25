@@ -529,7 +529,10 @@ public sealed partial class DreamMapManager {
             if (asked == AheadAnswer.Ended)
                 return false;
             if (asked == AheadAnswer.Blocked) {
-                body.Open = from;
+                if ((dir & (dir - 1)) != 0 && !ShutAxis(body, from, ahead, way, ref dir))
+                    return false;
+                // Open on the axis that isn't shut: it runs on there
+                body.Open = new Vector2i((dir & 12) == 0 ? ahead.X : from.X, (dir & 3) == 0 ? ahead.Y : from.Y);
                 Block(body, dir);
                 return false;
             }
@@ -578,6 +581,29 @@ public sealed partial class DreamMapManager {
     private static Vector2i Farther(DriftBody body, Vector2i a, Vector2i b) => new(
         body.Vel.X < 0 ? Math.Min(a.X, b.X) : Math.Max(a.X, b.X),
         body.Vel.Y < 0 ? Math.Min(a.Y, b.Y) : Math.Max(a.Y, b.Y));
+
+    /// <summary>Blocked at an angle: dir becomes the way that is shut. False: it ended in DM.</summary>
+    private bool ShutAxis(DriftBody body, Vector2i from, Vector2i ahead, Vector2 way, ref int dir) {
+        var x = AskAhead(body, new Vector2i(ahead.X, from.Y), dir & 12, way, "od_drift_ahead");
+        if (x == AheadAnswer.Ended)
+            return false;
+        var y = AskAhead(body, new Vector2i(from.X, ahead.Y), dir & 3, way, "od_drift_ahead");
+        if (y == AheadAnswer.Ended)
+            return false;
+
+        if (x == AheadAnswer.Blocked && y == AheadAnswer.Blocked)
+            return true;
+        if (x == y) {
+            // Only the corner tile is shut: the axis that is less far past its tile's centre stops
+            var pastX = (body.Pos.X - from.X) * MathF.Sign(body.Vel.X);
+            var pastY = (body.Pos.Y - from.Y) * MathF.Sign(body.Vel.Y);
+            dir &= pastX < pastY ? 12 : 3;
+        } else {
+            dir &= x == AheadAnswer.Blocked ? 12 : 3;
+        }
+
+        return true;
+    }
 
     private enum AheadAnswer { Open, Blocked, Ended }
 

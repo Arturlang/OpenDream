@@ -83,6 +83,11 @@
 	od_drift(E, 4, 0.2)
 	sleep(world.tick_lag * 20)
 	regress_log("wall, angle", place(E))
+	// Again from there, off its row: both axes pass the tile's centre in one tick, only the wall's is shut
+	new /turf/wall(locate(23, 26, 1))
+	od_drift(E, 4, 2)
+	sleep(world.tick_lag * 6)
+	regress_log("wall, angle again", place(E))
 
 	// Stopped by the game in its step into 6 (at 5.6): it runs on two ticks (to 6) as any stop where it is. It halted
 	// at 5.6 (taken for a step by other code), the client a little ahead stepped back (tg jetpack let go)
