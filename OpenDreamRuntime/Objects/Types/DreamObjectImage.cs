@@ -36,7 +36,51 @@ public sealed class DreamObjectImage : DreamObject {
     // A mutable_appearance's filters are in its appearance too, so they go with it into overlays and appearance
     private DreamList Filters => _filters ??= new DreamFilterList(ObjectTree.List.ObjectDefinition, this);
     public readonly bool IsMutableAppearance;
-    public MutableAppearance? MutableAppearance;
+
+    /// <summary>The look of a mutable_appearance. Read it for the one use only: see <see cref="PackLook"/>.</summary>
+    public MutableAppearance? MutableAppearance {
+        get {
+            if (_sharedLook == null)
+                return _look;
+
+            _look = MutableAppearance.GetCopy(_sharedLook);
+            _sharedLook = null;
+            return _look;
+        }
+        private set {
+            _look = value;
+            _sharedLook = null;
+        }
+    }
+
+    private MutableAppearance? _look;
+    // In place of _look: other objects have it too, so it never changes
+    private MutableAppearance? _sharedLook;
+
+    /// <summary>Objects with the same look share it until something reads it: games keep hundreds of thousands of them</summary>
+    internal void PackLook(Memory.MemoryPacker.Seen seen) {
+        var look = _look ?? _sharedLook;
+        if (look == null)
+            return;
+
+        ref var twin = ref seen.FindLook(look);
+        var twinLook = twin?._look ?? twin?._sharedLook;
+        if (twin == null || twin.Deleted || twinLook == null || twin == this || twinLook.EnabledMouseEvents != look.EnabledMouseEvents ||
+            !twinLook.Equals(look)) {
+            twin = this;
+            return;
+        }
+
+        if (ReferenceEquals(twinLook, look))
+            return;
+
+        // Not disposed: that would keep it in a pool
+        _look = null;
+        _sharedLook = twinLook;
+        twin._look = null;
+        twin._sharedLook = twinLook;
+        seen.SharedLooks++;
+    }
 
     /// <summary>
     /// All the args in /image/New() after "icon" and "loc", in their correct order
@@ -400,7 +444,9 @@ public sealed class DreamObjectImage : DreamObject {
             EntityManager.DeleteEntity(Entity);
         }
 
-        MutableAppearance?.Dispose();
+        _look?.Dispose();
+        _look = null;
+        _sharedLook = null;
         var loc = _loc;
         _loc = null;
         loc?.DecRef();

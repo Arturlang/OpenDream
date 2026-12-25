@@ -60,7 +60,7 @@ public sealed partial class MemoryCensus {
         kinds.AppendText(text);
         var pass = _dream.MemoryPacker.LastPass;
         text.Append($"last pass of the packer: {pass.SharedItems} lists and {pass.SharedAssocs} tables of associations shared, " +
-                    $"vars of {pass.SharedVars} objects shared, {pass.DroppedLists} empty or idle lists dropped, {pass.Ms:0} ms of work, {_dream.MemoryPacker.Passes} passes\n");
+                    $"vars of {pass.SharedVars} objects and looks of {pass.SharedLooks} mutable appearances shared, {pass.DroppedLists} empty or idle lists dropped, {pass.Ms:0} ms of work, {_dream.MemoryPacker.Passes} passes\n");
 
         var owners = new MemoryTable("var", "lists", "empty", "items", "slots", "kb", "inside", "inside_empty", "inside_kb");
         var rows = census.Owners.OrderByDescending(row => row.Value.Own.Bytes + row.Value.Inside.Bytes);

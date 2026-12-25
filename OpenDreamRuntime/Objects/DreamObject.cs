@@ -42,7 +42,8 @@ public class DreamObject {
     private enum State : byte {
         RunningDel = 1,
         SharesStorage = 2,
-        RefTaken = 4
+        RefTaken = 4,
+        SharesSlots = 8
     }
 
     // A byte for all, as the bools above leave room for one
@@ -244,7 +245,7 @@ public class DreamObject {
         _varSlots = null;
         StoredValues = null;
         StoredCount = 0;
-        SharesStorage = false;
+        _state &= ~(State.SharesStorage | State.SharesSlots);
         if (_rare?.VarsList is { } varsList) {
             varsList.DecRef();
             varsList.Delete();
@@ -436,7 +437,8 @@ public class DreamObject {
         if (SharesStorage)
             return (0, lists);
 
-        return (48 + _varSlots.Length * sizeof(int) + StoredValues.Length * (long)Unsafe.SizeOf<DreamValue>(), lists);
+        var slots = (_state & State.SharesSlots) != 0 ? 0 : 24 + _varSlots.Length * sizeof(int);
+        return (24 + slots + StoredValues.Length * (long)Unsafe.SizeOf<DreamValue>(), lists);
     }
 
     /// <summary>For the census: each var this object set and if it is the type's default; then a hash of all, how many, slots</summary>
@@ -504,10 +506,10 @@ public class DreamObject {
 
         // The arrays are kept: a turf that changed type is given variables again at once.
         StoredCount = 0;
-        if (SharesStorage) {
+        if (SharesStorage || (_state & State.SharesSlots) != 0) {
             _varSlots = null;
             StoredValues = null;
-            SharesStorage = false;
+            _state &= ~(State.SharesStorage | State.SharesSlots);
         }
     }
 
@@ -752,16 +754,44 @@ public class DreamObject {
             if (_varSlots.Length > StoredCount + 1)
                 TrimVars();
             twin = this;
-        } else if (!ReferenceEquals(twin._varSlots, _varSlots)) {
+            ShareSlots(seen);
+        } else if (!ReferenceEquals(twin.StoredValues, StoredValues)) {
             twin.TrimVars();
             twin.SharesStorage = true;
             _varSlots = twin._varSlots;
             StoredValues = twin.StoredValues;
             SharesStorage = true;
+            _state &= ~State.SharesSlots;
             seen.SharedVars++;
         }
 
         return dropped;
+    }
+
+    /// <summary>Most objects of a type set the same vars, if not to the same values: one array of which vars will do</summary>
+    private void ShareSlots(Memory.MemoryPacker.Seen seen) {
+        ref var twin = ref seen.FindSlots(_varSlots.AsSpan(0, StoredCount));
+        if (twin == null || twin.Deleted || twin == this || twin.StoredCount != StoredCount || twin._varSlots == null ||
+            !twin._varSlots.AsSpan(0, StoredCount).SequenceEqual(_varSlots.AsSpan(0, StoredCount))) {
+            twin = this;
+            return;
+        }
+
+        if (ReferenceEquals(twin._varSlots, _varSlots))
+            return;
+
+        // An added var copies the slots, and then both arrays have to be as long as each other
+        TrimVars();
+        twin.TrimVars();
+        _varSlots = twin._varSlots;
+        _state |= State.SharesSlots;
+        twin._state |= State.SharesSlots;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void OwnSlots() {
+        _varSlots = (int[])_varSlots!.Clone();
+        _state &= ~State.SharesSlots;
     }
 
     private void TrimVars() {
@@ -775,7 +805,7 @@ public class DreamObject {
     private bool HasSameVars(DreamObject other) {
         if (StoredCount != other.StoredCount || other._varSlots == null)
             return false;
-        if (ReferenceEquals(_varSlots, other._varSlots))
+        if (ReferenceEquals(StoredValues, other.StoredValues))
             return true;
 
         for (var i = 0; i < StoredCount; i++) {
@@ -790,7 +820,7 @@ public class DreamObject {
     private void OwnVars() {
         _varSlots = (int[])_varSlots!.Clone();
         StoredValues = (DreamValue[])StoredValues!.Clone();
-        SharesStorage = false;
+        _state &= ~(State.SharesStorage | State.SharesSlots);
     }
 
     private protected bool HasRareFields => _rare != null;
@@ -847,6 +877,9 @@ public class DreamObject {
             Array.Resize(ref _varSlots, grown);
             Array.Resize(ref StoredValues, grown);
         }
+
+        if ((_state & State.SharesSlots) != 0)
+            OwnSlots();
 
         if (insertAt < StoredCount) {
             Array.Copy(_varSlots, insertAt, _varSlots, insertAt + 1, StoredCount - insertAt);

@@ -277,6 +277,78 @@ public sealed partial class DMTests {
         Assert.That(Made(), Is.Zero);
     }
 
+    /// <summary>mutable_appearances with the same look share it, and a change to one never shows in another</summary>
+    [Test]
+    public void SharedLooksNeverSeeEachOther() {
+        LoadEmptyWorld();
+        var objects = new DreamObjectImage[40];
+        for (int i = 0; i < objects.Length; i++) {
+            objects[i] = (DreamObjectImage)_objectTree.CreateObject(_objectTree.MutableAppearance);
+            objects[i].InitSpawn(new());
+            objects[i].SetVariable("icon_state", new DreamValue("s" + i % 2));
+        }
+
+        void Check(int at, string state, float layer) {
+            using var icon = objects[at].GetVariable("icon_state");
+            using var read = objects[at].GetVariable("layer");
+            Assert.That(icon, Is.EqualTo(new DreamValue(state)), $"{at}");
+            Assert.That(read, Is.EqualTo(new DreamValue(layer)), $"{at}");
+        }
+
+        _dreamMan.MemoryPacker.PackAll();
+        Assert.That(_dreamMan.MemoryPacker.LastPass.SharedLooks, Is.EqualTo(objects.Length - 2));
+        objects[0].SetVariable("layer", new DreamValue(7));
+        objects[3].Delete();
+        for (int i = 1; i < objects.Length; i++) {
+            if (i != 3)
+                Check(i, "s" + i % 2, -1);
+        }
+
+        Check(0, "s0", 7);
+        _dreamMan.MemoryPacker.PackAll();
+        objects[2].SetVariable("icon_state", new DreamValue("other"));
+        Check(0, "s0", 7);
+        Check(2, "other", -1);
+        Check(4, "s0", -1);
+        foreach (var obj in objects) {
+            if (!obj.Deleted)
+                obj.Delete();
+        }
+    }
+
+    /// <summary>One array of which vars are set for all objects of a type, whatever the values</summary>
+    [Test]
+    public void ObjectsShareWhichVarsAreSet() {
+        TestFiles(System.IO.Path.Join("List", "LazyEmptyList.dm"), DMTestFlags.NoError, -1);
+        Assert.That(_objectTree.TryGetTreeEntry("/datum/holder", out var type));
+        var objects = new DreamObject[30];
+        for (int i = 0; i < objects.Length; i++) {
+            objects[i] = _objectTree.CreateObject(type!);
+            foreach (var name in new[] { "a", "b", "c" })
+                objects[i].SetVariable(name, new DreamValue(name + i));
+        }
+
+        long Bytes() => objects.Sum(obj => obj.MeasureVars().Vars);
+        var before = Bytes();
+        _dreamMan.MemoryPacker.PackAll();
+        TestContext.Out.WriteLine($"vars of {objects.Length} objects: {before} bytes, packed {Bytes()}");
+        Assert.That(Bytes(), Is.EqualTo(objects.Length * (24L + 3 * Unsafe.SizeOf<DreamValue>())));
+
+        // A var more for one, and all of them again for another
+        objects[4].SetVariable("d", new DreamValue(1));
+        objects[5].SetVariable("b", new DreamValue(2));
+        for (int i = 0; i < objects.Length; i++) {
+            foreach (var name in new[] { "a", "b", "c" }) {
+                using var value = objects[i].GetVariable(name);
+                Assert.That(value, Is.EqualTo(i == 5 && name == "b" ? new DreamValue(2) : new DreamValue(name + i)));
+            }
+
+            using var d = objects[i].GetVariable("d");
+            Assert.That(d.IsNull, Is.EqualTo(i != 4));
+            objects[i].Delete();
+        }
+    }
+
     private sealed class ListModel {
         public readonly List<DreamValue> Items = new();
         public readonly List<(DreamValue Key, DreamValue Value)> Assoc = new();
