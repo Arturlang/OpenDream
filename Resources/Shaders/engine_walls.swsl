@@ -66,18 +66,22 @@ highp vec2 gridAt(highp vec4 lin, highp vec2 tr, highp vec2 q) {
     return vec2(lin.x * q.x + lin.z * q.y + tr.x, lin.y * q.x + lin.w * q.y + tr.y) + 0.5;
 }
 
-// Tile t of grid k is opaque. The texture's rows are from the north; its v grows to the north (the image is upside
-// down in GL).
-bool opaqueTile(highp float k, highp vec2 t) {
+// Tile t of grid k: r opaque, g a clear one in a row of walls, b there. The texture's rows are from the north; its v
+// grows to the north (the image is upside down in GL).
+highp vec3 tileKind(highp float k, highp vec2 t) {
     highp vec4 box = k < 0.5 ? box0 : (k < 1.5 ? box1 : (k < 2.5 ? box2 : box3));
     highp vec2 c = t - box.xy;
     if (c.x < 0.0 || c.y < 0.0 || c.x >= box.z || c.y >= box.w)
-        return false;
+        return vec3(0.0);
     highp vec2 uv = vec2((c.x + 0.5) / box.z, (c.y + 0.5) / box.w);
-    if (k < 0.5) return texture(occ0, uv).r > 0.5;
-    if (k < 1.5) return texture(occ1, uv).r > 0.5;
-    if (k < 2.5) return texture(occ2, uv).r > 0.5;
-    return texture(occ3, uv).r > 0.5;
+    if (k < 0.5) return texture(occ0, uv).rgb;
+    if (k < 1.5) return texture(occ1, uv).rgb;
+    if (k < 2.5) return texture(occ2, uv).rgb;
+    return texture(occ3, uv).rgb;
+}
+
+bool opaqueTile(highp float k, highp vec2 t) {
+    return tileKind(k, t).r > 0.5;
 }
 
 // Walks each tile the segment a -> b crosses in grid k (Amanatides-Woo), not the first and not the last (the light's
@@ -218,7 +222,7 @@ highp float seenFrom(highp vec2 a, highp vec2 b, highp vec4 walk, bool plain) {
     return seen;
 }
 
-// Half the width of the soft edges in the line of sight shading and the tg look, in tiles
+// Half the width of the soft edges in the tg look, in tiles
 const highp float softEdge = 0.3;
 
 highp float nearArea(highp float k, highp float n, highp vec4 lin, highp vec2 tr, highp vec2 a, highp vec2 b, highp float grow) {
@@ -230,6 +234,13 @@ highp vec4 nearGrids(highp vec2 a, highp vec2 b, highp float grow) {
         nearArea(2.0, 2.5, lin2, tr2, a, b, grow), nearArea(3.0, 3.5, lin3, tr3, a, b, grow));
 }
 
+uniform highp float rowWalls; // 1: windows and doors in a row of walls stop freeWay as the walls do
+
+bool stopsWay(highp float k, highp vec2 t) {
+    highp vec3 kind = tileKind(k, t);
+    return kind.r > 0.5 || (rowWalls > 0.5 && kind.g > 0.5);
+}
+
 // How far p can move along dir while staying 0.02 away from walls, which seenIn's side points (0.01) need
 highp float freeWay(highp vec2 p, highp vec2 dir, highp float size, highp vec4 walk) {
     for (int i = 0; i < 4; i++) {
@@ -238,11 +249,14 @@ highp float freeWay(highp vec2 p, highp vec2 dir, highp float size, highp vec4 w
         highp float k = float(i);
         highp vec2 g = gridAt(linOf(k), trOf(k), p);
         highp vec2 d = gridAt(linOf(k), trOf(k), p + dir) - g;
-        if (opaqueTile(k, floor(g)))
+        if (stopsWay(k, floor(g)))
             continue;
-        for (int j = 0; j < 2; j++) {
+        for (int j = 0; j < 3; j++) {
             highp vec2 t = floor(g + d * size * (j == 0 ? 0.5 : 1.0));
-            if (!opaqueTile(k, t))
+            // Stopped short of a tile diagonal to it, it can still be in the one beside that
+            if (j == 2 && rowWalls < 0.5)
+                break;
+            if (!stopsWay(k, t))
                 continue;
             highp float enter = 0.0;
             if (abs(d.x) > 0.0001)
@@ -255,15 +269,11 @@ highp float freeWay(highp vec2 p, highp vec2 dir, highp float size, highp vec4 w
     return size;
 }
 
-// How much of the light, as a line across the direction to b, can see b. Bisects for the edge as averaging shows steps.
-highp float seenLine(highp vec2 a, highp vec2 b, highp float size, highp float spread, highp vec4 walk, bool plain) {
-    highp vec2 d = b - a;
-    highp float len = length(d);
-    bool hard = softSamples < 0.5 || size + spread <= 0.0 || len < 0.0001;
-    highp vec2 n = hard ? vec2(0.0) : vec2(-d.y, d.x) / len;
-    highp vec4 way = vec4(0.0); // for a and b, in both directions along n
-    if (!hard)
-        way = vec4(freeWay(a, -n, size, walk), freeWay(a, n, size, walk), freeWay(b, -n, spread, walk), freeWay(b, n, spread, walk));
+// The share of a line through a that sees the same place on a line through b. Low and high are how far each line goes
+// back and on. Bisects for the edge as averaging shows steps. hard: a and b alone. gap: how far apart it looks at first
+// (of 2), what's narrower can be missed.
+highp float seenSpan(highp vec2 a, highp vec2 aLow, highp vec2 aHigh, highp vec2 b, highp vec2 bLow, highp vec2 bHigh,
+        highp vec4 walk, bool plain, bool hard, highp float gap) {
     highp float total = 0.0;
     highp float lo = -1.0;
     highp float seenLo = 0.0;
@@ -271,15 +281,15 @@ highp float seenLine(highp vec2 a, highp vec2 b, highp float size, highp float s
     highp vec2 change = vec2(0.0);
     int halvings = 0;
     highp float t = hard ? 0.0 : -1.0;
-    for (int i = 0; i < 16; i++) {
-        highp float v = seenFrom(a + n * t * (t < 0.0 ? way.x : way.y), b + n * t * (t < 0.0 ? way.z : way.w), walk, plain);
+    for (int i = 0; i < 28; i++) {
+        highp float v = seenFrom(a + t * (t < 0.0 ? aLow : aHigh), b + t * (t < 0.0 ? bLow : bHigh), walk, plain);
         if (hard)
             return v;
         if (i == 0) {
             seenLo = v;
         } else if (halvings == 0) {
             if (v == seenLo) {
-                total += v;
+                total += v * gap;
                 lo = t;
             } else {
                 seenHi = v;
@@ -294,25 +304,29 @@ highp float seenLine(highp vec2 a, highp vec2 b, highp float size, highp float s
             halvings++;
             if (halvings > 6) {
                 highp float at = (change.x + change.y) * 0.5;
-                total += (at - lo) * seenLo + (lo + 1.0 - at) * seenHi;
-                lo += 1.0;
+                total += (at - lo) * seenLo + (lo + gap - at) * seenHi;
+                lo += gap;
                 seenLo = seenHi;
                 halvings = 0;
             }
         }
         if (lo > 0.99)
             break;
-        t = halvings > 0 ? (change.x + change.y) * 0.5 : lo + 1.0;
+        t = halvings > 0 ? (change.x + change.y) * 0.5 : lo + gap;
     }
     return (total + (1.0 - lo) * seenLo) * 0.5;
 }
 
-// For the line of sight shading, where walls are seen through their open sides
-highp float seenAreaSized(highp vec2 a, highp vec2 b, highp float size) {
-    highp vec4 walk = nearGrids(a, b, 0.5 + size * 1.5);
-    if (dot(walk, vec4(1.0)) < 0.5)
-        return 1.0;
-    return seenLine(a, b, size, 0.0, walk, false);
+// How much of the light, as a line across the direction to b, can see b
+highp float seenLine(highp vec2 a, highp vec2 b, highp float size, highp float spread, highp vec4 walk, bool plain) {
+    highp vec2 d = b - a;
+    highp float len = length(d);
+    bool hard = softSamples < 0.5 || size + spread <= 0.0 || len < 0.0001;
+    highp vec2 n = hard ? vec2(0.0) : vec2(-d.y, d.x) / len;
+    highp vec4 way = vec4(0.0); // for a and b, in both directions along n
+    if (!hard)
+        way = vec4(freeWay(a, -n, size, walk), freeWay(a, n, size, walk), freeWay(b, -n, spread, walk), freeWay(b, n, spread, walk));
+    return seenSpan(a, n * way.x, n * way.y, b, n * way.z, n * way.w, walk, plain, hard, 1.0);
 }
 
 // How much of the light reaches b past the walls of the given grids. Walls use their open sides or blend their corners.

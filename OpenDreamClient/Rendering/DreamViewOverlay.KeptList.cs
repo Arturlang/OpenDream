@@ -39,7 +39,7 @@ internal sealed partial class DreamViewOverlay {
         // One bit per tile: has an entry, and the entry is still valid this frame
         public ulong TurfLive, TurfSeen, AreaLive, AreaSeen;
         /// <summary>Tiles drawn as hidden</summary>
-        public ulong Dim;
+        public ulong Hidden;
         public int MovablesSeen;
         /// <summary>Tiles that can only change with Icons, Marks or AreaVersion, and the ones skipped this frame</summary>
         public ulong Plain, Skip;
@@ -189,13 +189,13 @@ internal sealed partial class DreamViewOverlay {
         var chunk = ListChunkOf(tile);
         var at = TileMarks.IndexOf(tile);
         var bit = 1UL << at;
-        if ((chunk.Skip & bit) == 0 || (chunk.Dim & bit) != 0 != hidden)
+        if ((chunk.Skip & bit) == 0 || (chunk.Hidden & bit) != 0 != hidden)
             return false;
 
         chunk.TurfSeen |= bit;
         chunk.AreaSeen |= chunk.AreaLive & bit;
         if (hidden)
-            DimTurfs++;
+            HiddenTurfs++;
 
         TurfCacheHits++;
         ListTilesSkipped++;
@@ -218,9 +218,9 @@ internal sealed partial class DreamViewOverlay {
 
         if (!ShowsVisContents(turfIcon)) {
             if (_hiddenTile)
-                chunk.Dim |= bit;
+                chunk.Hidden |= bit;
             else
-                chunk.Dim &= ~bit;
+                chunk.Hidden &= ~bit;
             WatchTile(chunk, bit, tile, turfIcon);
         }
 
@@ -442,7 +442,7 @@ internal sealed partial class DreamViewOverlay {
     private void CountEntry(ListEntry entry, int sign) {
         _listVisTurfs += sign * entry.VisTurfs;
         if (entry.Hidden && entry.Kind == ListKind.Turf)
-            _listDim += sign;
+            _listHidden += sign;
     }
 
     private void TakeOut(ListEntry entry) {
@@ -618,7 +618,7 @@ internal sealed partial class DreamViewOverlay {
         _listCheck.AddRange(_listAll);
         _listCheck.Sort();
 
-        var counts = (_sortIndex, _drawnTargetCopies, VisTurfsDrawn, ProbeAreaSprites, DimTurfs, ProbeHeldEye,
+        var counts = (_sortIndex, _drawnTargetCopies, VisTurfsDrawn, ProbeAreaSprites, HiddenTurfs, ProbeHeldEye,
             HiddenLightsSkipped, EntitiesWorked, LooksReused, LooksFull, PreOnMain, PreOnWorkers);
         (_drawnTargetOwners, _drawnTargetOwnersCheck) = (_drawnTargetOwnersCheck, _drawnTargetOwners);
         ClearDrawnTargetOwners();
@@ -652,7 +652,7 @@ internal sealed partial class DreamViewOverlay {
             }
 
             (_drawnTargetOwners, _drawnTargetOwnersCheck) = (_drawnTargetOwnersCheck, _drawnTargetOwners);
-            (_sortIndex, _drawnTargetCopies, VisTurfsDrawn, ProbeAreaSprites, DimTurfs, ProbeHeldEye, HiddenLightsSkipped,
+            (_sortIndex, _drawnTargetCopies, VisTurfsDrawn, ProbeAreaSprites, HiddenTurfs, ProbeHeldEye, HiddenLightsSkipped,
                 EntitiesWorked, LooksReused, LooksFull, PreOnMain, PreOnWorkers) = counts;
             _spriteContainer.Clear();
             _spriteContainer.AddRange(_listLoose);

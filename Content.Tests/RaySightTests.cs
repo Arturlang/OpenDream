@@ -276,33 +276,16 @@ public sealed class RaySightTests {
                 Assert.That(boxed.Seen(0, x, y), Is.EqualTo(plain.Seen(0, x, y)), $"{x},{y}");
     }
 
-    /// <summary>What goes by whole tiles is mixed by how much the eye is over each, with no jump at a tile's edge and
-    /// nothing for a wall</summary>
+    /// <summary>Next to a wall the client's picture sees round its corner, but not what's right behind it, and nothing
+    /// changes far from the eye</summary>
     [Test]
-    public void EyeTilesFadeOverAStep() {
-        var sight = new RaySight();
-        sight.AddGrid(0, 0, 0, 0, 0, (x, y) => x == 1);
-
-        double On(double x, double y, int tileX, int tileY) {
-            sight.SetEyePoint(0, x, y);
-            var sum = 0.0;
-            var found = 0.0;
-            for (var i = 0; i < sight.EyeTileCount; i++) {
-                var tile = sight.EyeTiles[i];
-                sum += tile.Weight;
-                if (tile.X == tileX && tile.Y == tileY)
-                    found = tile.Weight;
-            }
-
-            Assert.That(sum, Is.EqualTo(1).Within(1e-9));
-            return found;
-        }
-
-        Assert.That(On(0, 5, 0, 5), Is.EqualTo(1));
-        Assert.That(On(0, 5.25, 0, 5), Is.EqualTo(0.75).Within(1e-9));
-        Assert.That(On(0, 5.51, 0, 5), Is.EqualTo(On(0, 5.49, 0, 5)).Within(0.03));
-        Assert.That(On(0.3, 5, 0, 5), Is.EqualTo(1));
-        Assert.That(On(0.3, 5, 1, 5), Is.EqualTo(0));
+    public void NearWallsTheEyeSeesRoundCorners() {
+        var picture = new RaySight();
+        picture.AddGrid(0, 0, 0, 0, 0, Walls((1, 1), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1), (7, 1), (8, 1)));
+        picture.SetEyePoint(0, 0, 0);
+        Assert.That(picture.PartSeen(0, 1, 2), Is.True);
+        Assert.That(picture.PartSeen(0, 3, 2), Is.False);
+        Assert.That(picture.PartSeen(0, 8, 6), Is.False);
     }
 
     /// <summary>
@@ -601,6 +584,11 @@ public sealed class RaySightTests {
         Assert.That(picture.PartSeen(0, 5, 1), Is.True);
         // Right behind the wall: no point of 6,0 is reached from the eye square
         Assert.That(picture.PartSeen(0, 6, 0), Is.False);
+        // Near a wall one sees round its corners, but not in the middle of three
+        picture.Clear();
+        picture.AddGrid(0, 0, 0, 0, 0, Walls((2, -1), (2, 0), (2, 1)));
+        picture.SetEyePoint(0, 0, 0);
+        Assert.That(picture.PartSeen(0, 3, 0), Is.False);
         Assert.That(picture.PartSeen(0, 4, 0), Is.False);
     }
 

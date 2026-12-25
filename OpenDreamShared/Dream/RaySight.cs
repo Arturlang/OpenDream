@@ -166,7 +166,6 @@ public sealed partial class RaySight {
         _clearSeen.Clear();
         _clearPartSeen.Clear();
         _eyeSamples = 0;
-        LeanCount = 0;
         _eyeX = x;
         _eyeY = y;
         _eyeGridX = x;
@@ -186,89 +185,49 @@ public sealed partial class RaySight {
         _eyeGridX = x;
         _eyeGridY = y;
         (_eyeWX, _eyeWY) = ToWorld(g, x, y);
-        // The corners of the shader's eye square (engine_walls.swsl seenAreaSized; it looks at the side points only when
-        // the centre and the corners do not all agree, so a pixel they all miss stays black); a point in a wall is
-        // left out (it sees through that wall)
+        // Where the shader looks from, a square round the eye and a wider ring for what's near. Never from inside a wall.
         _eyeSamples = 0;
         for (var i = 0; i < 4; i++) {
             double sx = x + ((i & 1) == 0 ? -EyeSpread : EyeSpread), sy = y + ((i & 2) == 0 ? -EyeSpread : EyeSpread);
-            if (Opaque(g, TileOf(sx), TileOf(sy), int.MinValue, 0))
-                continue;
+            if (!Opaque(g, TileOf(sx), TileOf(sy), int.MinValue, 0))
+                AddSample(sx, sy);
+        }
+
+        _farSamples = _eyeSamples;
+        for (var i = 0; i < 8; i++) {
+            var (dy, dx) = Math.SinCos(i * Math.PI / 4);
+            for (var reach = NearSpread; reach > 0.05; reach -= 0.1) {
+                double sx = x + dx * reach, sy = y + dy * reach;
+                if (Opaque(g, TileOf(sx), TileOf(sy), int.MinValue, 0))
+                    continue;
+                AddSample(sx, sy);
+                break;
+            }
+        }
+
+        void AddSample(double sx, double sy) {
             (_sampleGridX[_eyeSamples], _sampleGridY[_eyeSamples]) = (sx, sy);
             (_sampleWX[_eyeSamples], _sampleWY[_eyeSamples]) = ToWorld(g, sx, sy);
             _eyeSamples++;
         }
-
-        // Beside the corner of a wall the eye looks past it, as BYOND's rule sees the tiles round a wall one stands by
-        SetEyeTiles(g, x, y);
-        LeanCount = 0;
-        for (var t = 0; t < EyeTileCount; t++) {
-            var (tileX, tileY, weight) = EyeTiles[t];
-            for (var i = 0; i < 4 && LeanCount < LeanPoints.Length; i++) {
-                int dx = (i & 1) == 0 ? -1 : 1, dy = (i & 2) == 0 ? -1 : 1;
-                if (!LeanCorner(g, tileX, tileY, dx, dy))
-                    continue;
-                double px = tileX + dx * LeanReach, py = tileY + dy * LeanReach;
-                LeanPoints[LeanCount++] = (px, py, weight);
-                (_sampleGridX[_eyeSamples], _sampleGridY[_eyeSamples]) = (px, py);
-                (_sampleWX[_eyeSamples], _sampleWY[_eyeSamples]) = ToWorld(g, px, py);
-                _eyeSamples++;
-            }
-        }
     }
 
-    /// <summary>The clear tiles the eye is over, the one it's most over first, and how much it's over each (1 in
-    /// all). What goes by whole tiles is mixed by these, so that it fades from tile to tile as the eye glides.</summary>
-    public readonly (int X, int Y, double Weight)[] EyeTiles = new (int, int, double)[4];
-    public int EyeTileCount { get; private set; }
-
-    private void SetEyeTiles(Grid g, double x, double y) {
-        EyeTileCount = 0;
-        int lowX = (int)Math.Floor(x), lowY = (int)Math.Floor(y);
-        var sum = 0.0;
-        for (var i = 0; i < 4; i++) {
-            int tileX = lowX + (i & 1), tileY = lowY + (i >> 1);
-            var weight = (1 - Math.Abs(x - tileX)) * (1 - Math.Abs(y - tileY));
-            var own = tileX == _eyeX && tileY == _eyeY;
-            if (!own && (weight < 0.01 || Opaque(g, tileX, tileY, int.MinValue, 0)))
-                continue;
-            sum += weight;
-            EyeTiles[EyeTileCount++] = (tileX, tileY, weight);
-        }
-
-        for (var i = 0; i < EyeTileCount; i++)
-            EyeTiles[i].Weight /= sum;
-        Array.Sort(EyeTiles, 0, EyeTileCount, HeaviestFirst);
-    }
-
-    private static readonly Comparer<(int X, int Y, double Weight)> HeaviestFirst =
-        Comparer<(int X, int Y, double Weight)>.Create((a, b) => b.Weight.CompareTo(a.Weight));
-
-    /// <summary>How far from the eye tile's centre the eye looks past a wall's corner (just into the diagonal tile)</summary>
-    public const double LeanReach = 0.55;
-
-    /// <summary>The points the eye looks past a wall corner from, in its grid's tiles (the vision shader's lean points)</summary>
-    public readonly (double X, double Y, double Weight)[] LeanPoints = new (double, double, double)[4];
-    public int LeanCount { get; private set; }
+    /// <summary>How far to each side the eye looks from for what's near it (engine_fov.swsl nearHalf)</summary>
+    public const double NearSpread = 0.6;
+    /// <summary>From here on the points of the square are enough (engine_fov.swsl near)</summary>
+    public const double NearEnd = 4;
 
     /// <summary>The eye's tile (of the eye's grid)</summary>
     public (int X, int Y) EyeTile => (_eyeX, _eyeY);
 
-    /// <summary>The diagonal tile is clear and one of the two tiles beside it on the way is a wall</summary>
-    private static bool LeanCorner(Grid g, int x, int y, int dx, int dy) {
-        if (g.Opaque(x + dx, y + dy))
-            return false;
-        return g.Opaque(x + dx, y) != g.Opaque(x, y + dy);
-    }
-
     /// <summary>Points near a tile's edge for <see cref="PartSeen"/>, in its own frame</summary>
     public const double EdgeInset = 0.49;
 
-    /// <summary>The eye's sample square for <see cref="PartSeen"/>: as the vision shader's softEdge</summary>
-    public const double EyeSpread = 0.3;
+    /// <summary>The eye's sample square for <see cref="PartSeen"/>: about the longest line the shader looks from (eyeHalf)</summary>
+    public const double EyeSpread = 0.4;
 
-    private readonly double[] _sampleWX = new double[8], _sampleWY = new double[8];
-    private int _eyeSamples;
+    private readonly double[] _sampleWX = new double[12], _sampleWY = new double[12];
+    private int _eyeSamples, _farSamples;
 
     /// <summary>
     /// Some part of tile (x, y) of a grid is reached, from the eye point set by <see cref="SetEyePoint"/> or from a
@@ -361,7 +320,10 @@ public sealed partial class RaySight {
             return true;
         double eyeWX = _eyeWX, eyeWY = _eyeWY;
         var seen = false;
-        for (var s = 0; s < _eyeSamples && !seen; s++) {
+        var (tileWX, tileWY) = ToWorld(_grids[grid], x, y);
+        var near = Math.Max(Math.Abs(tileWX - eyeWX), Math.Abs(tileWY - eyeWY)) < NearEnd + 0.5;
+        var samples = near ? _eyeSamples : _farSamples;
+        for (var s = 0; s < samples && !seen; s++) {
             if (shortcut && BehindOneWall(_sampleGridX[s], _sampleGridY[s], x, y))
                 continue;
             _eyeWX = _sampleWX[s];
@@ -379,7 +341,7 @@ public sealed partial class RaySight {
 
     // The eye point and its samples in the eye grid's tiles
     private double _eyeGridX, _eyeGridY;
-    private readonly double[] _sampleGridX = new double[8], _sampleGridY = new double[8];
+    private readonly double[] _sampleGridX = new double[12], _sampleGridY = new double[12];
 
     /// <summary>
     /// A straight row of opaque tiles stops every line from a point of the eye grid to the tile. What's hidden behind a

@@ -289,11 +289,6 @@
   path: "/Shaders/engine_fov.swsl"
 
 - type: shader
-  id: engine_fov_feather
-  kind: source
-  path: "/Shaders/engine_fov_feather.swsl"
-
-- type: shader
   id: engine_fov_fade
   kind: source
   path: "/Shaders/engine_fov_fade.swsl"

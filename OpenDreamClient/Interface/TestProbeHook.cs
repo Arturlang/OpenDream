@@ -1388,7 +1388,7 @@ internal static partial class TestProbeHook {
                             ["list_sprites"] = DreamViewOverlay.ListSprites, ["loose_sprites"] = DreamViewOverlay.ListLooseSprites,
                             ["put_in"] = DreamViewOverlay.ListPutIn, ["taken_out"] = DreamViewOverlay.ListTakenOut,
                             ["chunks_now"] = listNow.Chunks, ["sprites_now"] = listNow.Sprites, ["movables_now"] = listNow.Movables,
-                            ["fallback"] = fallback, ["loose_why"] = loose, ["dim_turfs"] = DreamViewOverlay.DimTurfs, ["collects"] = DreamViewOverlay.CollectCalls,
+                            ["fallback"] = fallback, ["loose_why"] = loose, ["hidden_turfs"] = DreamViewOverlay.HiddenTurfs, ["collects"] = DreamViewOverlay.CollectCalls,
                             ["collect_ms"] = DreamViewOverlay.CollectTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency,
                             ["frames_rendered"] = DreamViewOverlay.FramesRendered
                         });

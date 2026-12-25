@@ -1,61 +1,103 @@
 // PERF-11 B, the SS14 vision mode's shading: black over the parts of the view that lines from the eye do not reach,
-// past the walls of every grid, each in its own frame (engine_walls.swsl); soft over a part of a tile. Shading only:
-// the tiles drawn are those some part of which is reached (RaySight.PartSeen). A wall is seen through its open sides
-// (seenIn with wallSides).
+// past the walls of every grid, each in its own frame (engine_walls.swsl). As in SS14 the dark starts behind a wall:
+// a tile in a row of walls (a wall, or a window or door between two) has one shade, by how much of its face is seen.
 light_mode unshaded;
 
 uniform highp vec2 eye; // the eye as drawn now, view tiles
 uniform highp vec4 area; // the quad: first corner and size, view tiles
-uniform highp float maskOut; // 1: what is seen as grey, white seen (for the feather passes)
-uniform highp float hiddenShow; // the share of the lit picture left where nothing is seen (SIGHT-25)
-// Beside a wall's corner the eye also looks from just past it (RaySight.LeanPoints): up to 4 points, view tiles
-uniform highp vec4 lean01;
-uniform highp vec4 lean23;
-uniform highp vec4 leanWeight;
-// Tiles BYOND's rule shows within 2 of each tile the eye is over (zw): bit (dy + 2) * 5 + dx + 2, bits 0-14 in x, 15-24
-// in y. As the eye glides from tile to tile their weights change, so these fade over the step.
-uniform highp vec4 near0;
-uniform highp vec4 near1;
-uniform highp vec4 near2;
-uniform highp vec4 near3;
-uniform highp vec4 nearWeight;
+uniform highp float maskOut; // 1: what is seen as grey, white seen (for engine_fov_fade)
+uniform highp float soft; // how much of the soft edge is used round its middle, 1 is all of it (Feathering)
+uniform highp float thin; // places seen from less of the line than this are dark, under 0.25 slivers can flicker
 #include "/Shaders/engine_walls.swsl"
 
-highp float nearByond(highp vec2 p, highp vec4 near) {
-    highp vec2 d = floor(p + 0.5) - near.zw;
-    if (abs(d.x) > 2.0 || abs(d.y) > 2.0)
-        return 0.0;
-    highp float bit = (d.y + 2.0) * 5.0 + d.x + 2.0;
-    highp float word = bit < 15.0 ? near.x : near.y;
-    highp float shift = bit < 15.0 ? bit : bit - 15.0;
-    return mod(floor(word / exp2(shift)), 2.0) > 0.5 ? 1.0 : 0.0;
+// The eye looks from a line this far to each side, so an edge is hard at a wall's corner and softer further from it
+const highp float eyeHalf = 0.6;
+// Longer for what's near, so next to a wall one sees round its corner
+const highp float nearHalf = 1.2;
+
+highp vec2 toView(highp float k, highp vec2 g) {
+    highp vec4 lin = linOf(k);
+    highp vec2 q = g - 0.5 - trOf(k);
+    return vec2(lin.w * q.x - lin.z * q.y, lin.x * q.y - lin.y * q.x) / (lin.x * lin.w - lin.y * lin.z);
 }
 
 void fragment() {
     // UV.y goes up the map here (the quad is drawn into a flipped render target)
     highp vec2 p = area.xy + UV * area.zw;
-    highp float nearSeen = dot(nearWeight, vec4(nearByond(p, near0), nearByond(p, near1), nearByond(p, near2), nearByond(p, near3)));
-    if (nearSeen >= 0.999)
+    if (floor(p + 0.5) == floor(eye + 0.5))
         discard;
-    // The eye as a small square, then each lean point as one line (one seenAreaSized call: engine_walls.swsl)
-    highp float seen = 0.0;
-    highp float leanSeen = 0.0;
-    for (int j = 0; j < 5; j++) {
-        highp float weight = j == 0 ? 1.0 : (j == 1 ? leanWeight.x : (j == 2 ? leanWeight.y : (j == 3 ? leanWeight.z : leanWeight.w)));
-        if (weight < 0.001 || seen >= 0.999 || leanSeen >= 0.999)
+
+    // The tile on top here
+    highp float grid = -1.0;
+    highp vec2 tile = vec2(0.0);
+    highp vec3 kind = vec3(0.0);
+    for (int i = 0; i < 4; i++) {
+        highp float k = float(i);
+        if (occCount < k + 0.5)
             break;
-        highp vec2 from = j == 0 ? eye : (j == 1 ? lean01.xy : (j == 2 ? lean01.zw : (j == 3 ? lean23.xy : lean23.zw)));
-        highp float v = seenAreaSized(from, p, j == 0 ? softEdge : 0.0);
-        if (j == 0)
-            seen = v;
-        else
-            leanSeen += weight * v;
+        highp vec2 t = floor(gridAt(linOf(k), trOf(k), p));
+        highp vec3 found = tileKind(k, t);
+        if (found.b > 0.5) {
+            grid = k;
+            tile = t;
+            kind = found;
+        }
     }
-    seen = max(max(seen, nearSeen), min(leanSeen, 1.0));
+
+    bool whole = kind.r > 0.5 || kind.g > 0.5;
+    highp vec2 inGrid = whole ? gridAt(linOf(grid), trOf(grid), eye) : vec2(0.0);
+    if (whole && floor(inGrid) == tile)
+        discard;
+    // 1 up to 2.2 tiles from the eye, 0 from 7.8, at a pace that keeps edges straight
+    highp float far = length((whole ? toView(grid, tile + 0.5) : p) - eye);
+    highp float near = clamp((1.4 / max(far - 0.8, 0.1) - 0.2) / 0.8, 0.0, 1.0);
+    highp float size = mix(eyeHalf, whole ? nearHalf * 0.75 : nearHalf, near);
+    // The sides of the tile that face the eye, in its grid's frame
+    highp vec2 toEye = vec2(inGrid.x < tile.x + 0.5 ? -1.0 : 1.0, inGrid.y < tile.y + 0.5 ? -1.0 : 1.0);
+    bool coveredX = whole && opaqueTile(grid, tile + vec2(toEye.x, 0.0));
+    bool coveredY = whole && opaqueTile(grid, tile + vec2(0.0, toEye.y));
+
+    highp float seen = 0.0;
+    for (int i = 0; i < 3; i++) {
+        highp vec2 end = p;
+        highp vec2 face = vec2(0.0);
+        if (whole) {
+            highp vec2 side = i == 0 ? vec2(toEye.x, 0.0) : (i == 1 ? vec2(0.0, toEye.y) : toEye);
+            if (i == 0 ? coveredX : (i == 1 ? coveredY : !(coveredX && coveredY) || opaqueTile(grid, tile + toEye)))
+                continue;
+            // From the middle of the side, or the corner between two walls
+            highp vec2 at = tile + 0.5 + side * 0.51;
+            end = toView(grid, at);
+            if (i < 2)
+                face = toView(grid, at + side.yx * 0.48) - end;
+        }
+
+        highp vec2 d = end - eye;
+        highp float len = length(d);
+        highp vec4 walk = nearGrids(eye, end, 0.5 + size * 1.5);
+        if (len < 0.0001 || dot(walk, vec4(1.0)) < 0.5) {
+            seen = 1.0;
+            break;
+        }
+
+        highp vec2 n = vec2(-d.y, d.x) / len;
+        // The side of a tile is gone over the same way as the eye's line
+        if (dot(face, n) < 0.0)
+            face = -face;
+        highp float share = seenSpan(eye, n * freeWay(eye, -n, size, walk), n * freeWay(eye, n, size, walk), end, face, face, walk,
+            true, softSamples < 0.5, 0.5);
+        // Half of a side is enough to see all of the tile, near the eye less of the line is enough for the floor
+        highp float full = whole ? 0.5 : mix(0.6, 0.375, near);
+        highp float middle = (thin + full) * 0.5;
+        seen = max(seen, clamp(0.5 + (share - middle) / ((full - thin) * (whole ? 1.0 : soft)), 0.0, 1.0));
+        if (!whole || seen >= 0.999)
+            break;
+    }
+
     if (seen >= 0.999)
         discard;
     if (maskOut > 0.5)
         COLOR = vec4(seen, seen, seen, 1.0);
     else
-        COLOR = vec4(0.0, 0.0, 0.0, (1.0 - seen) * (1.0 - hiddenShow));
+        COLOR = vec4(0.0, 0.0, 0.0, 1.0 - seen);
 }

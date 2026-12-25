@@ -465,11 +465,17 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.light_wall_fade", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
-    /// Line of sight look (0..1): the sight shading mixed with a small blur of itself (<see cref="SightFeatherWidth"/>):
-    /// soft edge and steps. The blur reaches a fraction of a tile into the hidden side. 0: off.
+    /// Line of sight look (0..1): how much of <see cref="SightFeatherWidth"/> the shading's edge is softened by. 0: off.
     /// </summary>
     public static readonly CVarDef<float> SightFeather =
         CVarDef.Create("opendream.sight_feather", 1f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Line of sight look (0..0.3): slivers of the map seen between two corners fade in with their width, so they're no
+    /// hard bright lines. 0: off.
+    /// </summary>
+    public static readonly CVarDef<float> SightThinFade =
+        CVarDef.Create("opendream.sight_thin_fade", 0.25f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Line of sight (0..1): where nothing is seen, the turfs are drawn and this share of the lit picture is left (0.15:
@@ -496,7 +502,7 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> TurfBake =
         CVarDef.Create("opendream.turf_bake", false, CVar.CLIENTONLY);
 
-    /// <summary>Line of sight feathering: the blur's sigma in tiles (0.02..1)</summary>
+    /// <summary>Line of sight feathering: how much softer the edge gets (0..0.15)</summary>
     public static readonly CVarDef<float> SightFeatherWidth =
         CVarDef.Create("opendream.sight_feather_width", 0.15f, CVar.CLIENTONLY | CVar.ARCHIVE);
 

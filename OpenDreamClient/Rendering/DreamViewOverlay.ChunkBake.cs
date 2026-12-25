@@ -23,7 +23,7 @@ namespace OpenDreamClient.Rendering;
 //    blend other than normal, render targets, keep-together, maptext, particles, vis_contents (open space).
 //  - Plane masters (filters, colour, relays) work on the plane as before: the image is drawn into the same plane pass.
 //  - Hidden tiles are not drawn from the image (a chunk image may hold tiles not shown this frame); Line of sight
-//    shading and the dim hidden map stay their own layers.
+//    shading stays its own layer.
 // Left live: other grids (ships), a turned camera, secondary map controls, turfs that fail a rule above.
 internal sealed partial class DreamViewOverlay {
     private const int BakeSide = 8;

@@ -197,24 +197,6 @@ public sealed partial class RaySight {
         _byondReady = true;
     }
 
-    /// <summary>The eye grid's tiles that BYOND's rule shows from the middle of tile (x, y), up to reach tiles away: bit
-    /// (dy + reach) * (2 * reach + 1) + dx + reach</summary>
-    public int ByondRound(int x, int y, int reach) {
-        var (eyeX, eyeY) = (_eyeX, _eyeY);
-        (_eyeX, _eyeY) = (x, y);
-        ByondAcross(x - reach, y - reach, x + reach, y + reach);
-        var bits = 0;
-        for (var dy = -reach; dy <= reach; dy++) {
-            for (var dx = -reach; dx <= reach; dx++) {
-                if (ByondSeen(_eyeGrid, x + dx, y + dy))
-                    bits |= 1 << ((dy + reach) * (2 * reach + 1) + dx + reach);
-            }
-        }
-
-        (_eyeX, _eyeY) = (eyeX, eyeY);
-        return bits;
-    }
-
     private int _k = ByondCells;
 
     /// <summary>Cells a tile on a side in the last <see cref="ByondAcross"/></summary>

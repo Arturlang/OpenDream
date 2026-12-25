@@ -1,15 +1,10 @@
-// Fades out an od_sight_plane where the eye can't see. maskTex is white where it can, featherTex is a blurred copy.
+// Fades out an od_sight_plane where the eye can't see. maskTex is white where it can.
 light_mode unshaded;
 blend_mode none;
 
 uniform sampler2D maskTex;
-uniform sampler2D featherTex;
 uniform highp vec4 maskPlace; // maps our UV to the mask's, xy is the scale and zw the offset
-uniform highp float feather;
-uniform highp float hiddenShow; // how much of the picture is left in unseen areas
 
 void fragment() {
-    highp vec2 at = UV * maskPlace.xy + maskPlace.zw;
-    highp float seen = mix(texture(maskTex, at).r, texture(featherTex, at).r, feather);
-    COLOR = texture(TEXTURE, UV) * mix(hiddenShow, 1.0, seen);
+    COLOR = texture(TEXTURE, UV) * texture(maskTex, UV * maskPlace.xy + maskPlace.zw).r;
 }

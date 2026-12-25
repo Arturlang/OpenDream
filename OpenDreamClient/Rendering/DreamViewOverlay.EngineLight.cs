@@ -49,6 +49,11 @@ internal sealed partial class DreamViewOverlay {
         public byte[] OwnTiles = Array.Empty<byte>();
         public OwnedTexture? Occ;
         public Rgba32[] OccPixels = Array.Empty<Rgba32>();
+        /// <summary>Clear tiles between two walls, and which of them hold a window or a door (UpdateWallRows)</summary>
+        public readonly Dictionary<Vector2i, bool> Rows = new();
+        public readonly List<Vector2i> RowOrder = new();
+        public int RowNext;
+        public bool RowsMade;
         public byte[] MaskBits = Array.Empty<byte>(), LastMaskBits = Array.Empty<byte>();
         public bool UseMask;
         public int ScanEpoch = -1, LastMaskVersion = -2;
@@ -2064,7 +2069,8 @@ internal sealed partial class DreamViewOverlay {
         Stage(5, ref stageAt);
         LightStageCounts[6]++;
 
-        // The grid's own opaque tiles over the tile box, rows from the north (white: opaque)
+        // The grid's own tiles over the tile box, rows from the north. Red: opaque, green: a window or door in a row of
+        // walls (UpdateWallRows), blue: the grid has a tile there
         var occSize = new Vector2i(w, h);
         if (layer.OccPixels.Length < w * h)
             layer.OccPixels = new Rgba32[w * h];
@@ -2073,7 +2079,8 @@ internal sealed partial class DreamViewOverlay {
             var row = (h - 1 - y) * w;
             for (var x = 0; x < w; x++) {
                 var opaque = layer.OwnTiles[x * h + y] == 2;
-                layer.OccPixels[row + x] = opaque ? new Rgba32(255, 255, 255, 255) : new Rgba32(0, 0, 0, 255);
+                layer.OccPixels[row + x] = new Rgba32(opaque ? (byte)255 : (byte)0, 0,
+                    layer.OwnTiles[x * h + y] != 0 ? (byte)255 : (byte)0, 255);
                 if (!opaque)
                     continue;
                 wx0 = Math.Min(wx0, x);
@@ -2093,6 +2100,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         layer.Occ.SetSubImage<Rgba32>(Vector2i.Zero, occSize, layer.OccPixels.AsSpan(0, w * h));
+        layer.RowsMade = false;
         Stage(6, ref stageAt);
         FinishBuild();
         return;

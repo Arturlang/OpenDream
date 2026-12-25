@@ -7,7 +7,8 @@ using Robust.Shared.Map;
 namespace OpenDreamClient.Rendering;
 
 // PERF-11 B, the SS14 vision mode (opendream.sight_rays): black where lines from the eye, where it is drawn now, do not
-// reach past the walls of every grid, each in its own frame as drawn now, soft over a part of a tile (engine_fov.swsl).
+// reach past the walls of every grid, each in its own frame as drawn now (engine_fov.swsl). Walls, and windows and
+// doors in a row of walls, are never cut by it: a tile of them is shown whole when a bit of it is seen.
 // Turfs are drawn whether they're seen or not, on every level, so the shading alone hides them. Movables are left out
 // where nothing of them can be seen. Drawn on top of the plane that the light is multiplied into, over everything that
 // is lit there or glows (with no light plane, none).
@@ -83,28 +84,9 @@ internal sealed partial class DreamViewOverlay {
         _probeFovTile = eyeTile.GridIndices;
         var low = eyeTile.GridIndices - _tileInfoEyeIndex;
         _fovArea = Box2.FromDimensions(new Vector2(low.X - 0.5f, low.Y - 0.5f), new Vector2(_tileInfo.GetLength(0), _tileInfo.GetLength(1)));
-        // The lean points and near tiles of the tiles' eye (RaySight.SetEyePoint), so the shading and the tiles drawn agree
-        _fovLeanWeight = _fovNearWeight = Vector4.Zero;
-        if (_raySightReady && _tileInfoRays && _rayPart) {
-            for (var i = 0; i < _raySight.LeanCount; i++) {
-                var (x, y, weight) = _raySight.LeanPoints[i];
-                _fovLean[i] = new Vector2((float)x, (float)y);
-                _fovLeanWeight[i] = (float)weight;
-            }
-
-            for (var i = 0; i < _raySight.EyeTileCount; i++) {
-                var (x, y, weight) = _raySight.EyeTiles[i];
-                _fovNear[i] = new Vector4(_nearByondBits[i] & 0x7FFF, _nearByondBits[i] >> 15, x, y);
-                _fovNearWeight[i] = (float)weight;
-            }
-        }
-
+        UpdateWallRows();
         _fovReady = true;
     }
-
-    private readonly Vector4[] _fovNear = new Vector4[4];
-    private readonly Vector2[] _fovLean = new Vector2[4];
-    private Vector4 _fovLeanWeight, _fovNearWeight;
 
     /// <summary>The eye level's own light plane (tg: each level of a stack has its plane offset); 0: none</summary>
     private int FovPlane(EntityUid eyeGrid) {
@@ -112,14 +94,8 @@ internal sealed partial class DreamViewOverlay {
         return levelMask is { HasPlane: true } ? levelMask.Plane : _configManager.GetCVar(OpenDreamCVars.EngineLightPlane);
     }
 
-    // What's hidden keeps this share of the lit picture, so the map shows dim, never brighter than the seen part
-    private float HiddenShow => _configManager.GetCVar(OpenDreamCVars.SightHiddenOn)
-        ? Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightHiddenShow), 0f, 1f)
-        : 0f;
-
     /// <summary>The eye level's light plane while the shading hides what isn't seen, else 0</summary>
     private int _shadeLight;
-    private float _hiddenShowLast;
 
     /// <summary>What's collected now is on a hidden tile: only turfs, without what the shading can't cover</summary>
     private bool _hiddenTile;
@@ -127,20 +103,16 @@ internal sealed partial class DreamViewOverlay {
     private bool _hiddenEdge;
 
     /// <summary>Hidden turfs drawn in the last frame (test probe)</summary>
-    public static int DimTurfs;
+    public static int HiddenTurfs;
 
     private void StartShading(EntityUid eyeGrid, bool mainMap, SightFlags sight) {
-        DimTurfs = 0;
+        HiddenTurfs = 0;
         _shadeLight = 0;
         if (!mainMap)
             return;
         // Nothing hides what is drawn until there are walls to cast from
         if (_tileInfoRays && _rayPart && _wallLayers.Count > 0 && (sight & SightFlags.SeeTurfs) == 0)
             _shadeLight = FovPlane(eyeGrid);
-        if (HiddenShow != _hiddenShowLast) {
-            _hiddenShowLast = HiddenShow;
-            RequestRedraw();
-        }
     }
 
     private void StartHidden(bool edge) {
@@ -313,77 +285,65 @@ internal sealed partial class DreamViewOverlay {
         faded.Sprites.Add(_fovFadeSprite);
     }
 
-    // Feathering (opendream.sight_feather, _width): the shading mixed with a small blur of itself at a quarter size, as
-    // the light's feather (ShadowFill), so its edge and the steps of its 9 eye points are soft. Full strength: a mix
-    // leaves part of each hard step. The blur reaches a fraction of a tile into the hidden side (0.15 tile sigma: under
-    // 0.1 % at half a tile), so what is hidden stays hidden.
-    private float FovFeatherSigmaTiles => Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightFeatherWidth), 0.02f, 1f);
+    /// <summary>How soft the shading's edge is, 1 is the softest. A blur would show what's behind walls.</summary>
+    private float FovSoftness {
+        get {
+            const float sharp = 0.4f;
+            if (!_configManager.GetCVar(OpenDreamCVars.LightFeatherOn))
+                return sharp;
+            var feather = Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightFeather), 0f, 1f);
+            return Math.Clamp(sharp + 4 * feather * _configManager.GetCVar(OpenDreamCVars.SightFeatherWidth), sharp, 1f);
+        }
+    }
 
-    // One menu pick (Feathering) turns the light's and the sight's feather on and off together
-    private float FovFeather => _configManager.GetCVar(OpenDreamCVars.LightFeatherOn)
-        ? Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightFeather), 0f, 1f)
-        : 0f;
+    private float FovThin => Math.Clamp(_configManager.GetCVar(OpenDreamCVars.SightThinFade), 0f, 0.3f);
 
     /// <summary>Whether the shading has to be drawn after the plane's own pass</summary>
-    public bool FovFeathered => FovFeather > 0 || _fovFades;
+    public bool FovAfterPass => _fovFades;
 
-    /// <summary>Feathered shading passes since start (test probe)</summary>
-    public static int FovFeatherPasses;
-
-    private ShaderInstance? _fovDown, _fovBlurX, _fovBlurY, _fovCombine, _fovFade, _fovCopy;
+    private ShaderInstance? _fovFade, _fovCopy;
     private bool _fovMask;
     private DrawingHandleWorld? _fovMaskHandle;
     private Vector2i _fovMaskSize;
     private Vector2 _fovMaskOffset;
     private Action? _fovMaskAction;
 
-    // This frame's sight mask and its blurred copy, shared between both planes
-    private IRenderTexture? _fovMaskDrawn, _fovMaskSoft;
+    // This frame's sight mask for the plane that fades
+    private IRenderTexture? _fovMaskDrawn;
     private Vector2 _fovMaskDrawnOffset;
 
     /// <summary>The sight shading drawn on a plane's target after the plane's own pass</summary>
     public void DrawFovOn(DrawingHandleWorld handle, IRenderTexture target, Vector2i targetSize, Vector2 positionOffset,
         RendererMetaData sprite) {
-        if (!FovFeathered) {
+        if (sprite != _fovFadeSprite) {
             DrawEngineLightOn(handle, target, targetSize, positionOffset, sprite);
             return;
         }
 
+        var size = target.Size;
         if (_fovMaskDrawn == null)
-            DrawFovMask(handle, target.Size, targetSize, positionOffset);
+            DrawFovMask(handle, size, targetSize, positionOffset);
 
         // The mask may have been drawn for another plane with a different margin
-        var size = target.Size;
         var maskSize = NativeSize(_fovMaskDrawn!.Size);
         var shift = (_fovMaskDrawnOffset - positionOffset) * IconSize;
-        var place = new Vector4(targetSize.X / (float)maskSize.X, targetSize.Y / (float)maskSize.Y,
-            shift.X / maskSize.X, shift.Y / maskSize.Y);
-        var fade = sprite == _fovFadeSprite;
-        var shader = fade
-            ? _fovFade ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFovFade).InstanceUnique()
-            : _fovCombine ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFovFeather).InstanceUnique();
-        shader.SetParameter("maskPlace", place);
-        shader.SetParameter("featherTex", _fovMaskSoft!.Texture);
-        shader.SetParameter("feather", FovFeather);
-        shader.SetParameter("hiddenShow", HiddenShow);
-        var flip = CreateRenderTargetFlipMatrix(size, Vector2.Zero);
-        var box = new Box2(Vector2.Zero, size);
-        if (!fade) {
-            BlitInto(handle, target, shader, flip, _fovMaskDrawn.Texture, box, null);
-            return;
-        }
+        _fovFade ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFovFade).InstanceUnique();
+        _fovFade.SetParameter("maskPlace", new Vector4(targetSize.X / (float)maskSize.X, targetSize.Y / (float)maskSize.Y,
+            shift.X / maskSize.X, shift.Y / maskSize.Y));
+        _fovFade.SetParameter("maskTex", _fovMaskDrawn.Texture);
 
         // No blend mode reduces alpha, so copy the plane and draw it back times the mask
+        var flip = CreateRenderTargetFlipMatrix(size, Vector2.Zero);
+        var box = new Box2(Vector2.Zero, size);
         _fovCopy ??= _protoManager.Index<ShaderPrototype>(OdShaderId.ClearBlack).InstanceUnique();
         var image = _renderTargetPool.Rent(size);
         BlitInto(handle, image, _fovCopy, flip, target.Texture, box, null);
-        shader.SetParameter("maskTex", _fovMaskDrawn.Texture);
-        BlitInto(handle, target, shader, flip, image.Texture, box, null);
+        BlitInto(handle, target, _fovFade, flip, image.Texture, box, null);
         _renderTargetPool.ReturnAtEndOfFrame(image);
         FovFades++;
     }
 
-    /// <summary>Draws what the eye can see in white and the rest in black, plus a blurred copy when feathering</summary>
+    /// <summary>Draws what the eye can see in white and the rest in black</summary>
     private void DrawFovMask(DrawingHandleWorld handle, Vector2i size, Vector2i targetSize, Vector2 positionOffset) {
         var mask = _renderTargetPool.Rent(size);
         _renderTargetPool.ReturnAtEndOfFrame(mask);
@@ -394,37 +354,9 @@ internal sealed partial class DreamViewOverlay {
         handle.RenderInRenderTarget(mask, _fovMaskAction ??= () => DrawFov(_fovMaskHandle!, _fovMaskSize, _fovMaskOffset), Color.White);
         _fovMask = false;
         _fovMaskHandle = null;
-        _fovMaskDrawn = _fovMaskSoft = mask;
+        _fovMaskDrawn = mask;
         _fovMaskDrawnOffset = positionOffset;
         FovMasks++;
-        if (FovFeather <= 0)
-            return;
-
-        var tilePx = IconSize * size.X / (float)Math.Max(1, targetSize.X);
-        var quarter = new Vector2i(Math.Max(1, (size.X + 3) / 4), Math.Max(1, (size.Y + 3) / 4));
-        var q = _renderTargetPool.RentFiltered(quarter);
-        var q2 = _renderTargetPool.RentFiltered(quarter);
-        _renderTargetPool.ReturnAtEndOfFrame(q);
-        _renderTargetPool.ReturnAtEndOfFrame(q2);
-        _fovDown ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillDown).InstanceUnique();
-        _fovBlurX ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillBlur).InstanceUnique();
-        _fovBlurY ??= _protoManager.Index<ShaderPrototype>(OdShaderId.EngineFillBlur).InstanceUnique();
-        var sigma = MathF.Max(0.5f, FovFeatherSigmaTiles * tilePx / 4);
-        _fovDown.SetParameter("taps", 4f);
-        _fovDown.SetParameter("square", 0f);
-        _fovDown.SetParameter("srcPixel", new Vector2(1f / size.X, 1f / size.Y));
-        _fovBlurX.SetParameter("dir", new Vector2(1, 0));
-        _fovBlurX.SetParameter("sigma", sigma);
-        _fovBlurY.SetParameter("dir", new Vector2(0, 1));
-        _fovBlurY.SetParameter("sigma", sigma);
-        var qBox = new Box2(Vector2.Zero, quarter);
-        var qFlip = CreateRenderTargetFlipMatrix(quarter, Vector2.Zero);
-        var clear = Color.White;
-        BlitInto(handle, q, _fovDown, qFlip, mask.Texture, qBox, clear);
-        BlitInto(handle, q2, _fovBlurX, qFlip, q.Texture, qBox, clear);
-        BlitInto(handle, q, _fovBlurY, qFlip, q2.Texture, qBox, clear);
-        _fovMaskSoft = q;
-        FovFeatherPasses++;
     }
 
     /// <summary>The walls that hide something, as in RayTileVisibility: not those of a ship up from the ground</summary>
@@ -438,19 +370,15 @@ internal sealed partial class DreamViewOverlay {
                 _fovWalls.Add(layer);
         }
 
-        SetDynamicWalls(_fovShader, _fovWalls, sides: true);
+        // The shader takes what's on top at a place from the last of them
+        _fovWalls.Sort(static (a, b) => a.Rank.CompareTo(b.Rank));
+        SetDynamicWalls(_fovShader, _fovWalls);
         _fovShader.SetParameter("maskOut", _fovMask ? 1f : 0f);
-        _fovShader.SetParameter("hiddenShow", HiddenShow);
         _fovShader.SetParameter("softSamples", _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f);
         _fovShader.SetParameter("eye", _fovEye);
-        _fovShader.SetParameter("leanWeight", _fovLeanWeight);
-        _fovShader.SetParameter("nearWeight", _fovNearWeight);
-        _fovShader.SetParameter("near0", _fovNear[0]);
-        _fovShader.SetParameter("near1", _fovNear[1]);
-        _fovShader.SetParameter("near2", _fovNear[2]);
-        _fovShader.SetParameter("near3", _fovNear[3]);
-        _fovShader.SetParameter("lean01", new Vector4(_fovLean[0].X, _fovLean[0].Y, _fovLean[1].X, _fovLean[1].Y));
-        _fovShader.SetParameter("lean23", new Vector4(_fovLean[2].X, _fovLean[2].Y, _fovLean[3].X, _fovLean[3].Y));
+        _fovShader.SetParameter("rowWalls", 1f);
+        _fovShader.SetParameter("soft", FovSoftness);
+        _fovShader.SetParameter("thin", FovThin);
         _fovShader.SetParameter("area", new Vector4(_fovArea.Left, _fovArea.Bottom, _fovArea.Width, _fovArea.Height));
         handle.SetTransform(ToTarget(CameraPixels(positionOffset) * CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero)));
         handle.UseShader(_fovShader);

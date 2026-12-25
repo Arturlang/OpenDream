@@ -115,7 +115,7 @@ internal sealed partial class DreamViewOverlay {
 
     // Totals of what's in the list, for the counters
     private long _listVisTurfs;
-    private int _listDim;
+    private int _listHidden;
 
     /// <summary>Frames that used it, and what was looked at in them (test probe "keptlist")</summary>
     public static long ChangeFrames, ChangeResets, ChangedAtoms, ChangedTilesSeen, BusyAtoms, BusyTiles, TrackLookups;
@@ -824,7 +824,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Applies the pending changes to the list, which still has everything that wasn't looked at</summary>
     private void EndChanges() {
         VisTurfsDrawn += _listVisTurfs;
-        DimTurfs += _listDim;
+        HiddenTurfs += _listHidden;
         for (var z = 0; z < _watchedLevels.Length; z++) {
             if (_watchedLevels[z] > 0)
                 NoteLightVisLevel(z);

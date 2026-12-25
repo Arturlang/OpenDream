@@ -194,7 +194,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
             EngineLight = "engine_light",
             EngineLightFade = "engine_light_fade",
             EngineFov = "engine_fov",
-            EngineFovFeather = "engine_fov_feather",
             EngineFovFade = "engine_fov_fade",
             EngineFillDown = "engine_fill_down",
             EngineFillBlur = "engine_fill_blur",
@@ -2836,7 +2835,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         if (_hiddenTile && !(turfKept && _changesOn)) // Those are counted with the rest of the list
-            DimTurfs++;
+            HiddenTurfs++;
 
         if (bakeProbe)
             NoteTurfBake(turfKey, (uint)tileRef.Tile.TypeId, turfIcon, first, turfPosition, turfCoords, flick != null);
@@ -4380,7 +4379,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 FinishHidden(_spriteContainer, first);
                 AddAreaSprites(tilePos, z, (Vector2)tilePos - new Vector2(0.5f), seeVis);
                 EndHidden();
-                DimTurfs++;
+                HiddenTurfs++;
                 TagGrid(first, other.Owner, toView, rank);
                 continue;
             }
