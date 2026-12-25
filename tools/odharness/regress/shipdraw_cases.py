@@ -71,6 +71,46 @@ def run_shiphold(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+def run_shiplist(case, golden, odh, Probe, ProbeError):
+    """The kept sprite list with a ship in view, checked against sprites made again in every frame, while the ship flies and
+    things change on it and on the station. SHIPLIST_BREAK=1 makes the list miss changes, which has to fail."""
+    fails = []
+    p = _start(odh, Probe)
+    try:
+        p.set_cvar("opendream.engine_lighting", "false")
+        p.set_cvar("opendream.kept_list_verify", "true")
+        if os.environ.get("SHIPLIST_BREAK") == "1":
+            p.send("keptlist", "break", "on")
+        for sight in ("true", "false"):
+            p.set_cvar("opendream.sight_picture", sight)
+            for where in ("board 18 20", "host 30 38", "hold 14 18"):
+                p.command("pose 30 30 10")
+                p.command(where)
+                p.framewatch(10)
+                before = p.send("keptlist")
+                p.command("motion 1.3 0.7 25")
+                if where.startswith("board"):
+                    p.command("patrol 12 3")
+                for act in ("open", "wall", "move", "look", "step", "spin", "gone", "station", "move", "gone", "spin", "step", "look"):
+                    p.command(f"act {act}")
+                    p.framewatch(12)
+                p.command("motion 0 0 0")
+                p.framewatch(5)
+                s = p.send("keptlist")
+                checked, differ = s["verified"] - before["verified"], s["differ"] - before["differ"]
+                label = f"Line of sight {sight}, {where}"
+                print(f"  {case}: {label}: {checked} frames checked, {differ} differ, {s['sprites_now']} sprites in the list")
+                if checked < 100 or differ or s["sprites_now"] < 100:
+                    fails.append(f"{case}: {label}: {checked} frames checked, {differ} differ, {s['sprites_now']} in the list, last {s['last']}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        p.send("keptlist", "break", "off")
+        p.set_cvar("opendream.kept_list_verify", "false")
+        _reset(p)
+    return fails
+
+
 def run_shiplightkept(case, golden, odh, Probe, ProbeError):
     """The kept light pictures against a full redraw in every frame while the ship flies over a lit station. The eye grid's
     own picture has to be the same. The other grid's is turned, which may move a hard edge by a part of a pixel."""

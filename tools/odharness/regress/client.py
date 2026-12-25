@@ -9609,7 +9609,7 @@ def run_odmenu(case, golden):
         start()
         shown, menus = bar()
         od = menus.get("OpenDream", [])
-        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Bloom",
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Smooth rotation quality>", "Bloom",
                 "Draw pages without GPU (after restart)", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
@@ -10358,6 +10358,7 @@ CASES["shipseams"] = lambda case, golden: shipseams_cases.run_shipseams(case, go
 import shipdraw_cases  # noqa: E402
 CASES["shiphold"] = lambda case, golden: shipdraw_cases.run_shiphold(case, golden, odh, Probe, ProbeError)
 CASES["shiplightkept"] = lambda case, golden: shipdraw_cases.run_shiplightkept(case, golden, odh, Probe, ProbeError)
+CASES["shiplist"] = lambda case, golden: shipdraw_cases.run_shiplist(case, golden, odh, Probe, ProbeError)
 CASES["shipbackdrop"] = lambda case, golden: shipdraw_cases.run_shipbackdrop(case, golden, odh, Probe, ProbeError)
 import lightpace_cases  # noqa: E402
 import throw_cases  # noqa: E402
