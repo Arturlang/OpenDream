@@ -188,6 +188,8 @@
 // the frame the key was pressed in. M's dir turns with the frame at each level change.
 //   od_step_dir(Ref, Dir): the dir get_step(Ref, Dir) steps in now (Dir, or the latched one). Changes nothing. A game
 //   that passes the key's dir on to Move() (facing, pushing off in space) passes this one instead.
+//   od_key_turned(Movable): for a game that turns held keys itself. Say it each tick before the key's get_step(): the
+//   dirs are then taken as they are, in the frame Movable is in now.
 
 // Pilot input, held until set again. Each -1 to 1. forward: along the ship's own +y (its north); strafe: along its
 // +x; turn > 0 turns counterclockwise; brake 0 to 1 thrusts against all motion and turning.

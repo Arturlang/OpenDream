@@ -222,6 +222,7 @@ proc/get_step_world(atom/Ref, Dir)
 proc/locate_world(X, Y, Z)
 proc/get_offset_world(atom/Ref, atom/Trg)
 proc/od_step_dir(atom/Ref, Dir)
+proc/od_key_turned(atom/movable/Movable)
 // OpenDream only, space drift not tied to tiles (PHYS-2). od_drift(): Movable (on a turf) drifts at VelX, VelY tiles a
 // second (x east, y north) from its place now; again: a new velocity; 0, 0: as od_drift_stop(). The engine moves it each
 // tick and draws it between tiles; loc is the tile its centre is in (Movable.od_drift_step(T, Dir), default Move(), when

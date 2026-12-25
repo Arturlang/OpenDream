@@ -16,7 +16,7 @@ public class DreamObjectMovable : DreamObjectAtom {
     // key held through a frame change, the level it was pressed in, and the tick it was last used; the dir the last
     // key's get_step stepped in, and whether that step went onto another level
     internal int StepKey, KeyLatch, KeyLatchFromZ, StepKeyResult;
-    internal uint StepKeyTick, KeyLatchTick;
+    internal uint StepKeyTick, KeyLatchTick, KeyTurnedTick;
     internal bool KeyStepCrossed;
 
     // In a container: the turf of the outermost one. The world position was the same while each level was at its

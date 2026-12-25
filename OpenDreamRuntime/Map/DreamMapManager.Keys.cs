@@ -70,7 +70,13 @@ public sealed partial class DreamMapManager {
         var result = dir;
         if (movable.KeyLatch != 0) {
             var turned = FrameDir(movable.KeyLatch, movable.KeyLatchFromZ, movable.Z);
-            if (now - movable.KeyLatchTick > KeyLatchGap || (dir != movable.KeyLatch && dir != turned)) {
+            if (movable.KeyTurnedTick == now) {
+                // The game turned the key itself: its dir is this level's already
+                if (use) {
+                    movable.KeyLatch = now - movable.KeyLatchTick > KeyLatchGap ? 0 : FrameDir(dir, movable.Z, movable.KeyLatchFromZ);
+                    movable.KeyLatchTick = now;
+                }
+            } else if (now - movable.KeyLatchTick > KeyLatchGap || (dir != movable.KeyLatch && dir != turned)) {
                 if (use)
                     movable.KeyLatch = 0;
             } else {
@@ -126,9 +132,12 @@ public sealed partial class DreamMapManager {
         }
 
         // A latched step on one level: it faces the way it went, not the key's way in this frame
-        if (movable.KeyLatchTick == now)
+        if (movable.KeyLatchTick == now && movable.KeyTurnedTick != now)
             TurnDir(movable, d => d == movable.KeyLatch ? FrameDir(d, movable.KeyLatchFromZ, toZ) : d);
     }
+
+    /// <summary>od_key_turned(): the dirs this movable steps in this tick are of the level it is on</summary>
+    public void KeyTurned(DreamObjectMovable movable) => movable.KeyTurnedTick = _gameTiming.CurTick.Value;
 
     private static void TurnDir(DreamObjectMovable movable, Func<int, int> turn) {
         if (!movable.TryGetVariable("dir", out var value))

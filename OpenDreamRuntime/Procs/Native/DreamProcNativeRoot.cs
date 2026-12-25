@@ -3112,6 +3112,14 @@ internal static class DreamProcNativeRoot {
         return new(bundle.MapManager.KeyStepDir(movable, dir, false));
     }
 
+    [DreamProc("od_key_turned")]
+    [DreamProcParameter("Movable", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_od_key_turned(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (bundle.GetArgument(0, "Movable").TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+            bundle.MapManager.KeyTurned(movable);
+        return DreamValue.Null;
+    }
+
     /// <summary>PHYS-2 (_Standard.dm): starts a drift of Movable or sets its velocity (tiles a second)</summary>
     [DreamProc("od_drift")]
     [DreamProcParameter("Movable", Type = DreamValueTypeFlag.DreamObject)]

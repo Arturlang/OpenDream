@@ -731,6 +731,8 @@ public interface IDreamMapManager {
     public Vector2 HullVelocityOff(int fromZ, DreamObjectTurf to) => Vector2.Zero;
     /// <summary>get_step(movable, dir) of the code: the dir it steps in, after a held key's latch (SHUTTLE-12)</summary>
     public int KeyStepDir(DreamObjectMovable movable, int dir, bool use) => dir;
+    /// <summary>The game turned the dirs this movable steps in this tick into its level's frame itself</summary>
+    public void KeyTurned(DreamObjectMovable movable) { }
     /// <summary>get_step(movable, dir) gave to: false when it is half of a key's diagonal step that goes back onto the
     /// level the key was pressed in (SHUTTLE-12); the step is then the movable's own turf</summary>
     public bool KeyStepAllowed(DreamObjectMovable movable, int dir, DreamObjectTurf? to) => true;
