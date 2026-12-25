@@ -646,11 +646,11 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// When the server gives memory it no longer needs back to the system. It stops for a few seconds each time.
-    /// 1: while nobody is on, after start and again if it has grown. 2: once after start with players on too, which
-    /// is most of the gain if they join while the world is set up. 0: never.
+    /// With 2, the default, it does that once after start even with players on, and again while nobody is on if it has
+    /// grown. With 1 it always waits until nobody is on. With 0 it never does it.
     /// </summary>
     public static readonly CVarDef<int> TrimHeap =
-        CVarDef.Create("opendream.trim_heap", 1, CVar.SERVERONLY);
+        CVarDef.Create("opendream.trim_heap", 2, CVar.SERVERONLY);
 
     /// <summary>
     /// Server: a file to write a line each tick to: ms of the parts of the tick, GC counts and pause, bytes
