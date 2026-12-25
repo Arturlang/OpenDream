@@ -132,6 +132,8 @@ var/list/held = list()
 	sight = SEE_TURFS | SEE_OBJS | SEE_MOBS
 	loc = locate(23, 22, ship.ship_z)
 	client.screen += status_text
+	winset(client, "opendream_shuttlecam_ship", "parent=opendream_game;name=\"Ship up\";can-check=true;command=\".opendream shuttle_camera 0\"")
+	winset(client, "opendream_shuttlecam_world", "parent=opendream_game;name=\"World up\";can-check=true;command=\".opendream shuttle_camera 1\"")
 
 // Keys (the skin sends every key down and up)
 /client/verb/KeyDown(key as text)

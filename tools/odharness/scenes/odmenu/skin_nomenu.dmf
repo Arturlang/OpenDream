@@ -2,6 +2,30 @@ macro "default"
 	elem "f5"
 		name = "F5"
 		command = "noop"
+menu "game_options"
+	elem
+		name = "Zero-g pixel movement"
+		category = "opendream_game"
+		can-check = true
+		command = ".opendream zerog_walk"
+	elem "opendream_lightlook"
+		name = "Cast shadows"
+		category = "opendream_game"
+		can-check = true
+		command = ".opendream light_look"
+	elem "opendream_shuttlecam"
+		name = "Shuttle camera"
+		category = "opendream_game"
+	elem "opendream_shuttlecam_ship"
+		name = "Ship up"
+		category = "Shuttle camera"
+		can-check = true
+		command = ".opendream shuttle_camera 0"
+	elem "opendream_shuttlecam_world"
+		name = "World up"
+		category = "Shuttle camera"
+		can-check = true
+		command = ".opendream shuttle_camera 1"
 window "mainwindow"
 	elem "mainwindow"
 		type = MAIN

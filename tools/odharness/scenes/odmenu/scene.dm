@@ -133,3 +133,48 @@
 /client/verb/gravpick()
 	set hidden = TRUE
 	note("gravpick [od_grav_walk(src)] mob [od_grav_walk(mob)] zg [od_zerog_walk(src)]")
+
+/// Adds one option to the client's OpenDream menu
+/client/proc/menu_option(id, name, command, parent = "opendream_game", group = "")
+	winset(src, id, list("parent" = parent, "name" = name, "command" = command, "can-check" = command ? "true" : "false", "group" = group))
+
+// The game's own options, as a game adds them at login. Before this the client shows none of them.
+/client/verb/declare()
+	set hidden = TRUE
+	menu_option("opendream_enginelight", "Engine lighting", ".opendream engine_lighting")
+	menu_option("opendream_lightlook", "Cast shadows", ".opendream light_look")
+	menu_option("opendream_lightfx", "Light effects", "")
+	menu_option("opendream_lightfx_anim", "Animated lights", ".opendream light_anim", "opendream_lightfx")
+	menu_option("opendream_lightfx_fill", "Shadow fill", ".opendream light_shadow_fill_on", "opendream_lightfx")
+	menu_option("opendream_lightfx_feather", "Feathering", ".opendream light_feather_on", "opendream_lightfx")
+	menu_option("opendream_lightfx_wallfade", "Walls fade", ".opendream light_wall_fade", "opendream_lightfx")
+	menu_option("opendream_sightrays", "Line of sight", ".opendream sight_picture")
+	menu_option("opendream_zerogwalk", "Zero-g pixel movement", ".opendream zerog_walk")
+	menu_option("opendream_gravwalk", "Pixel movement with gravity", ".opendream grav_walk")
+	menu_option("opendream_shuttlecam", "Shuttle camera", "")
+	menu_option("opendream_shuttlecam_ship", "Ship up", ".opendream shuttle_camera 0", "opendream_shuttlecam")
+	menu_option("opendream_shuttlecam_world", "World up", ".opendream shuttle_camera 1", "opendream_shuttlecam")
+	menu_option("scene_newer", "From a newer client", ".opendream no_such_option")
+	// Options of the game's own: they run its verbs
+	menu_option("scene_fog", "Thick fog", "setfog \[\[scene_fog.is-checked]]")
+	menu_option("scene_hud", "Hud size", "")
+	menu_option("scene_hud_small", "Small", "sethud 1", "scene_hud", "scene_hud")
+	menu_option("scene_hud_large", "Large", "sethud 2", "scene_hud", "scene_hud")
+	note("declared")
+
+/client/verb/setfog(on as num)
+	set hidden = TRUE
+	note("fog [on]")
+
+/client/verb/sethud(size as num)
+	set hidden = TRUE
+	note("hud [size]")
+
+/client/verb/camread()
+	set hidden = TRUE
+	note("camread [od_shuttle_camera(src)]")
+
+/client/verb/camset(mode as text)
+	set hidden = TRUE
+	winset(src, "opendream_shuttlecam_[mode]", "is-checked=true")
+	note("camset [mode]")

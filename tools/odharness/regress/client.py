@@ -9544,6 +9544,9 @@ def run_odmenu(case, golden):
     place of the client's copy. The user's pick is saved (client config) and is there after a restart; a game's
     check mark is for the session only. With no menu on the main window there is no bar (BYOND shows none): the
     entries are in menu opendream_menu. Ctrl+Shift+F12 still makes a report when the game removed the entry.
+    MENU-105: options that need the game are the game's own menu elements in the Game submenu (opendream_game), made
+    by winset (scene verb declare) or written in the skin (skin_nomenu.dmf). A game that has none shows none, and no
+    submenu; one for something this round doesn't have is hidden, not greyed out.
     MISC-47: tg's winset(mainwindow, "is-fullscreen=true") was kept in the skin only; now the client takes it
     (a probe client only notes it: the window must not cover the screen) and the menu bar stays.
     The client runs with its own config file (ROBUST_CONFIG_FILE), never the user's. Two client starts."""
@@ -9606,9 +9609,8 @@ def run_odmenu(case, golden):
         start()
         shown, menus = bar()
         od = menus.get("OpenDream", [])
-        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations",
-                "Draw pages without GPU (after restart)", "Engine lighting", "(off) Line of sight", "(off) Cast shadows", "Light effects>", "(off) Zero-g pixel movement",
-                "(off) Pixel movement with gravity", "Shuttle camera>", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
+        want = ["Report a bug...", "Reconnect", "-", "VSync", "Smooth rotations", "Bloom",
+                "Draw pages without GPU (after restart)", "Performance display>", "Volume>", "Bug reports>", "Debug>"]
         if not shown or list(menus) != ["File", "OpenDream"] or \
                 [e.replace(" ☑", "") for e in od if not e.startswith("  ")] != want:
             fails.append(f"{case}: menu bar shown={shown} {menus}, want File then OpenDream with {want}")
@@ -9619,11 +9621,62 @@ def run_odmenu(case, golden):
         if "Report a bug..." in p.send("sysmenu")["items"]:
             fails.append(f"{case}: Report a bug... still in the title bar menu")
 
+        def option(name):
+            return [e.strip() for e in bar()[1].get("OpenDream", []) if name in e]
+
+        def game_menu():
+            """What's in the Game submenu, one level less indented"""
+            od = bar()[1].get("OpenDream", [])
+            if "Game>" not in od:
+                return None
+            rest = od[od.index("Game>") + 1:]
+            last = next((i for i, e in enumerate(rest) if not e.startswith("  ")), len(rest))
+            return [e[2:] for e in rest[:last]]
+
+        # The game adds its options. What the round doesn't have (no light, no picks) stays hidden, as does a
+        # setting this client doesn't know
+        verb("declare", "declared")
+        want = ["Shuttle camera>", "  Ship up ☑", "  World up", "Thick fog", "Hud size>", "  Small", "  Large"]
+        wait_for(lambda: game_menu() == want, f"the game's options: {game_menu()}, want {want}")
+        if bar()[1].get("OpenDream", [])[-len(want) - 1:][:1] != ["Game>"]:
+            fails.append(f"{case}: Game isn't the last submenu: {bar()[1].get('OpenDream')}")
+        verb("declare", "declared")
+        if game_menu() != want:
+            fails.append(f"{case}: added again (a new round): {game_menu()}, want the same")
+
+        def camera(want_value):
+            events.unlink(missing_ok=True)
+            p.command("camread")
+            return wait_for(lambda: events.exists() and f"camread {want_value}" in events.read_text("utf-8", "replace"),
+                            f"the server reads the camera, want {want_value}")
+
+        def pressed(element, log):
+            events.unlink(missing_ok=True)
+            p.send("menupress", element)
+            return wait_for(lambda: events.exists() and log in events.read_text("utf-8", "replace"),
+                            f"{element} pressed, no {log!r}")
+
+        p.send("menupress", "opendream_shuttlecam_world")
+        wait_for(lambda: option("World up") == ["World up ☑"] and option("Ship up") == ["Ship up"], f"World up pressed: {game_menu()}")
+        camera(1)
+        verb("camset", "camset ship", "ship")
+        wait_for(lambda: option("Ship up") == ["Ship up ☑"] and option("World up") == ["World up"], f"the game's Ship up: {game_menu()}")
+        camera(0)
+        pressed("scene_fog", "fog 1")
+        pressed("scene_fog", "fog 0")
+        pressed("scene_hud_large", "hud 2")
+        if game_menu()[-2:] != ["  Small", "  Large ☑"]:
+            fails.append(f"{case}: Large pressed: {game_menu()}")
+
         # PERF-11: Engine lighting, off by default; the user's pick sets the cvar (saved below); the server's
         # od_light_force shows it checked and disabled, and back to the pick when it lets go
         def light_entry():
-            return [e for e in bar()[1].get("OpenDream", []) if e.endswith("Engine lighting") or e.endswith("Engine lighting ☑")]
+            return option("Engine lighting")
 
+        if light_entry():
+            fails.append(f"{case}: Engine lighting with no light from the game {light_entry()}, want none")
+        verb("lightplane", "lightplane 1", 1)
+        wait_for(light_entry, "engine light given: no Engine lighting")
         if light_entry() != ["Engine lighting"]:
             fails.append(f"{case}: Engine lighting at start {light_entry()}, want off")
         p.send("menupress", "opendream_enginelight")
@@ -9637,18 +9690,15 @@ def run_odmenu(case, golden):
         verb("lightforce", "lightforce 0", 0)
         wait_for(lambda: light_entry() == ["Engine lighting"], f"unforced: entry {light_entry()}, want the pick (off)")
 
-        # PERF-11 C: "Cast shadows" is one check mark (it was a submenu tg / SS14), the engine light's: off and
-        # disabled with no engine light from the game. Checked = the SS14 look drawn: with engine lighting off it shows
+        # PERF-11 C: "Cast shadows" is one check mark (it was a submenu tg / SS14), the engine light's: hidden
+        # with no engine light from the game. Checked = the SS14 look drawn: with engine lighting off it shows
         # unchecked (tg's drawn) and a press turns engine lighting on; the pick is kept while engine lighting is off
         def look_entry():
-            return [e for e in bar()[1].get("OpenDream", []) if "Cast shadows" in e]
+            return option("Cast shadows")
 
         def look_cvar(want):
             return p.get_cvar("opendream.light_look") in (want, str(want))
 
-        if look_entry() != ["(off) Cast shadows"]:
-            fails.append(f"{case}: Cast shadows with no engine light from the game {look_entry()}, want one entry, off")
-        verb("lightplane", "lightplane 1", 1)
         wait_for(lambda: look_entry() == ["Cast shadows"], f"engine light given: {look_entry()}, want unchecked")
         p.send("menupress", "opendream_lightlook")
         wait_for(lambda: look_entry() == ["Cast shadows ☑"] and light_entry() == ["Engine lighting ☑"] and look_cvar(1),
@@ -9718,24 +9768,23 @@ def run_odmenu(case, golden):
         p.send("menupress", "opendream_enginelight")
         wait_for(lambda: light_entry() == ["Engine lighting"] and look_cvar(0), f"engine lighting off: {light_entry()}")
         verb("lightplane", "lightplane 0", 0)
-        wait_for(lambda: look_entry() == ["(off) Cast shadows"], f"engine light taken away: {look_entry()}")
-        wait_for(lambda: fx_entries() == ["Bloom ☑", "(off) Animated lights ☑"], f"engine light taken away: {fx_entries()}")
-        # PERF-11 B: Line of sight is the server's rule (od_sight_rays): shown, never the player's pick
+        wait_for(lambda: not (look_entry() or light_entry() or option("Light effects")) and fx_entries() == ["Bloom ☑"],
+                 f"engine light taken away: {game_menu()}")
+        # PERF-11 B: Line of sight, hidden until the server lets players pick, whatever its own rule is
         def rays_entry():
-            return [e for e in bar()[1].get("OpenDream", []) if "Line of sight" in e]
+            return option("Line of sight")
 
-        if rays_entry() != ["(off) Line of sight"]:
-            fails.append(f"{case}: Line of sight at start {rays_entry()}, want unchecked and off")
         verb("sightrays", "sightrays 1", 1)
-        wait_for(lambda: rays_entry() == ["(off) Line of sight ☑"], f"server rays on: entry {rays_entry()}, want checked and off")
         p.send("menupress", "opendream_sightrays")
         time.sleep(0.3)
-        if rays_entry() != ["(off) Line of sight ☑"]:
-            fails.append(f"{case}: Line of sight changed by a press: {rays_entry()}")
+        if rays_entry() or p.get_cvar("opendream.sight_picture") in ("true", "True", True):
+            fails.append(f"{case}: Line of sight with no pick allowed: {rays_entry()}, want none and no change by a press")
+        # The shading is drawn, so its Feathering is there without engine light
+        wait_for(lambda: option("Feathering") == ["Feathering ☑"], f"server rays on: Feathering {option('Feathering')}")
         verb("sightrays", "sightrays 0", 0)
-        wait_for(lambda: rays_entry() == ["(off) Line of sight"], f"server rays off: entry {rays_entry()}")
+        wait_for(lambda: not option("Feathering"), f"server rays off: Feathering {option('Feathering')}")
         # The server lets players pick (od_sight_picture_choice): a press sets this player's picture rule (saved); the
-        # server's rule stays; taken back: the entry shows the server's rule again, disabled
+        # server's rule stays; taken back: the entry goes
         verb("sightchoice", "sightchoice 1", 1)
         wait_for(lambda: rays_entry() == ["Line of sight"], f"picks allowed: entry {rays_entry()}, want unchecked and on")
         p.send("menupress", "opendream_sightrays")
@@ -9745,12 +9794,12 @@ def run_odmenu(case, golden):
         if p.get_cvar("opendream.sight_rays") not in ("false", "False", False):
             fails.append(f"{case}: a player's pick changed the server's rule: {p.get_cvar('opendream.sight_rays')!r}")
         verb("sightchoice", "sightchoice 0", 0)
-        wait_for(lambda: rays_entry() == ["(off) Line of sight"], f"picks taken back: entry {rays_entry()}, want the server's")
+        wait_for(lambda: not rays_entry(), f"picks taken back: entry {rays_entry()}, want none")
 
-        # PHYS-2: Zero-g pixel movement, off by default and disabled until the game offers it (od_zerog_walk_choice);
+        # PHYS-2: Zero-g pixel movement, off by default and hidden until the game offers it (od_zerog_walk_choice);
         # the server reads each player's pick (od_zerog_walk); a game's winset sets it for the session
         def zg_entry():
-            return [e for e in bar()[1].get("OpenDream", []) if "Zero-g pixel movement" in e]
+            return option("Zero-g pixel movement")
 
         def zg_pick(want):
             events.unlink(missing_ok=True)
@@ -9758,13 +9807,13 @@ def run_odmenu(case, golden):
             return wait_for(lambda: events.exists() and f"zgpick {want} mob {want}" in events.read_text("utf-8", "replace"),
                             f"server reads the zero-g pick as {events.read_text('utf-8', 'replace').strip() if events.exists() else '?'}, want {want}")
 
-        if zg_entry() != ["(off) Zero-g pixel movement"]:
-            fails.append(f"{case}: Zero-g pixel movement at start {zg_entry()}, want unchecked and off")
+        if zg_entry():
+            fails.append(f"{case}: Zero-g pixel movement at start {zg_entry()}, want none")
         if p.get_cvar("opendream.zerog_walk") not in ("false", "False", False):
             fails.append(f"{case}: zerog_walk at start {p.get_cvar('opendream.zerog_walk')!r}, want false")
         p.send("menupress", "opendream_zerogwalk")
         time.sleep(0.3)
-        if zg_entry() != ["(off) Zero-g pixel movement"] or p.get_cvar("opendream.zerog_walk") not in ("false", "False", False):
+        if zg_entry() or p.get_cvar("opendream.zerog_walk") not in ("false", "False", False):
             fails.append(f"{case}: a press with no choice from the game changed it: {zg_entry()}")
         verb("zgchoice", "zgchoice 1", 1)
         wait_for(lambda: zg_entry() == ["Zero-g pixel movement"], f"zero-g offered: entry {zg_entry()}, want unchecked and on")
@@ -9780,16 +9829,16 @@ def run_odmenu(case, golden):
             zg_pick(1)
         verb("zgset", "zgset 0", 0)
         wait_for(lambda: zg_entry() == ["Zero-g pixel movement"], f"the game's winset did not clear zero-g: {zg_entry()}")
-        # On for the restart below (the user's pick is saved); offer taken back: off and disabled, the server reads 0
+        # On for the restart below (the user's pick is saved); offer taken back: gone, the server reads 0
         p.send("menupress", "opendream_zerogwalk")
         wait_for(lambda: zg_entry() == ["Zero-g pixel movement ☑"], f"zero-g not checked again: {zg_entry()}")
         verb("zgchoice", "zgchoice 0", 0)
-        wait_for(lambda: zg_entry() == ["(off) Zero-g pixel movement"], f"zero-g offer taken back: entry {zg_entry()}")
+        wait_for(lambda: not zg_entry(), f"zero-g offer taken back: entry {zg_entry()}")
         zg_pick(0)
 
         # PHYS-3: Pixel movement with gravity: its own entry, offer and pick; the zero-g pick is not changed by it
         def grav_entry():
-            return [e for e in bar()[1].get("OpenDream", []) if "Pixel movement with gravity" in e]
+            return option("Pixel movement with gravity")
 
         def grav_pick(want):
             events.unlink(missing_ok=True)
@@ -9797,8 +9846,8 @@ def run_odmenu(case, golden):
             return wait_for(lambda: events.exists() and f"gravpick {want} mob {want} zg 0" in events.read_text("utf-8", "replace"),
                             f"server reads the gravity pick as {events.read_text('utf-8', 'replace').strip() if events.exists() else '?'}, want {want}")
 
-        if grav_entry() != ["(off) Pixel movement with gravity"]:
-            fails.append(f"{case}: Pixel movement with gravity at start {grav_entry()}, want unchecked and off")
+        if grav_entry():
+            fails.append(f"{case}: Pixel movement with gravity at start {grav_entry()}, want none")
         verb("gravchoice", "gravchoice 1", 1)
         wait_for(lambda: grav_entry() == ["Pixel movement with gravity"], f"gravity walk offered: entry {grav_entry()}")
         grav_pick(0)
@@ -9809,11 +9858,14 @@ def run_odmenu(case, golden):
         wait_for(lambda: grav_entry() == ["Pixel movement with gravity"], f"gravity walk not cleared by a press: {grav_entry()}")
         grav_pick(0)
         verb("gravchoice", "gravchoice 0", 0)
-        wait_for(lambda: grav_entry() == ["(off) Pixel movement with gravity"], f"gravity offer taken back: entry {grav_entry()}")
+        wait_for(lambda: not grav_entry(), f"gravity offer taken back: entry {grav_entry()}")
 
-        # On for the restart below: the pick is saved
+        # On for the restart below: the picks are saved
+        verb("lightplane", "lightplane 1", 1)
         p.send("menupress", "opendream_enginelight")
         wait_for(lambda: light_entry() == ["Engine lighting ☑"], "Engine lighting not checked again")
+        p.send("menupress", "opendream_shuttlecam_world")
+        camera(1)
 
         m = got_menu()
         for key, want_value in (("bugreport.name", "Report a bug..."), ("bugreport.type", "MENU"),
@@ -9891,13 +9943,20 @@ def run_odmenu(case, golden):
                 p.get_cvar("opendream.zerog_walk") not in ("true", "True", True):
             fails.append(f"{case}: Zero-g pixel movement not kept after a restart: {p.get_cvar('opendream.zerog_walk')!r}")
 
+        if p.get_cvar("opendream.shuttle_camera") not in (1, "1"):
+            fails.append(f"{case}: World up not kept after a restart: {p.get_cvar('opendream.shuttle_camera')!r}")
+
         # MISC-48 follow-up: no bar, so the title bar menu (BYOND: the window icon) has an OpenDream submenu with the
         # same elements: submenus, check marks as the cvars, handlers, the game's winset
         items = sysmenu_has("  Bug reports>", "no menu: the title bar menu")
         for want in ("OpenDream>", "  Report a bug...", "  Reconnect", "  -", "  Volume>", "    Mute ☑", "  Debug>",
-                     "    Copy the files to the clipboard", "  (off) Cast shadows"):
+                     "    Copy the files to the clipboard", "  Game>", "    Shuttle camera>", "      Ship up", "      World up ☑"):
             if want not in items:
                 fails.append(f"{case}: no menu: title bar menu has no {want!r}: {items}")
+        if any("Cast shadows" in i or "pixel movement" in i for i in items):
+            fails.append(f"{case}: the title bar menu shows what this round doesn't have: {items}")
+        verb("zgchoice", "zgchoice 1", 1)
+        sysmenu_has("    Zero-g pixel movement ☑", "the skin's option once the game offers it")
         p.set_cvar("opendream.bug_report_clipboard", "true")
         sysmenu_has("    Copy the files to the clipboard ☑", "the check mark after the cvar was set")
         p.send("sysmenu_select", "Copy the files to the clipboard")
