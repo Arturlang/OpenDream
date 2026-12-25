@@ -640,6 +640,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.compact_heap_after", 0, CVar.SERVERONLY);
 
     /// <summary>
+    /// While nobody is on, the server gives memory it no longer needs back to the system: after start, and after the
+    /// last player has left if it grew since. It stops for a few seconds each time.
+    /// </summary>
+    public static readonly CVarDef<bool> TrimHeap =
+        CVarDef.Create("opendream.trim_heap", true, CVar.SERVERONLY);
+
+    /// <summary>
     /// Server: a file to write a line each tick to: ms of the parts of the tick, GC counts and pause, bytes
     /// allocated. Empty: off. For measurements.
     /// </summary>

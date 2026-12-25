@@ -320,6 +320,7 @@ public sealed partial class MemoryCensus {
         var types = Types(null, top, sizes);
         text.Append($"==== {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n");
         Part("memory", Now());
+        AppendHeap(text);
         Part("totals", Totals());
         Part($"types ({types.Objects} objects of {types.Types} types)", types.Rows);
         if (sizes)

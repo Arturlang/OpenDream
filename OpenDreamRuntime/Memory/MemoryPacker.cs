@@ -46,6 +46,9 @@ public sealed class MemoryPacker(DreamRefManager refs) {
 
     public int Passes { get; private set; }
 
+    /// <summary>In the middle of a pass</summary>
+    public bool Working => _objects != null;
+
     /// <summary>What the last whole pass did</summary>
     public (int SharedItems, int SharedAssocs, int DroppedLists, int SharedVars, double Ms) LastPass { get; private set; }
 

@@ -33,6 +33,21 @@ public sealed partial class MemoryCensus {
         public readonly HashSet<ulong> Contents = new(), Sets = new();
     }
 
+    /// <summary>What the heap has from the system and what is free in it, as of the last collection of any kind</summary>
+    private static void AppendHeap(StringBuilder text) {
+        var info = GC.GetGCMemoryInfo(GCKind.Any);
+        var table = new MemoryTable("generation", "mb", "free_mb");
+        string[] names = ["gen0", "gen1", "gen2", "large", "pinned"];
+        for (var i = 0; i < info.GenerationInfo.Length && i < names.Length; i++)
+            table.Add(names[i], info.GenerationInfo[i].SizeAfterBytes / Mb, info.GenerationInfo[i].FragmentationAfterBytes / Mb);
+        table.Add("all", info.HeapSizeBytes / Mb, info.FragmentedBytes / Mb);
+        table.Add("committed", info.TotalCommittedBytes / Mb, null);
+        text.Append("\n== heap\n");
+        table.AppendText(text);
+        text.Append($"{(System.Runtime.GCSettings.IsServerGC ? "server" : "workstation")} GC: ")
+            .AppendJoin(", ", GC.GetConfigurationVariables().Select(setting => $"{setting.Key} {setting.Value}")).Append('\n');
+    }
+
     /// <summary>Reads every object and list on this thread, a second or more on a big map</summary>
     private void AppendLists(StringBuilder text, int top) {
         var census = new ListCensus();

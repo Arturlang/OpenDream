@@ -104,14 +104,12 @@ public sealed partial class DreamManager {
         return false;
     }
 
-    private bool _compactHeapDone;
     private readonly TickLog _tickLog = new();
     private readonly StallSampler _stallSampler = new();
 
     /// <summary>Slow ticks to a stall file, health lines (PERF-12); null before the first tick and in unit tests</summary>
     public StallLog? StallLog { get; private set; }
     private bool _stallSamplerStarted;
-    private readonly long _startTicks = Environment.TickCount64;
 
     public void StartWorld() {
         using (Profiler.BeginZone("StartWorld", color: (uint)Color.OrangeRed.ToArgb())) {
@@ -261,10 +259,6 @@ public sealed partial class DreamManager {
                $"session={CountMember("SessionOverrides")} sessionForce={CountMember("SessionForceSend")}";
     }
 
-    /// <summary>
-    /// Runs one compacting gen2 collection, once, if opendream.compact_heap_after says to.
-    /// Every managed thread stops for the duration, so the log line reports it.
-    /// </summary>
     private void SetGcLatency(string mode) {
         if (string.IsNullOrWhiteSpace(mode))
             return;
@@ -276,48 +270,6 @@ public sealed partial class DreamManager {
 
         GCSettings.LatencyMode = latency;
         _sawmill.Info($"GC latency mode {GCSettings.LatencyMode}");
-    }
-
-    private void MaybeCompactHeap() {
-        if (_compactHeapDone)
-            return;
-
-        // Deliberately not latched off when this reads zero: command line cvars are not
-        // necessarily applied by the first tick, and latching on that race silently
-        // disabled the whole thing for the rest of the run.
-        var after = _config.GetCVar(OpenDreamShared.OpenDreamCVars.CompactHeapAfter);
-        if (after <= 0)
-            return;
-
-        // Measured in ticking time, not wall clock: an empty server idles and stops
-        // calling Update, so this clock only advances while there is a round to slow down.
-        if (Environment.TickCount64 - _startTicks < after * 1000L)
-            return;
-
-        _compactHeapDone = true;
-
-        static (long Heap, long Loh, long LohFree) Sample() {
-            var info = GC.GetGCMemoryInfo();
-            var loh = info.GenerationInfo.Length > 3 ? info.GenerationInfo[3] : default;
-            return (info.HeapSizeBytes, loh.SizeAfterBytes, loh.FragmentationAfterBytes);
-        }
-
-        var before = Sample();
-        var beforeWorkingSet = Environment.WorkingSet;
-
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
-        watch.Stop();
-
-        var afterSample = Sample();
-
-        _sawmill.Info(
-            $"Compacting collection froze the server for {watch.Elapsed.TotalSeconds:0.00}s. " +
-            $"Heap {before.Heap / 1048576.0:N0} -> {afterSample.Heap / 1048576.0:N0} MiB, " +
-            $"LOH {before.Loh / 1048576.0:N0} -> {afterSample.Loh / 1048576.0:N0} MiB " +
-            $"(fragmented {before.LohFree / 1048576.0:N0} -> {afterSample.LohFree / 1048576.0:N0} MiB), " +
-            $"working set {beforeWorkingSet / 1048576.0:N0} -> {Environment.WorkingSet / 1048576.0:N0} MiB.");
     }
 
     public void Update() {
@@ -416,6 +368,7 @@ public sealed partial class DreamManager {
 
             WorldInstance.RecordTickUsage(WorldInstance.TickUsage);
             PackMemory();
+            TrimHeap();
             _tickLog.Part("pack");
             LastTickEnd = System.Diagnostics.Stopwatch.GetTimestamp();
         }
@@ -427,19 +380,6 @@ public sealed partial class DreamManager {
 
         _stallSampler.TickEnd();
         Profiler.EmitFrameMark();
-    }
-
-    /// <summary>Not in full ticks, and less in ticks more than half full</summary>
-    private void PackMemory() {
-        var time = _config.GetCVar(OpenDreamCVars.MemoryPackTime);
-        if (time <= 0 || WorldInstance.TickUsage > 90)
-            return;
-
-        if (WorldInstance.TickUsage > 50)
-            time /= 4;
-        else if (_connections.Count == 0)
-            time *= 10;
-        MemoryPacker.Work(TimeSpan.FromMicroseconds(time));
     }
 
     public bool TryGetGlobalProc(string name, [NotNullWhen(true)] out DreamProc? proc) {
