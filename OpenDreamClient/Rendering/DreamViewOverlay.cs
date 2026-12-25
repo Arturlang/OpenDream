@@ -190,7 +190,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             ShipShadow = "ship_shadow",
             ShipShadowShape = "ship_shadow_shape",
             Unshaded = "unshaded",
-            EngineGlow = "engine_glow",
+            BloomBright = "bloom_bright",
+            BloomGrow = "bloom_grow",
             EngineLight = "engine_light",
             EngineLightFade = "engine_light_fade",
             EngineFov = "engine_fov",
@@ -619,6 +620,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // sight and see_invisible are client.mob's, also when client.eye is another atom (TG-36: in tg's chameleon
         // dummy the eye is an obj with neither, and tg's lighting objects, invisibility 20, were hidden)
+        if (_planeBloom != _configManager.GetCVar(OpenDreamShared.OpenDreamCVars.LightBloom)) {
+            _planeBloom = !_planeBloom;
+            RequestRedraw("bloom");
+        }
+
         _sightMob = eye;
         if (_interfaceManager.Mob.IsValid() && _entityManager.TryGetEntity(_interfaceManager.Mob, out var sightUid) &&
             _mobSightQuery.TryGetComponent(sightUid.Value, out var mobSight))
@@ -2308,7 +2314,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
         AddEngineLightSprite(Planes, viewportSize);
         AddLight14Sprite(Planes, viewportSize);
         AddFovSprite(Planes, viewportSize);
-        AddGlowSprite(Planes);
     }
 
     private void ProcessSprites(DrawingHandleWorld handle, Vector2i viewportSize, Box2 worldAABB, Dictionary<int, DreamPlane> planes) {
@@ -2511,8 +2516,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
                         plane.Master.TextureOverride = plane.RenderTarget.Texture;
                         // The plane's own image has the margin: it starts one tile left of and below the view
                         DrawIcon(handle, baseSize, plane.Master, plane.HasMargin ? -Vector2.One : Vector2.Zero);
-                        if (drawMouseMap)
-                            DrawGlowsOnBase(handle, planeIndex, baseSize, worldAABB);
                     } else {
                         // Plane content is premultiplied; the default shader's SrcAlpha
                         // blend would apply the plane's alpha a second time.
@@ -3789,9 +3792,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// The filter leaves the image as it is: a displace whose map is a render target that is clear in this frame
     /// (TGMC's gravity pulse plane, nearly always). It then needs no pass and no larger canvas.
     /// </summary>
-    internal bool IsNoOpFilter(DreamFilter filter) =>
-        filter is DreamFilterDisplace { RenderSource: { Length: > 0 } source } &&
-        _clearRenderTargets.Contains(source);
+    internal bool IsNoOpFilter(DreamFilter filter) {
+        if (filter is DreamFilterBloom bloom)
+            return !_planeBloom || !HasGlow(bloom);
+        return filter is DreamFilterDisplace { RenderSource: { Length: > 0 } source } && _clearRenderTargets.Contains(source);
+    }
 
     internal void NoteRenderTargetFilled(string name, IRenderTexture texture) {
         _filledRenderTargets.Add(name);

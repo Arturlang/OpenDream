@@ -19,7 +19,7 @@ internal sealed partial class DreamViewOverlay {
     };
 
     private static long[]? _dipLast;
-    private static readonly long[] DipSplitLast = new long[18];
+    private static readonly long[] DipSplitLast = new long[SplitCount];
     private int _dipEntitiesLast;
 
     private void DipFrameEnd() {

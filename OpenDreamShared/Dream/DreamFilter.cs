@@ -210,8 +210,8 @@ public sealed partial record DreamFilterAngularBlur : DreamFilter {
 [Serializable, NetSerializable]
 public sealed partial record DreamFilterBloom : DreamFilter {
     [ViewVariables, DataField("threshold")] public Color Threshold = Color.Black;
-    [ViewVariables, DataField("size")] public float Size = 1f;
-    [ViewVariables, DataField("offset")] public float Offset = 1f;
+    [ViewVariables, DataField("size")] public float Size;
+    [ViewVariables, DataField("offset")] public float Offset;
     [ViewVariables, DataField("alpha")] public float Alpha = 255f;
 }
 

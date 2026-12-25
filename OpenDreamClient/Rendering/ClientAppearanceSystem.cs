@@ -693,7 +693,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     /// then scale its colour too: TGMC's lighting plate, masked by emissives, brightened lit machines 1.5x.</param>
     public ShaderInstance GetFilterShader(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup, bool premultiplied) {
         var shader = GetFilterShader(filter, renderSourceLookup);
-        if (!premultiplied || filter is not (DreamFilterAlpha or DreamFilterColor or DreamFilterDropShadow or DreamFilterOutline or DreamFilterRays or DreamFilterRipple))
+        if (!premultiplied || filter is not (DreamFilterAlpha or DreamFilterBloom or DreamFilterColor or DreamFilterDropShadow or DreamFilterOutline or DreamFilterRays or DreamFilterRipple))
             return shader;
 
         // The copy is kept with its base: a new copy each draw was a quarter of a walking /tg/ client's garbage
@@ -737,6 +737,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     instance.SetParameter("offset", angularBlur.Offset);
                     break;
                 case DreamFilterBloom bloom:
+                    instance.SetParameter("threshold", AsVector(bloom.Threshold));
+                    instance.SetParameter("strength", Math.Clamp(bloom.Alpha / 255f, 0f, 1f));
                     break;
                 case DreamFilterBlur blur:
                     instance.SetParameter("size", blur.Size);

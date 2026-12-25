@@ -585,7 +585,7 @@ public sealed class OpenDreamMenu {
                     }
                 }
 
-                if (entry.Id == BloomId || entry.Id == AnimId || entry.Id == FillId || entry.Id == FeatherId ||
+                if (entry.Id == AnimId || entry.Id == FillId || entry.Id == FeatherId ||
                     entry.Id == WallFadeId) {
                     var noLight = !EngineLightChosen || (!_cfg.GetCVar(OpenDreamCVars.EngineLightOn) &&
                                                          !_cfg.GetCVar(OpenDreamCVars.EngineDynamicLightOn));

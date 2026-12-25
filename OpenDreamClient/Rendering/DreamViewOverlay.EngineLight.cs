@@ -334,7 +334,6 @@ internal sealed partial class DreamViewOverlay {
         if ((!EngineLightOn && !DynamicLightOn && !SightRaysOn) || _tileInfo == null) {
             _lightVisLevels.Clear();
             _dynamicLights.Clear();
-            _glows.Clear();
             EndLightFade();
             return;
         }
@@ -425,8 +424,7 @@ internal sealed partial class DreamViewOverlay {
         UpdateFov(eyeTile);
         CollectDynamicLights(mapId);
         CollectLights14(mapId);
-        CollectGlows(min);
-        UpdateBloomKey();
+        UpdateLightLookKey();
         EndLightAnim();
         UpdateLightFade();
         EngineLightCheckMs = _lightWatch.Elapsed.TotalMilliseconds;
@@ -2209,11 +2207,6 @@ internal sealed partial class DreamViewOverlay {
 
         if (sprite == _fovSprite) {
             DrawFov(handle, targetSize, positionOffset);
-            return;
-        }
-
-        if (sprite == _glowSprite) {
-            DrawGlows(handle, targetSize, positionOffset);
             return;
         }
 

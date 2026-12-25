@@ -1,0 +1,20 @@
+// First pass of the bloom filter: the parts of the image that glow, premultiplied
+blend_mode none;
+light_mode unshaded;
+
+uniform highp vec4 threshold;
+uniform bool premultiplied;
+
+void fragment() {
+    highp vec4 image = zTexture(UV);
+    COLOR = vec4(0.0);
+    if (image.a <= 0.0)
+        discard;
+
+    highp vec3 color = premultiplied ? min(image.rgb / image.a, vec3(1.0)) : image.rgb;
+    // A color that's the same as the threshold doesn't glow
+    highp vec3 over = color - threshold.rgb;
+    if (max(over.r, max(over.g, over.b)) < 0.5 / 255.0)
+        discard;
+    COLOR = vec4(color * image.a, image.a);
+}

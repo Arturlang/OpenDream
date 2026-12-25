@@ -138,7 +138,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// <summary>
     /// Each filter makes a fully clear image from a fully clear one (premultiplied, as a plane image is): blur, drop
     /// shadow and outline only add where the image has alpha; an alpha mask and greyscale scale it; displace moves
-    /// its texels; bloom is drawn as a copy; a colour matrix with no constant row maps 0 to 0. Others are drawn.
+    /// its texels; bloom has nothing that glows; a colour matrix with no constant row maps 0 to 0. Others are drawn.
     /// </summary>
     private static bool ClearFromClear(DreamFilter[]? filters) {
         if (filters == null || filters.Length == 0)

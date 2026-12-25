@@ -528,7 +528,7 @@ internal sealed partial class DreamViewOverlay {
         var master = plane.Master;
         if (master == null || !plane.Enabled)
             return false;
-        // The engine's light draws itself, and its bloom blurs the whole plane: no known spread
+        // The engine's light draws itself: no known spread
         foreach (var sprite in plane.Sprites) {
             if (sprite.EngineLight)
                 return Why("engine light on the way");
@@ -603,7 +603,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Pixels a filter can move a texel's effect by, or null if it is not known</summary>
     private static float? FilterSpread(DreamFilter filter) => filter switch {
         DreamFilterColor or DreamFilterGreyscale => 0,
-        DreamFilterBloom => 0, // Drawn as a copy (no bloom shader yet)
+        DreamFilterBloom bloom => MathF.Ceiling(MathF.Max(bloom.Offset, 0)) + MathF.Ceiling(MathF.Max(bloom.Size, 0) * 3) + 1,
         DreamFilterAlpha alpha => string.IsNullOrEmpty(alpha.RenderSource) && alpha.Icon == 0 ? 0 : 1,
         DreamFilterBlur blur => MathF.Ceiling(MathF.Max(blur.Size, 0.0001f) * 3) + 1,
         DreamFilterDropShadow shadow => MathF.Abs(shadow.X) + MathF.Abs(shadow.Y) + MathF.Ceiling(MathF.Max(shadow.Size, 0.0001f) * 3) + 2,

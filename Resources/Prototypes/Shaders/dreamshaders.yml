@@ -156,12 +156,18 @@
 - type: shader
   id: bloom
   kind: source
-  path: "/Shaders/empty.swsl"
-  params:
-    threshold: 0
-    size: 1    
-    offset: 0
-    alpha: 0
+  path: "/Shaders/bloom.swsl"
+
+# The passes that make the glow for bloom (not BYOND filter types)
+- type: shader
+  id: bloom_bright
+  kind: source
+  path: "/Shaders/bloom_bright.swsl"
+
+- type: shader
+  id: bloom_grow
+  kind: source
+  path: "/Shaders/bloom_grow.swsl"
 
 - type: shader
   id: displace
@@ -307,11 +313,6 @@
   id: engine_light_kept
   kind: source
   path: "/Shaders/engine_light_kept.swsl"
-
-- type: shader
-  id: engine_glow
-  kind: source
-  path: "/Shaders/engine_glow.swsl"
 
 - type: shader
   id: engine_fill_down

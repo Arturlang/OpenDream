@@ -421,20 +421,11 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.light_keep_verify", false, CVar.CLIENTONLY);
 
     /// <summary>
-    /// Engine light effect (menu OpenDream > Light effects > Bloom, saved): a soft glow round each light source this
-    /// player sees, added on top of the lit picture (the rest of the picture as with it off). Off by default: the look
-    /// changes.
+    /// Menu OpenDream > Light effects > Bloom: draw the bloom filters that games put on planes, like the glow of
+    /// emissives in /tg/
     /// </summary>
     public static readonly CVarDef<bool> LightBloom =
-        CVarDef.Create("opendream.light_bloom", false, CVar.CLIENTONLY | CVar.ARCHIVE);
-
-    /// <summary>Bloom: the glow's brightness for a source of power 1 (0..2)</summary>
-    public static readonly CVarDef<float> LightBloomStrength =
-        CVarDef.Create("opendream.light_bloom_strength", 0.6f, CVar.CLIENTONLY | CVar.ARCHIVE);
-
-    /// <summary>Bloom: the glow's radius in tiles (0.1..4)</summary>
-    public static readonly CVarDef<float> LightBloomSize =
-        CVarDef.Create("opendream.light_bloom_size", 1f, CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.light_bloom", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Engine light look (0..1): where some light reaches a pixel, it is lifted toward the light round it (about a

@@ -1,0 +1,26 @@
+// Second pass of the bloom filter: grows what glows by reach pixels, adding up the alpha in eight directions like BYOND
+blend_mode none;
+light_mode unshaded;
+
+uniform highp float reach;
+
+highp vec4 at(highp vec2 offset) {
+    highp vec2 pixel = floor(offset + 0.001);
+    highp vec2 part = max(offset - pixel, vec2(0.0));
+    highp vec2 ps = TEXTURE_PIXEL_SIZE;
+    highp vec4 low = texture(TEXTURE, UV + pixel * ps) * (1.0 - part.x);
+    highp vec4 high = texture(TEXTURE, UV + (pixel + vec2(0.0, 1.0)) * ps) * (1.0 - part.x);
+    if (part.x > 0.001) {
+        low += texture(TEXTURE, UV + (pixel + vec2(1.0, 0.0)) * ps) * part.x;
+        high += texture(TEXTURE, UV + (pixel + vec2(1.0, 1.0)) * ps) * part.x;
+    }
+
+    return low * (1.0 - part.y) + high * part.y;
+}
+
+void fragment() {
+    highp float d = reach * 0.70710678;
+    highp vec4 sum = texture(TEXTURE, UV) + at(vec2(reach, 0.0)) + at(vec2(-reach, 0.0)) + at(vec2(0.0, reach)) +
+        at(vec2(0.0, -reach)) + at(vec2(d, d)) + at(vec2(-d, d)) + at(vec2(d, -d)) + at(vec2(-d, -d));
+    COLOR = sum / max(sum.a, 1.0);
+}

@@ -1962,7 +1962,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     private static bool ChangesNothing(DreamFilter filter) => filter switch {
-        DreamFilterBloom => true, // Not implemented, its shader is a copy
+        DreamFilterBloom bloom => !DreamViewOverlay.HasGlow(bloom),
         DreamFilterColor color => color.Space == 0 && color.Color.Equals(ColorMatrix.Identity),
         DreamFilterOutline outline => outline.Size <= 0.01f,
         _ => false
@@ -1974,7 +1974,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// </summary>
     private static bool KeepsClear(DreamFilter filter) => filter switch {
         DreamFilterBlur or DreamFilterColor or DreamFilterDropShadow or DreamFilterOutline or DreamFilterDisplace or
-            DreamFilterGreyscale => true,
+            DreamFilterGreyscale or DreamFilterBloom => true,
         DreamFilterAlpha alpha => (alpha.Flags & 2) == 0, // MASK_SWAP shows the mask's colour
         _ => false
     };
@@ -2080,6 +2080,15 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 s.SetParameter("shadow_h", target.Texture);
             }
 
+            IRenderTexture? glow = null;
+            if (filterId is DreamFilterBloom bloom) {
+                (glow, var place) = viewOverlay.MakeBloomGlow(handle, bloom, source, pong.Size, iconMetaData.IsPlaneMaster,
+                    iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource || iconMetaData.TextureOverridePremultiplied,
+                    iconMetaData.TexelScale);
+                s.SetParameter("glow", glow.Texture);
+                s.SetParameter("glowPlace", place);
+            }
+
             var final = i == last ? into : null;
 
             for (var pass = 0; pass < passes; pass++) {
@@ -2093,6 +2102,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
             if (shadowH != null)
                 renderTargetPool.Return(shadowH);
+            if (glow != null)
+                renderTargetPool.Return(glow);
 
             // The blur filter runs a more performant two passes
             if (filterId.FilterType == "blur") {

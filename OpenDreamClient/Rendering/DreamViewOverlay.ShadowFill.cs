@@ -33,11 +33,22 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Half the width of lamps in the Cast shadows look, over their range. 0 with Feathering off.</summary>
     private float LampSize => Feather > 0 ? Math.Clamp(_configManager.GetCVar(OpenDreamCVars.LightSize), 0f, 1f) : 0f;
 
+    private (float, float, float, float, float) _lightLookKey;
+
+    /// <summary>A change of these settings has to draw the frame again</summary>
+    private void UpdateLightLookKey() {
+        var key = (ShadowFill, Feather, LampSize, FovSoftness, FovThin);
+        if (key == _lightLookKey)
+            return;
+        _lightLookKey = key;
+        RequestRedraw("light look");
+    }
+
     public bool IsFovSprite(RendererMetaData sprite) => sprite == _fovSprite || sprite == _fovFadeSprite;
 
     /// <summary>The plane that drew this engine light sprite gets the fill pass after its light</summary>
     public bool FillsAfter(RendererMetaData sprite) {
-        if (IsFovSprite(sprite) || sprite == _glowSprite || !EngineLightChosen)
+        if (IsFovSprite(sprite) || !EngineLightChosen)
             return false;
         return ShadowFill > 0;
     }
@@ -126,6 +137,6 @@ internal sealed partial class DreamViewOverlay {
         _renderTargetPool.ReturnAtEndOfFrame(e2);
         _renderTargetPool.ReturnAtEndOfFrame(copy);
         ShadowFillPasses++;
-        InnerMark(SplitBloom, allocAt, ticksAt);
+        InnerMark(SplitFill, allocAt, ticksAt);
     }
 }
