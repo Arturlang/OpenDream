@@ -162,6 +162,7 @@ internal sealed partial class DreamViewOverlay {
         SetDynamicWalls(shader, sides: true, gaps: true);
         shader.SetParameter("softSamples", _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f);
         shader.SetParameter("lightSoft", ShadowSoftness);
+        shader.SetParameter("lampSize", MathF.Min(LampSize * light.Range, LampSizeMax));
         shader.SetParameter("pixels", _cameraTurned ? 0f : IconSize * _drawScale);
         shader.SetParameter("center", light.Center);
         shader.SetParameter("origin", light.Origin);

@@ -450,6 +450,13 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<float> LightFeather =
         CVarDef.Create("opendream.light_feather", 0.5f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
+    /// <summary>
+    /// How big lamps are in the "Cast shadows" light look, as half their width over their range. Shadows of bigger lamps
+    /// have softer edges further from the wall. 0 leaves only Feathering's own soft edge.
+    /// </summary>
+    public static readonly CVarDef<float> LightSize =
+        CVarDef.Create("opendream.light_size", 0.1f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
     /// <summary>Menu OpenDream > Light effects > Shadow fill (saved): light_shadow_fill is used, else none</summary>
     public static readonly CVarDef<bool> LightShadowFillOn =
         CVarDef.Create("opendream.light_shadow_fill_on", true, CVar.CLIENTONLY | CVar.ARCHIVE);

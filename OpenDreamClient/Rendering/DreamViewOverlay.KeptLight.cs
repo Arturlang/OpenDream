@@ -24,7 +24,7 @@ internal sealed partial class DreamViewOverlay {
     private ShaderInstance? _keptLightShader;
     private Action? _drawKeptLightBad;
     private DrawingHandleWorld? _keptLightHandle;
-    private (EntityUid Grid, MapId Map, int IconSize, float Soft, float LightSoft, bool WallFade)? _keptLightLook;
+    private (EntityUid Grid, MapId Map, int IconSize, float Soft, float LightSoft, float LampSize, bool WallFade)? _keptLightLook;
     private bool[] _keptLightWallTiles = Array.Empty<bool>(), _keptLightRowTiles = Array.Empty<bool>();
     private (LightLayer? Layer, OwnedTexture? Occ, (Box2i, Box2i, int, int, bool, bool) Key, int Rows) _keptLightWallKey;
 
@@ -95,7 +95,7 @@ internal sealed partial class DreamViewOverlay {
 
         _keptLight.Move(area);
         var look = (_currentLightEyeGrid, _currentLightEyeMap, IconSize,
-            _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f, ShadowSoftness, WallFade);
+            _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge) ? 1f : 0f, ShadowSoftness, LampSize, WallFade);
         if (_keptLightLook != look) {
             _keptLightLook = look;
             _keptLight.DropAll();

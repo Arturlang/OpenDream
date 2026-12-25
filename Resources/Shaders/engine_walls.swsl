@@ -270,8 +270,9 @@ highp float freeWay(highp vec2 p, highp vec2 dir, highp float size, highp vec4 w
 }
 
 // The share of a line through a that sees the same place on a line through b. Low and high are how far each line goes
-// back and on. Bisects for the edge as averaging shows steps. hard: a and b alone. fine: finds what half of a half sees.
-highp float seenSpan(highp vec2 a, highp vec2 aLow, highp vec2 aHigh, highp vec2 b, highp vec2 bLow, highp vec2 bHigh,
+// back and on, mid is where a is on its line (0 for the middle). Bisects for the edge as averaging shows steps.
+// hard: a and b alone. fine: finds what half of a half sees.
+highp float seenSpan(highp vec2 a, highp vec2 aLow, highp vec2 aHigh, highp float mid, highp vec2 b, highp vec2 bLow, highp vec2 bHigh,
         highp vec4 walk, bool plain, bool hard, bool fine) {
     highp float total = 0.0;
     highp float lo = -1.0;
@@ -282,7 +283,8 @@ highp float seenSpan(highp vec2 a, highp vec2 aLow, highp vec2 aHigh, highp vec2
     int halvings = 0;
     highp float t = hard ? 0.0 : -1.0;
     for (int i = 0; i < 28; i++) {
-        highp float v = seenFrom(a + t * (t < 0.0 ? aLow : aHigh), b + t * (t < 0.0 ? bLow : bHigh), walk, plain);
+        highp vec2 from = a + (t < mid ? (t - mid) / (1.0 + mid) * aLow : (t - mid) / (1.0 - mid) * aHigh);
+        highp float v = seenFrom(from, b + t * (t < 0.0 ? bLow : bHigh), walk, plain);
         if (hard)
             return v;
         if (i == 0) {
@@ -327,16 +329,67 @@ highp float seenSpan(highp vec2 a, highp vec2 aLow, highp vec2 aHigh, highp vec2
     return (total + (1.0 - lo) * seenLo) * 0.5;
 }
 
+uniform highp float lampSize; // half the size of a lamp in tiles, 0 for lights that have none
+
+// The end of a lamp that reaches from p along way. It stops at walls and then goes on along them, like half a disc
+highp vec2 lampEnd(highp float k, highp vec2 p, highp vec2 way) {
+    highp vec4 lin = linOf(k);
+    highp vec2 start = gridAt(lin, trOf(k), p);
+    highp vec2 d = gridAt(lin, trOf(k), p + way) - start;
+    highp vec2 at = start;
+    highp vec2 cell = floor(start);
+    bool inWall = opaqueTile(k, cell);
+    for (int i = 0; i < 6; i++) {
+        highp vec2 border = cell + vec2(d.x > 0.0 ? 1.0 : 0.0, d.y > 0.0 ? 1.0 : 0.0);
+        highp float tx = abs(d.x) > 0.00001 ? (border.x - at.x) / d.x : 2.0;
+        highp float ty = abs(d.y) > 0.00001 ? (border.y - at.y) / d.y : 2.0;
+        highp float t = max(min(tx, ty), 0.0);
+        if (t >= 1.0) {
+            at += d;
+            break;
+        }
+        highp vec2 side = tx <= ty ? vec2(sign(d.x), 0.0) : vec2(0.0, sign(d.y));
+        at += d * t;
+        d *= 1.0 - t;
+        if (inWall || opaqueTile(k, cell + side)) {
+            at -= side * 0.02;
+            d -= side * dot(side, d);
+        } else {
+            cell += side;
+        }
+    }
+    highp vec2 q = at - start;
+    return vec2(lin.w * q.x - lin.z * q.y, lin.x * q.y - lin.y * q.x) / (lin.x * lin.w - lin.y * lin.z);
+}
+
 // How much of the light, as a line across the direction to b, can see b
 highp float seenLine(highp vec2 a, highp vec2 b, highp float size, highp float spread, highp vec4 walk, bool plain) {
     highp vec2 d = b - a;
     highp float len = length(d);
     bool hard = softSamples < 0.5 || size + spread <= 0.0 || len < 0.0001;
     highp vec2 n = hard ? vec2(0.0) : vec2(-d.y, d.x) / len;
+    bool lamp = !hard && lampSize > 0.0;
+    bool oneGrid = lamp && dot(walk, vec4(1.0)) < 1.5;
     highp vec4 way = vec4(0.0); // for a and b, in both directions along n
+    if (!hard && !oneGrid)
+        way.xy = vec2(freeWay(a, -n, size, walk), freeWay(a, n, size, walk));
     if (!hard)
-        way = vec4(freeWay(a, -n, size, walk), freeWay(a, n, size, walk), freeWay(b, -n, spread, walk), freeWay(b, n, spread, walk));
-    return seenSpan(a, n * way.x, n * way.y, b, n * way.z, n * way.w, walk, plain, hard, false);
+        way.zw = vec2(freeWay(b, -n, spread, walk), freeWay(b, n, spread, walk));
+    highp vec2 low = n * way.x;
+    highp vec2 high = n * way.y;
+    highp float mid = 0.0;
+    if (oneGrid) {
+        highp float k = walk.x > 0.5 ? 0.0 : (walk.y > 0.5 ? 1.0 : (walk.z > 0.5 ? 2.0 : 3.0));
+        low = -lampEnd(k, a, -n * size);
+        high = lampEnd(k, a, n * size);
+        // Both sides count by how wide they look from b
+        highp float wide = max(dot(low, n), 0.0) + max(dot(high, n), 0.0);
+        if (wide > 0.0001)
+            mid = clamp(2.0 * max(dot(low, n), 0.0) / wide - 1.0, -0.98, 0.98);
+    }
+    highp float seen = seenSpan(a, low, high, mid, b, n * way.z, n * way.w, walk, plain, hard, lamp);
+    // A disc is wider in the middle than at its ends
+    return lamp ? seen * seen * (3.0 - 2.0 * seen) : seen;
 }
 
 // How much of the light reaches b past the walls of the given grids. Walls use their open sides or blend their corners.
@@ -400,9 +453,10 @@ highp float seenWalls(highp vec2 a, highp vec2 b, highp float size, highp float 
 const highp float softReach = 3.0;
 const highp float softGrow = 1.7; // at most this much
 
-// For moving lights and the Cast shadows look, size is half the length of the light's line
+// For moving lights and the Cast shadows look, size is half the length of the light's line without a lamp's size
 highp float seenLight(highp vec2 a, highp vec2 b, highp float size) {
     highp float line = size * clamp(length(b - a) / softReach, 1.0, softGrow);
+    line = max(line, lampSize);
     return seenWalls(a, b, line, size / 3.0, nearGrids(a, b, 1.5 + line));
 }
 

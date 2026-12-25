@@ -28,6 +28,11 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Half the length, in tiles, of the line each light is cast from. 0 gives hard shadows.</summary>
     private float ShadowSoftness => 0.6f * Feather;
 
+    private const float LampSizeMax = 1f;
+
+    /// <summary>Half the width of lamps in the Cast shadows look, over their range. 0 with Feathering off.</summary>
+    private float LampSize => Feather > 0 ? Math.Clamp(_configManager.GetCVar(OpenDreamCVars.LightSize), 0f, 1f) : 0f;
+
     public bool IsFovSprite(RendererMetaData sprite) => sprite == _fovSprite || sprite == _fovFadeSprite;
 
     /// <summary>The plane that drew this engine light sprite gets the fill pass after its light</summary>

@@ -84,7 +84,7 @@ void fragment() {
         // The side of a tile is gone over the same way as the eye's line
         if (dot(face, n) < 0.0)
             face = -face;
-        highp float share = seenSpan(eye, n * freeWay(eye, -n, size, walk), n * freeWay(eye, n, size, walk), end, face, face, walk,
+        highp float share = seenSpan(eye, n * freeWay(eye, -n, size, walk), n * freeWay(eye, n, size, walk), 0.0, end, face, face, walk,
             true, softSamples < 0.5, true);
         // Half of a side is enough to see all of the tile, near the eye less of the line is enough for the floor
         highp float full = whole ? 0.5 : mix(0.6, 0.375, near);
