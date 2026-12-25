@@ -70,6 +70,8 @@ internal sealed partial class DreamViewOverlay {
         public int Plane, Rank, Z;
         /// <summary>Multi-z: the open turfs and links of the levels round it (their versions), when they were last used</summary>
         public int OpenKey, LastOpenKey;
+        /// <summary>Tiles has the walls of other grids too</summary>
+        public bool OthersScanned;
         public Matrix3x2 ToView = Matrix3x2.Identity;
         public bool Ready, UsedThisFrame;
         public MapId Map;
@@ -791,7 +793,7 @@ internal sealed partial class DreamViewOverlay {
         // The tiles are scanned again when an opacity may have changed (DirtyLightOpacity) or the box moved. When only
         // a grid moved against this one (a ship), only the tiles under where it was and where it is now are sampled
         // again (other grids' walls are sampled at this grid's tile centres).
-        var others = mapId == _currentLightEyeMap;
+        var others = mapId == _currentLightEyeMap && !WallsOnly(mapId);
         var splitAlloc = InnerStart();
         var splitTicks = InnerTicks();
         // Opaque movables that came or went: only those in the tiles read, in x/y on any level (PERF-19)
@@ -799,7 +801,8 @@ internal sealed partial class DreamViewOverlay {
         var marked = MarksRead(layer, fieldBox, tileBox);
         layer.MarkSeen = OpacityMarks.End;
         var fullScan = tileBox != layer.TileBox || layer.ScanEpoch != _lightOpacityEpoch || layer.Tiles.Length < w * h ||
-                       marked;
+                       marked || layer.OthersScanned != others;
+        layer.OthersScanned = others;
         var partScan = !fullScan && others && RelativeFramesChanged(layer, gridUid, toView, rank, tileBox);
         if (tileBox != layer.TileBox)
             LightWhy[0]++;
@@ -985,6 +988,9 @@ internal sealed partial class DreamViewOverlay {
     private Vector2 _pixelSortCentre;
     private Comparison<LightCandidate>? _pixelByDistance;
 
+    // The Cast shadows look adds each light of the eye's map by itself, and takes nothing but the walls from its layers
+    private bool WallsOnly(MapId map) => ShipCuts && Look14 && map == _currentLightEyeMap;
+
     /// <summary>
     /// The layer's sources: those of another grid and those near another grid's walls are drawn per pixel (Pixel), the
     /// rest go into the corner field (Sources). Past MaxPixelSources the farthest from the field's centre stay in the
@@ -993,6 +999,8 @@ internal sealed partial class DreamViewOverlay {
     private void SplitPixelSources(LightLayer layer, bool withOthers, int w, int h) {
         layer.Sources.Clear();
         layer.Pixel.Clear();
+        if (WallsOnly(layer.Map))
+            return;
         var pixelOn = withOthers && _configManager.GetCVar(OpenDreamCVars.EngineLightPixelSources);
         foreach (var candidate in layer.Candidates) {
             var s = candidate.Input;
