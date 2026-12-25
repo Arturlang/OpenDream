@@ -1270,6 +1270,51 @@ def run_lampsize(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+def run_lampship(case, golden, odh, Probe, ProbeError):
+    """Big lamps by a turned ship's hull: they light the inside through the hole in it, but not through its walls"""
+    SIZE_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "lightship", 420, 440, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+
+    def level(lamps, dy):
+        p.command(f"lamps {lamps}")
+        time.sleep(0.3)
+        img = settled(p)
+        t = min(img.shape[:2]) / 11
+        x, y = img.shape[1] / 2, img.shape[0] / 2 + dy * t
+        return float(img[int(y) - 4:int(y) + 5, int(x) - 4:int(x) + 5].mean()), img
+
+    try:
+        p.wait_ready()
+        for name, value in (("engine_lighting", "true"), ("light_look", "1"), ("light_feather", "0.5")):
+            p.set_cvar("opendream." + name, value)
+        p.command("eye 1")
+        for angle in (0, 33):
+            p.command(f"pose {angle}")
+            for size in ("0", "0.1", "1"):
+                p.set_cvar("opendream.light_size", size)
+                dark, _ = level("0 0 0", 0)
+                dark_wall, _ = level("0 0 0", 2)
+                hole, img = level("1 0 0", 0)
+                Image.fromarray(img.astype(np.uint8)).save(SIZE_OUT / f"ship_{angle}_hole_{size}.png")
+                wall, img = level("0 1 0", 2)
+                Image.fromarray(img.astype(np.uint8)).save(SIZE_OUT / f"ship_{angle}_wall_{size}.png")
+                line = f"ship at {angle}, size {size}: by the hole {dark:.0f} to {hole:.0f}, behind the wall {dark_wall:.0f} to {wall:.0f}"
+                print(f"  {case}: {line}")
+                if hole < dark + 10 or wall > dark_wall + 1:
+                    fails.append(f"{case}: {line}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            for name, value in (("light_look", "0"), ("light_feather", "0"), ("light_size", "0.1"), ("engine_lighting", "false")):
+                p.set_cvar("opendream." + name, value)
+        except ProbeError:
+            pass
+    return fails
+
+
 WALLS_OUT = Path(__file__).resolve().parent.parent / "out" / "lightwalls"
 WALL_SIDE_SHARE = 0.75   # a lit wall's far quarter against its near quarter, at least
 
