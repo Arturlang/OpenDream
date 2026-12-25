@@ -371,6 +371,12 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
             return val;
         }
 
+        // Two ships over each other can have sprites that are the same up to here
+        val = GridUid.CompareTo(other.GridUid);
+        if (val != 0) {
+            return val;
+        }
+
         return SortIndex.CompareTo(other.SortIndex);
     }
 

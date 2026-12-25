@@ -1653,7 +1653,7 @@ internal static partial class TestProbeHook {
                             ["on"] = cfg.GetCVar(OpenDreamCVars.LightKeep), ["verify"] = cfg.GetCVar(OpenDreamCVars.LightKeepVerify),
                             ["verified"] = DreamViewOverlay.KeptLightVerified, ["differ"] = DreamViewOverlay.KeptLightDiffer,
                             ["worst"] = DreamViewOverlay.KeptLightWorst, ["last"] = DreamViewOverlay.KeptLightLastDiffer,
-                            ["turned"] = DreamViewOverlay.KeptLightTurned, ["pixels_over_16"] = DreamViewOverlay.KeptLightOff16,
+                            ["live_now"] = DreamViewOverlay.KeptLightLiveNow, ["turned"] = DreamViewOverlay.KeptLightTurned, ["pixels_over_16"] = DreamViewOverlay.KeptLightOff16,
                             ["pixels_off"] = DreamViewOverlay.KeptLightOff1, ["pixels"] = DreamViewOverlay.KeptLightPixels,
                             ["frames"] = DreamViewOverlay.KeptLightFrames, ["cells"] = DreamViewOverlay.KeptLightCellsDrawn,
                             ["quads"] = DreamViewOverlay.KeptLightQuads, ["live"] = DreamViewOverlay.KeptLightLive,

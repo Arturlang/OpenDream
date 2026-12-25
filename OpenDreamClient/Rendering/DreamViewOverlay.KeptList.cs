@@ -5,6 +5,7 @@ using Robust.Shared.Map;
 namespace OpenDreamClient.Rendering;
 
 // Keeps the sprites of everything that stands still sorted between frames, and merges in the "loose" ones that don't.
+// Each grid's sprites are placed in its own tiles, so a ship that moves doesn't change them, only its GridToView.
 // List sprites must not be modified after they're added, except for RendererMetaData.Drawn.
 internal sealed partial class DreamViewOverlay {
     private enum ListKind : byte { Turf, Area, Movable }
@@ -32,7 +33,9 @@ internal sealed partial class DreamViewOverlay {
     }
 
     private sealed class ListChunk {
+        public EntityUid Grid;
         public Vector2i Index;
+        public int Z;
         public uint Frame;
         public readonly ListEntry?[] Turfs = new ListEntry?[64], Areas = new ListEntry?[64];
         public readonly List<ListEntry> Movables = new();
@@ -57,16 +60,17 @@ internal sealed partial class DreamViewOverlay {
     private const int AreaSortBase = 1 << 19, LooseSortBase = 1 << 20;
 
     private readonly List<RendererMetaData> _listAll = new(), _listAdds = new(), _listScratch = new(), _listLoose = new();
-    private readonly Dictionary<Vector2i, ListChunk> _listChunks = new();
+    private readonly Dictionary<(EntityUid Grid, Vector2i Index), ListChunk> _listChunks = new();
     private readonly Stack<ListChunk> _listChunkPool = new();
-    private readonly List<Vector2i> _listChunksOld = new();
+    private readonly List<(EntityUid Grid, Vector2i Index)> _listChunksOld = new();
     private ListKey _listKey;
     private ListChunk? _listLastChunk;
     private bool _listOn, _listWasReset;
     private uint _listFrame;
     private int _listGone, _listAreaSprites;
+    // The grid whose sprites are being collected
     private EntityUid _listGrid;
-    private int _listZ;
+    private int _listZ, _listRank;
     /// <summary>Incremented when every kept sprite list is dropped</summary>
     private int _keptEpoch;
 
@@ -80,17 +84,26 @@ internal sealed partial class DreamViewOverlay {
     private string? ListRefusal(string? mapControlId) {
         if (mapControlId != null || !_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.KeptList))
             return "off";
-        if (_viewGridRank != 0)
-            return "eye on a ship";
-        if (_cameraTurned || !_viewIsWorld)
+        if (_cameraTurned)
             return "turned view";
-        if (_otherGrids.Count > 0)
-            return "other grids";
+        if (!ShipCuts && ShipsInView)
+            return "ship cuts off";
         if (!_spriteCacheOn || !_turfCacheOn)
             return "sprite cache off";
         if (_bakeOn || TurfBakeActive || SpriteCacheVerify || MissWhyOn || KeepCountOn)
             return "probe or bake";
         return null;
+    }
+
+    private bool ShipsInView => _viewGridRank != 0 || !_viewIsWorld || _otherGrids.Count > 0;
+
+    private void SetListGrid(EntityUid grid, int z, int rank) {
+        if (_listGrid == grid)
+            return;
+        _listGrid = grid;
+        _listZ = z;
+        _listRank = rank;
+        _listLastChunk = null;
     }
 
     private void StartList(EntityUid gridUid, int z, sbyte seeVis, string? mapControlId) {
@@ -115,9 +128,8 @@ internal sealed partial class DreamViewOverlay {
 
         ListFrames++;
         _listFrame++;
-        _listGrid = gridUid;
-        _listZ = z;
-        _listLastChunk = null;
+        _listGrid = EntityUid.Invalid;
+        SetListGrid(gridUid, z, _viewGridRank);
         _sortIndex = LooseSortBase;
     }
 
@@ -140,13 +152,15 @@ internal sealed partial class DreamViewOverlay {
         var index = TileMarks.ChunkOf(tile);
         var chunk = _listLastChunk;
         if (chunk == null || chunk.Index != index) {
-            if (!_listChunks.TryGetValue(index, out chunk)) {
+            if (!_listChunks.TryGetValue((_listGrid, index), out chunk)) {
                 chunk = _listChunkPool.Count > 0 ? _listChunkPool.Pop() : new ListChunk();
+                chunk.Grid = _listGrid;
                 chunk.Index = index;
+                chunk.Z = _listZ;
                 chunk.Frame = 0;
                 chunk.Plain = 0;
                 chunk.Icons.Clear();
-                _listChunks.Add(index, chunk);
+                _listChunks.Add((_listGrid, index), chunk);
             }
 
             _listLastChunk = chunk;
@@ -167,7 +181,7 @@ internal sealed partial class DreamViewOverlay {
             return;
         }
 
-        var marks = TileMarks.Shared.Count(chunk.Index, _listZ);
+        var marks = TileMarks.Shared.Count(chunk.Index, chunk.Z);
         var same = chunk.Marks == marks && chunk.AreaVersion == _areaSystem.Version;
         for (var i = 0; same && i < chunk.Icons.Count; i++) {
             var (icon, look, version) = chunk.Icons[i];
@@ -393,8 +407,8 @@ internal sealed partial class DreamViewOverlay {
         sprite.Reset();
         sprite.CopyFrom(item, move, sortMove, item.SortIndex + sortMoveIndex);
         sprite.GridUid = _listGrid;
-        sprite.GridToView = null;
-        sprite.GridRank = 0;
+        sprite.GridToView = null; // MoveListGrids() has it
+        sprite.GridRank = _listRank;
         sprite.InList = true;
         entry.Sprites.Add(sprite);
         _listAdds.Add(sprite);
@@ -501,6 +515,24 @@ internal sealed partial class DreamViewOverlay {
 
         ProbeAreaSprites += _listAreaSprites;
         PatchList();
+        MoveListGrids();
+    }
+
+    /// <summary>Puts the sprites on other grids where those are now</summary>
+    private void MoveListGrids() {
+        if (_otherGrids.Count == 0)
+            return;
+
+        var grid = EntityUid.Invalid;
+        Matrix3x2? toView = null;
+        foreach (var sprite in _listAll) {
+            if (sprite.GridUid != grid) {
+                grid = sprite.GridUid;
+                toView = _otherGridFrames.TryGetValue(grid, out var frame) ? frame.ToView : null;
+            }
+
+            sprite.GridToView = toView;
+        }
     }
 
     private void TakeOutUnseen() {
@@ -508,7 +540,7 @@ internal sealed partial class DreamViewOverlay {
         foreach (var chunk in _listChunks.Values) {
             if (chunk.Frame != _listFrame) {
                 EmptyChunk(chunk);
-                _listChunksOld.Add(chunk.Index);
+                _listChunksOld.Add((chunk.Grid, chunk.Index));
                 continue;
             }
 
@@ -639,6 +671,8 @@ internal sealed partial class DreamViewOverlay {
 
         try {
             CollectMapTurfs(tiles, gridUid, grid, eyeTile, eyeZ, seeVis, sight);
+            foreach (var other in _otherGrids)
+                CollectOtherGridTurfs(other, tiles, eyeTile, seeVis, sight, _otherTurfBox);
             CollectMapEntities(tiles, gridUid, grid, eyeTile, seeVis, sight, lookupBox, true);
             _spriteContainer.Sort();
             CompareLists();

@@ -57,7 +57,7 @@ internal sealed partial class DreamViewOverlay {
     public static readonly Dictionary<string, long> KeptLightFallback = new();
 
     /// <summary>Cells drawn into the pictures in the last frame (test probe)</summary>
-    public static int KeptLightLastCells;
+    public static int KeptLightLastCells, KeptLightLiveNow;
 
     private bool KeptLightVerify => _configManager.GetCVar(OpenDreamCVars.LightKeepVerify);
 
@@ -100,6 +100,7 @@ internal sealed partial class DreamViewOverlay {
         ComposeKeptLights(handle, targetSize, positionOffset);
         KeptLightFrames++;
         KeptLightLive += _keptLightLive.Count;
+        KeptLightLiveNow = _keptLightLive.Count;
         if (KeptLightVerify)
             DrawKeptLightCheck(handle, targetSize, positionOffset);
         return true;
@@ -158,13 +159,14 @@ internal sealed partial class DreamViewOverlay {
         if (_wallLayers.Count < 2)
             return false;
         // The soft edges look a little past the light
-        var box = KeptLightSources.BoxOf(local).Enlarged(1);
+        var reach = local.Range + StaticLight.Ring + ShadowSoftness + 0.1f;
         foreach (var other in _wallLayers) {
             if (other == picture.Layer)
                 continue;
             if (!Matrix3x2.Invert(other.ToView, out var fromView))
                 return true;
-            var near = BoundsOf(box, picture.ToView * fromView).Translated(new Vector2(0.5f));
+            var middle = Vector2.Transform(local.Center, picture.ToView * fromView);
+            var near = Box2.CenteredAround(middle + new Vector2(0.5f), new Vector2(2 * reach));
             var size = other.Occ!.Size;
             var low = other.TileBox.BottomLeft;
             var over = picture.Layer == null || other.Rank > picture.Layer.Rank;
@@ -174,7 +176,10 @@ internal sealed partial class DreamViewOverlay {
                 var row = (size.Y - 1 - y) * size.X;
                 for (var x = left; x <= right; x++) {
                     var tile = other.OccPixels[row + x];
-                    if (tile.R != 0 || tile.G != 0 || (over && tile.B != 0))
+                    if (tile.R == 0 && tile.G == 0 && !(over && tile.B != 0))
+                        continue;
+                    var past = Vector2.Max(Vector2.Abs(new Vector2(low.X + x, low.Y + y) - middle) - new Vector2(0.5f), Vector2.Zero);
+                    if (past.LengthSquared() < reach * reach)
                         return true;
                 }
             }

@@ -124,6 +124,8 @@ internal sealed partial class DreamViewOverlay {
     private string? ChangeRefusal(string? mapControlId) {
         if (ListRefusal(mapControlId) is { } refusal)
             return refusal;
+        if (ShipsInView)
+            return "ships";
         if (!_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.ChangeCollect) || ListBreak)
             return "change off";
         if (!KeepLooks || LooksKeyEye || !_configManager.GetCVar(OpenDreamShared.OpenDreamCVars.KeptLooks) ||
@@ -851,7 +853,7 @@ internal sealed partial class DreamViewOverlay {
         foreach (var chunk in _listChunks.Values) {
             if (chunk.TurfLive != 0 || chunk.AreaLive != 0 || chunk.Movables.Count > 0)
                 continue;
-            _listChunksOld.Add(chunk.Index);
+            _listChunksOld.Add((chunk.Grid, chunk.Index));
             _listChunkPool.Push(chunk);
         }
 

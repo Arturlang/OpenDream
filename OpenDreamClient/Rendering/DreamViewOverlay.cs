@@ -573,6 +573,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         _filledRenderTargets.Clear();
         _clearRenderTargets.Clear();
+        _smoothSources.Clear();
         _foreignSourceThisFrame = false;
 
         _renderTargetPool.HandleEndOfFrame(_gameTiming.RealTime);
@@ -968,6 +969,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _renderTargetPlanes.Clear();
         _filledRenderTargets.Clear();
         _clearRenderTargets.Clear();
+        _smoothSources.Clear();
         _foreignSourceThisFrame = false;
     }
 
@@ -2054,9 +2056,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
         } else if (pixelArt.On ||
             ((IsScalingOrRotating(iconMetaData.TransformToApply) || HasSubPixelTranslation(iconMetaData.TransformToApply)) &&
             (iconMetaData.AppearanceFlags & AppearanceFlags.PixelScale) == 0)) {
-            frame = shared
-                ? DreamIcon.SharedSmoothFrames.Get(this, _renderTargetPool, handle, frame)
-                : SmoothForTransform(handle, frame);
+            if (shared)
+                frame = DreamIcon.SharedSmoothFrames.Get(this, _renderTargetPool, handle, frame);
+            else if (ShipCuts && !keepTogether && iconMetaData.HasRenderSource && !_renderTargetPlanes.ContainsKey(iconMetaData.RenderSource!))
+                frame = SmoothSource(handle, frame);
+            else
+                frame = SmoothForTransform(handle, frame);
         }
 
         if (TexKindWanted)
@@ -2169,6 +2174,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
         DrawSmoothed(handle, frame, smoothed);
         _renderTargetPool.ReturnAtEndOfFrame(smoothed);
         return smoothed.Texture;
+    }
+
+    // Many sprites can show one atom's render target: /tg/'s starlight is one on every space turf
+    private readonly Dictionary<Texture, Texture> _smoothSources = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The same for an atom's render target, which stays as it is once the planes are being drawn</summary>
+    private Texture SmoothSource(DrawingHandleWorld handle, Texture source) {
+        if (!_smoothSources.TryGetValue(source, out var smoothed)) {
+            smoothed = SmoothForTransform(handle, source);
+            _smoothSources.Add(source, smoothed);
+        }
+
+        return smoothed;
     }
 
     /// <summary>Draws the bilinear copy of <paramref name="frame"/> into <paramref name="smoothed"/> (same size, filtered)</summary>
@@ -2740,8 +2758,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         AddBakedChunkSprites(gridUid);
 
         // Turfs of the other grids on the map, each in its own frame
+        _otherTurfBox = worldAABB;
         foreach (var other in _otherGrids)
             CollectOtherGridTurfs(other, tiles, eyeTile, seeVis, sight, worldAABB);
+        SetListGrid(gridUid, eyeZ, _viewGridRank);
 
         _turfSortId = 0;
         SplitMark(2);
@@ -2839,7 +2859,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var turfIcon = TurfIconToDraw(tilePos, eyeZ, (uint)tileRef.Tile.TypeId);
         _turfSortId = TurfSortId(tileRef.X, tileRef.Y, turfIcon.Appearance?.Layer ?? 0);
         var first = _spriteContainer.Count;
-        var turfPosition = ToView(worldPos.Position) - Vector2.One;
+        var turfPosition = _viewIsWorld ? worldPos.Position - Vector2.One : (Vector2)tilePos - new Vector2(0.5f);
         // PERF-16 part 5: the turf's sprites of the last frame while its icon tree is the same
         var firstSortIndex = _sortIndex;
         var turfCacheable = false;
@@ -2917,12 +2937,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
             return;
         }
 
+        if (_listGrid != gridUid)
+            SetListGrid(gridUid, _levelSystem.GetZ(gridUid), _viewGridRank);
+
         // Sorting uses the visual (glide-interpolated) position: side-map rows are derived from where the
         // sprite is drawn, so a gliding mob stays in its departure row (and above that row's floor objects)
         // until it has visually arrived.
         var worldPos = pre.WorldPos;
         var flick = pre.Flick;
-        var viewPos = ToView(worldPos);
+        // A ship's matrix and back leaves the place a little off, by another bit each frame
+        var viewPos = !_viewIsWorld && transform.ParentUid == gridUid ? transform.LocalPosition : ToView(worldPos);
         var sortPos = viewPos;
 
         var tValue = 0;
@@ -4382,6 +4406,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return RayTileSeen(grid, local);
     }
 
+    private Box2 _otherTurfBox;
+
     private void CollectOtherGridTurfs(Entity<MapGridComponent> other, ViewAlgorithm.Tile?[,] tiles, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 viewAABB) {
         var (toView, z, rank) = _otherGridFrames[other.Owner];
         if (!Matrix3x2.Invert(toView, out var fromView))
@@ -4390,6 +4416,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // The grid's tiles under the view; a drawn tile (x, y) has its centre at grid point (x, y)
         var local = BoundsOf(viewAABB, fromView).Enlarged(1f).Translated(new Vector2(0.5f));
         var shown = viewAABB.Enlarged(1f);
+        SetListGrid(other.Owner, z, rank);
         var tileRefs = _mapSystem.GetLocalTilesIntersecting(other.Owner, other.Comp, local);
         while (tileRefs.MoveNext(out var tileRef)) {
             var tilePos = tileRef.GridIndices;
@@ -4398,6 +4425,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 continue;
             var hidden = (sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(other.Owner, tilePos, toView, tiles, eyeTile);
             if (hidden && _shadeLight == 0)
+                continue;
+            if (_listOn && ListTileSame(tilePos, hidden))
                 continue;
             var first = _spriteContainer.Count;
             var turfIcon = TurfIconToDraw(tilePos, z, (uint)tileRef.Tile.TypeId);
@@ -4408,24 +4437,29 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             _turfSortId = TurfSortId(tilePos.X, tilePos.Y, turfIcon.Appearance?.Layer ?? 0);
             var position = (Vector2)tilePos - new Vector2(0.5f);
-            AddOtherGridTurf(turfIcon, (other.Owner, tilePos, z), new Vector3(tilePos.X, tilePos.Y, z), position, seeVis);
-            AddAreaSprites(tilePos, z, position, seeVis);
+            var kept = AddOtherGridTurf(turfIcon, (other.Owner, tilePos, z), new Vector3(tilePos.X, tilePos.Y, z), position, seeVis);
+            if (_listOn)
+                ListTileRest(tilePos, (uint)tileRef.Tile.TypeId, turfIcon, kept, position, seeVis);
+            else
+                AddAreaSprites(tilePos, z, position, seeVis);
             EndHidden();
             TagGrid(first, other.Owner, toView, rank);
         }
     }
 
     // The sprites are placed in the grid's own tiles, so the ones of the last frame stay good while the grid moves
-    private void AddOtherGridTurf(DreamIcon turfIcon, (EntityUid, Vector2i Tile, int Z) key, Vector3 turfCoords, Vector2 position, sbyte seeVis) {
+    /// <returns>Whether its sprites are in the kept list</returns>
+    private bool AddOtherGridTurf(DreamIcon turfIcon, (EntityUid, Vector2i Tile, int Z) key, Vector3 turfCoords, Vector2 position, sbyte seeVis) {
         var flick = _hiddenTile ? null : _appearanceSystem.GetTurfFlick(key.Tile.X, key.Tile.Y, key.Z);
         var first = _spriteContainer.Count;
         var firstSortIndex = _sortIndex;
         var visTurfsAt = VisTurfsDrawn;
         var cacheable = false;
+        _listTurf = key.Tile;
         if (ShipCuts && flick == null && TryKeptTurf(turfIcon, key, turfCoords, position, seeVis, out cacheable)) {
             if (SpriteCacheVerify)
                 VerifyKeptTurf(turfIcon, first, position, turfCoords, seeVis);
-            return;
+            return _keptTurfs.TryGetValue(key, out var kept) && kept.Entry != null;
         }
 
         var tValue = 0;
@@ -4435,6 +4469,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             FinishHidden(_spriteContainer, first);
         if (cacheable)
             StoreKeptTurf(key, first, firstSortIndex, position, seeVis, visTurfsAt);
+        return cacheable && _listOn && ListNewTurf(key, first, position, visTurfsAt);
     }
 
     /// <summary>For the test probe's "shipcuts": off, what other grids show is made again each frame, and turned frames
@@ -4485,6 +4520,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var flick = _appearanceSystem.GetMovableFlick(entity);
         var firstSortIndex = _sortIndex;
         var cacheable = false;
+        SetListGrid(other, frame.Z, frame.Rank);
         if (!ShipCuts || flick != null || !TryKeptSprites(entity, sprite, drawPos, local, seeVis, out cacheable)) {
             if (cacheable)
                 StartRecording();
