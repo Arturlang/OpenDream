@@ -14,6 +14,8 @@ internal sealed partial class DreamViewOverlay {
         public readonly List<RendererMetaData> Sprites = new();
         public ListChunk Chunk = default!;
         public ListKind Kind;
+        /// <summary>The grid's rank, it's another one while a ship is docked</summary>
+        public int Rank;
         /// <summary>Index into the chunk's movables, or the tile's index for turfs and areas</summary>
         public int Index;
         public uint Seen;
@@ -35,7 +37,7 @@ internal sealed partial class DreamViewOverlay {
     private sealed class ListChunk {
         public EntityUid Grid;
         public Vector2i Index;
-        public int Z;
+        public int Z, Rank;
         public uint Frame;
         public readonly ListEntry?[] Turfs = new ListEntry?[64], Areas = new ListEntry?[64];
         public readonly List<ListEntry> Movables = new();
@@ -157,6 +159,7 @@ internal sealed partial class DreamViewOverlay {
                 chunk.Grid = _listGrid;
                 chunk.Index = index;
                 chunk.Z = _listZ;
+                chunk.Rank = _listRank;
                 chunk.Frame = 0;
                 chunk.Plain = 0;
                 chunk.Icons.Clear();
@@ -182,7 +185,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         var marks = TileMarks.Shared.Count(chunk.Index, chunk.Z);
-        var same = chunk.Marks == marks && chunk.AreaVersion == _areaSystem.Version;
+        var same = chunk.Marks == marks && chunk.AreaVersion == _areaSystem.Version && chunk.Rank == _listRank;
         for (var i = 0; same && i < chunk.Icons.Count; i++) {
             var (icon, look, version) = chunk.Icons[i];
             same = icon.TreeVersion == version && icon.TreeReadIsPure() && ReferenceEquals(icon.Appearance, look);
@@ -192,6 +195,7 @@ internal sealed partial class DreamViewOverlay {
             chunk.Plain = 0;
             chunk.Icons.Clear();
             chunk.Marks = marks;
+            chunk.Rank = _listRank;
             chunk.AreaVersion = _areaSystem.Version;
         }
 
@@ -283,7 +287,8 @@ internal sealed partial class DreamViewOverlay {
         var entry = chunk.Areas[at];
         // The area can tie with its turf and has to sort after it, so only keep it if the turf is kept too
         if (entry != null && turfKept && pure && ReferenceEquals(entry.Icon, icon) &&
-            ReferenceEquals(entry.Look, icon.Appearance) && entry.Version == icon.TreeVersion && entry.Hidden == _hiddenTile) {
+            ReferenceEquals(entry.Look, icon.Appearance) && entry.Version == icon.TreeVersion && entry.Hidden == _hiddenTile &&
+            entry.Rank == _listRank) {
             chunk.AreaSeen |= bit;
             entry.Seen = _listFrame;
             return true;
@@ -318,7 +323,8 @@ internal sealed partial class DreamViewOverlay {
 
         var entry = kept.Entry;
         if (entry != null) {
-            if (ListBreak || (entry.Version == kept.Version && entry.DrawPos == drawPos && entry.SortPos == sortPos)) {
+            if (ListBreak || (entry.Version == kept.Version && entry.DrawPos == drawPos && entry.SortPos == sortPos &&
+                              entry.Rank == _listRank && entry.Chunk.Grid == _listGrid)) {
                 SeeEntry(entry);
                 if (!_changesOn)
                     VisTurfsDrawn += kept.VisTurfs;
@@ -416,6 +422,7 @@ internal sealed partial class DreamViewOverlay {
 
     private void AddEntry(ListEntry entry, ListChunk chunk, int at) {
         entry.Chunk = chunk;
+        entry.Rank = _listRank;
         CountEntry(entry, 1);
         switch (entry.Kind) {
             case ListKind.Turf:
