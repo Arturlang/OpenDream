@@ -84,6 +84,11 @@ public sealed class IconResource : DreamResource {
         _dmi = dmi;
         _encode = encode;
         _decodedBefore = true;
+        lock (NotEncoded) {
+            var bytes = (long)texture.Width * texture.Height * 4;
+            NotEncoded.Enqueue((this, bytes));
+            _notEncodedBytes += bytes;
+        }
     }
 
     private Func<byte[]>? _encode;
@@ -139,6 +144,38 @@ public sealed class IconResource : DreamResource {
     }
 
     #region Decoded pixels kept
+
+    // Made icons with no PNG yet, oldest first. Some have got theirs since.
+    private static readonly Queue<(IconResource Icon, long Bytes)> NotEncoded = new();
+    private static long _notEncodedBytes;
+    private static int _encoding;
+
+    /// <summary>
+    /// Encodes the oldest made icons on another thread while they hold more pixels than the budget, so that those can
+    /// be dropped too: some games make thousands of icons at start (300 MB of pixels) and never read them again.
+    /// </summary>
+    public static void EncodeOld() {
+        if (Volatile.Read(ref _notEncodedBytes) <= BudgetBytes || Interlocked.Exchange(ref _encoding, 1) != 0)
+            return;
+
+        System.Threading.Tasks.Task.Run(static () => {
+            try {
+                while (true) {
+                    IconResource icon;
+                    lock (NotEncoded) {
+                        if (_notEncodedBytes <= BudgetBytes || !NotEncoded.TryDequeue(out var oldest))
+                            return;
+                        icon = oldest.Icon;
+                        _notEncodedBytes -= oldest.Bytes;
+                    }
+
+                    icon.MakeData();
+                }
+            } finally {
+                Volatile.Write(ref _encoding, 0);
+            }
+        });
+    }
 
     private static readonly object LruLock = new();
     private static readonly LinkedList<IconResource> Lru = new(); // most recently used first

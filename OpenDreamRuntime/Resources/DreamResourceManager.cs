@@ -495,6 +495,7 @@ public sealed partial class DreamResourceManager {
         var now = System.Diagnostics.Stopwatch.GetTimestamp();
         var seconds = (now - _preloadLastTicks) / (double)System.Diagnostics.Stopwatch.Frequency;
         _preloadLastTicks = now;
+        IconResource.EncodeOld();
         if (_preloads.Count == 0)
             return;
 

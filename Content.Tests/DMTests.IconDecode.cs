@@ -1,6 +1,10 @@
+using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using OpenDreamRuntime;
 using OpenDreamRuntime.Resources;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 
 namespace Content.Tests;
 
@@ -44,6 +48,32 @@ public sealed partial class DMTests {
             using var hashes = CallGlobal("generated_hashes");
             TestContext.Out.WriteLine(hashes.MustGetValueAsString());
             Assert.That(hashes.MustGetValueAsString(), Is.EqualTo(MainHashes));
+        } finally {
+            IconResource.BudgetBytes = budget;
+        }
+    }
+
+    /// <summary>RW makes 5000 icons at start and kept the pixels of all of them, 316 MB, as they had no PNG yet</summary>
+    [Test]
+    public void MadeIconsGetTheirPngInTheBackground() {
+        var budget = IconResource.BudgetBytes;
+        try {
+            IconResource.BudgetBytes = 1;
+            var icons = new IconResource[8];
+            for (int i = 0; i < icons.Length; i++) {
+                var image = new Image<Rgba32>(32, 32, new Rgba32((byte)(i * 10), 1, 2, 255));
+                icons[i] = new IconResource(1000 + i, image, null!, () => {
+                    using var stream = new MemoryStream();
+                    image.SaveAsPng(stream);
+                    return stream.ToArray();
+                });
+            }
+
+            IconResource.EncodeOld();
+            // The newest one keeps its pixels
+            Assert.That(() => icons.Count(icon => icon.HeldBytes.Pixels > 0), Is.LessThanOrEqualTo(1).After(5000, 10));
+            for (int i = 0; i < icons.Length; i++)
+                Assert.That(icons[i].Texture[5, 5], Is.EqualTo(new Rgba32((byte)(i * 10), 1, 2, 255)));
         } finally {
             IconResource.BudgetBytes = budget;
         }
