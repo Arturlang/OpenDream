@@ -41,7 +41,9 @@ def scene_module(scene, name):
 SCENE_CVARS = ["--cvar", f"opendream.test_probe_dir={slot_name('odprobe')}",
                "--cvar", f"opendream.test_prompt_dir={slot_name('odprompt')}",
                # Engine light's shadow fill and feathering off: light cases compare exact pictures (lightfx turns them on)
-               "--cvar", "opendream.light_shadow_fill=0", "--cvar", "opendream.light_feather=0"]
+               "--cvar", "opendream.light_shadow_fill=0", "--cvar", "opendream.light_feather=0",
+               # Many scenes use SEE_TURFS to see the map without the sight shading (sightxray checks the default)
+               "--cvar", "opendream.sight_through_show=1"]
 # CACHE_VERIFY=1: kept sprite lists and kept sorts checked against ones made again; a difference is a client log
 # warning (SPRITECACHE MISMATCH, KEPTSORT DIFFER)
 if os.environ.get("CACHE_VERIFY"):

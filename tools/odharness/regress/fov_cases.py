@@ -694,17 +694,17 @@ def run_windowgap(case, golden, odh, Probe, ProbeError):
 
 
 SX_OUT = Path(__file__).resolve().parent.parent / "out" / "sightxray"
-SEE_MOBS, SEE_OBJS, SEE_TURFS = 4, 8, 16
+SEE_MOBS, SEE_OBJS, SEE_TURFS, SEE_SELF = 4, 8, 16, 32
 
 
 def run_sightxray(case, golden, odh, Probe, ProbeError):
-    """Ghosts and x-ray: scenes/sightwalls, the viewer at 13,12, no light, no feather. With SEE_TURFS
-    in the mob's sight (ghosts, x-ray, mesons) there is no Line of sight shading: hidden floor as bright as seen floor.
-    With SEE_MOBS alone (thermals) or no flags the shading stays: hidden floor black."""
+    """Line of sight with x-ray, mesons and thermals: what they show through walls is dim, not black and not bright. Mesons
+    don't show the mob behind the wall, thermals show it without the floor. A ghost has no shading.
+    scenes/sightwalls, the viewer at 13,12, no light, no feather."""
     SX_OUT.mkdir(parents=True, exist_ok=True)
     p = Probe("odprobe", timeout=10)
     odh("scene", "sightwalls", 600, 600, "--od-only", "--wait", 0, "--cvar", p.cvar)
-    fails = []
+    fails, greens, floors = [], {}, {}
     try:
         p.wait_ready()
         p.set_cvar("opendream.engine_lighting", "false")
@@ -725,8 +725,15 @@ def run_sightxray(case, golden, odh, Probe, ProbeError):
         if len(hidden) < 5:
             fails.append(f"{case}: only {len(hidden)} hidden floor tiles at sight 0")
             return fails
-        for name, flags, want_bright in (("none", 0, False), ("thermal", SEE_MOBS, False), ("meson", SEE_TURFS, True),
-                                         ("xray", SEE_TURFS | SEE_MOBS | SEE_OBJS, True)):
+        show = 0.4
+        p.set_cvar("opendream.sight_through_show", show)
+        spot = min(hidden, key=lambda d: d[0] ** 2 + d[1] ** 2)
+        p.command(f"marker {13 + spot[0]} {12 + spot[1]}")
+        everything = SEE_TURFS | SEE_MOBS | SEE_OBJS
+        # name, flags, how much of a hidden floor shows, and of a mob on it
+        for name, flags, floor_share, mob_share in (
+                ("none", 0, 0, 0), ("thermal", SEE_MOBS, 0, show), ("meson", SEE_TURFS, show, 0),
+                ("xray", everything, show, show), ("ghost", everything | SEE_SELF, 1, 1)):
             p.command(f"sightflags {flags}")
             time.sleep(0.3)
             img = settled(p)
@@ -742,15 +749,42 @@ def run_sightxray(case, golden, odh, Probe, ProbeError):
                 return float(img[int(y - t / 4):int(y + t / 4), int(x - t / 4):int(x + t / 4)].max(axis=2).mean())
 
             floor = float(np.mean([tile(d) for d in seen]))
-            dark = float(np.mean([tile(d) for d in hidden]))
+            dark = float(np.mean([tile(d) for d in hidden if d != spot]))
+            x, y = int(w / 2 + spot[0] * t), int(h / 2 - spot[1] * t)
+            mob = img[y - 4:y + 5, x - 4:x + 5].reshape(-1, 3).mean(axis=0)
+            green = float(mob[1] - max(mob[0], mob[2]))  # the mob is green, the floor grey
             drawn = p.send("status").get("fov_drawn")
-            print(f"  {case}: {name} (sight {flags}): hidden floor {dark:.1f}, seen floor {floor:.1f}, shading {drawn}")
-            if want_bright and (dark < 0.8 * floor or drawn):
-                fails.append(f"{case}: {name}: hidden floor {dark:.1f} of {floor:.1f}, shading drawn {drawn}")
-            if not want_bright and (dark > 3 or not drawn):
-                fails.append(f"{case}: {name}: hidden floor {dark:.1f} (want black), shading drawn {drawn}")
+            line = (f"{name} (sight {flags}): hidden floor {dark:.1f}, seen floor {floor:.1f}, green of the hidden mob "
+                    f"{green:.1f}, shading {drawn}")
+            print(f"  {case}: {line}")
+            if abs(dark - floor_share * floor) > 0.1 * floor or drawn != (name != "ghost"):
+                fails.append(f"{case}: want {floor_share:.2f} of the floor: {line}")
+            greens[name] = green, mob_share
+            floors[name] = {d: tile(d) for d in seen}
+        full = greens["ghost"][0]
+        if full < 50:
+            fails.append(f"{case}: the ghost doesn't see the mob: {full:.1f}")
+        for name, (green, share) in greens.items():
+            if abs(green - share * full) > 0.1 * full:
+                fails.append(f"{case}: {name}: green of the hidden mob {green:.1f}, want {share:.2f} of {full:.1f}")
+
+        # A mob that stands in the shade on a tile with only a corner in sight
+        corner = next((d for d in seen if max(map(abs, d)) > 2 and floors["none"][d] < 3), None)
+        if corner is None:
+            fails.append(f"{case}: no tile with only a corner in sight (scene)")
+            return fails
+        p.command(f"marker {13 + corner[0]} {12 + corner[1]}")
+        p.command(f"sightflags {SEE_TURFS}")
+        time.sleep(0.3)
+        img = settled(p)
+        x, y = int(w / 2 + corner[0] * t), int(h / 2 - corner[1] * t)
+        mob = img[y - 4:y + 5, x - 4:x + 5].reshape(-1, 3).mean(axis=0)
+        print(f"  {case}: meson, a mob in the shade at {corner}: {mob.round()}")
+        if mob[1] > mob[0] + 5:
+            fails.append(f"{case}: mesons show a mob that's in the shade: {mob.round()}")
         p.command("sightflags 0")
         p.set_cvar("opendream.sight_feather", "1")
+        p.set_cvar("opendream.sight_through_show", "1")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
