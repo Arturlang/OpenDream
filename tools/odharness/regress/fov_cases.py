@@ -473,7 +473,7 @@ def run_fovfeather(case, golden, odh, Probe, ProbeError):
                 s, l1 = p.send("mapsplit", "get"), p.send("loopstats")
                 p.send("mapsplit", "off")
                 n = max(1, s.get("frames_rendered", 0) - s0.get("frames_rendered", 0))
-                inner = {"lightdraw", "bloom", "lightscan", "lightfield", "lightpixel"}
+                inner = {"lightdraw", "fill", "bloom", "lightscan", "lightfield", "lightpixel"}
                 total = sum(v for k, v in s.get("ms", {}).items() if k not in inner) / n
                 gf = (l1.get("gpu_frames") or 0) - (l0.get("gpu_frames") or 0)
                 gpu = ((l1.get("gpu_ms") or 0) - (l0.get("gpu_ms") or 0)) / max(1, gf)

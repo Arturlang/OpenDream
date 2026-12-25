@@ -1,0 +1,3 @@
+// The bloom filter (case "bloom")
+#include "skin.dmf"
+#include "scene.dm"

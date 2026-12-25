@@ -4,9 +4,7 @@ view 15x15). One launch.
 - off: Bloom and Animated lights off (cvars opendream.light_bloom / light_anim), tg look and SS14 look: each frame
   equals regress/golden/lightfx_off_<look>.png, recorded on a build before the effects with -D NOANIM
   (LIGHTFX_RECORD=1 records them again: run it on such a build).
-- bloom (a glow at each source the viewer sees, MISC-61), each look: the bright lamp's own spot (0.4 tile) is brighter
-  by 20 of 255 or more; its lit floor 1.3..2.5 tiles out gains 1 or less on average; with a lamp on in the dark room
-  (15..18, 5..8; the viewer does not see it) the room is unchanged (0 px).
+- bloom: turning Bloom on changes nothing round the lamps, each look.
 - fill and feather (MISC-61 items 3 and 4), each look: see fill_check. The harness starts scene clients with both off
   (client.py SCENE_CVARS), so the other light cases keep their exact pictures.
 - anim: the pulse lamp (17,16) changes between frames while the client applies no new state of any light entity
@@ -15,7 +13,7 @@ view 15x15). One launch.
 - glide: the carrier's moving light during one step east (6,8 -> 7,8; the pillar at 8,9 casts a shadow north-east):
   the dark pixel count behind the pillar takes several values over the frames of the step (a shadow that moves with
   the holder each frame; one value a tile would be a step).
-- cost: CPU ms a frame (probe mapsplit: light, lightdraw, bloom) with each effect off and on, while the pulse lamp
+- cost: CPU ms a frame (probe mapsplit: light, lightdraw) with each effect off and on, while the pulse lamp
   animates (every frame drawn). GPU ms from loopstats, unreliable while the PC is busy.
 """
 import os
@@ -275,9 +273,7 @@ def run_lightfx(case, golden, odh, Probe, ProbeError):
         fill_check(p, case, note, save, fails)
         soft_check(p, case, note, save, fails)
 
-        # Item 3 (MISC-61 item 2): bloom is a glow at the sources the viewer sees, not a lift of the lit room. A lamp
-        # in the dark room (hidden from the viewer) is on for both frames.
-        p.command("hidlamp 1")
+        # A light source doesn't glow for being one, only what the game marks for its bloom filter does
         for look in ("tg", "ss14"):
             p.set_cvar("opendream.light_look", "1" if look == "ss14" else "0")
             p.set_cvar("opendream.light_bloom", "false")
@@ -286,34 +282,13 @@ def run_lightfx(case, golden, odh, Probe, ProbeError):
             p.set_cvar("opendream.light_bloom", "true")
             time.sleep(0.3)
             on = settled(p)
-            p.set_cvar("opendream.light_bloom", "false")
-            save(off, f"bloom_off_{look}")
-            save(on, f"bloom_{look}")
             if on is None or off is None or on.shape != off.shape:
                 fails.append(f"{case}: bloom {look}: no frame")
                 continue
-            gain = on.max(axis=2).astype(float) - off.max(axis=2)
-            t, _, _ = geometry(off)
-            h, w = gain.shape
-            yy, xx = np.mgrid[0:h, 0:w]
-            cx, cy = px_of(off, *BRIGHT)
-            dist = np.hypot(xx - cx, yy - cy) / t
-            core = gain[dist < 0.4].mean()
-            # Lit floor round the bright lamp past the glow (1.3 .. 2.5 tiles), north of the carrier's light
-            lit = (dist > 1.3) & (dist < 2.5) & (yy < px_of(off, 0, 13.5)[1]) & (off.max(axis=2) > 40)
-            far = gain[lit].mean() if lit.any() else -1
-            room = int((np.abs(tiles(on, *DARK_ROOM) - tiles(off, *DARK_ROOM)).max(axis=2) > 0).sum())
-            note(f"bloom {look}: gain at the lamp {core:.1f}, on lit floor 1.3-2.5 tiles out {far:.2f} ({int(lit.sum())} px); "
-                 f"dark room (hidden lamp) changed {room} px")
-            if core < 20:
-                fails.append(f"{case}: bloom {look}: no glow at the bright lamp (gain {core:.1f})")
-            if far > 1.0 or far < 0:
-                fails.append(f"{case}: bloom {look}: the lit room got brighter away from the lamp (gain {far:.2f})")
-            if room != 0:
-                fails.append(f"{case}: bloom {look}: glow through walls: the dark room changed {room} px")
-            diff = np.clip(np.abs(on - off).max(axis=2) * 4, 0, 255).astype(np.uint8)
-            Image.fromarray(diff).save(OUT / f"bloom_{look}_diff.png")
-        p.command("hidlamp 0")
+            changed = int((np.abs(on - off).max(axis=2) > 0).sum())
+            note(f"bloom {look}: {changed} px changed by turning it on")
+            if changed:
+                fails.append(f"{case}: bloom {look}: lights glow, {changed} px changed")
 
         # Item 4: the pulse lamp animates on the client
         p.set_cvar("opendream.light_look", "0")
@@ -348,8 +323,7 @@ def run_lightfx(case, golden, odh, Probe, ProbeError):
         # Cost: CPU ms a frame by part while the pulse lamp animates (every frame drawn)
         cost = {}
         p.set_cvar("opendream.perf_display", "2")  # GPU frame timing on
-        for name, bloom, anim in (("base", False, True), ("bloom", True, True), ("still", False, False)):
-            p.set_cvar("opendream.light_bloom", "true" if bloom else "false")
+        for name, anim in (("base", True), ("still", False)):
             p.set_cvar("opendream.light_anim", "true" if anim else "false")
             if not anim:
                 p.command("go 4")
@@ -364,16 +338,15 @@ def run_lightfx(case, golden, odh, Probe, ProbeError):
             ms = s.get("ms", {})
             gpu_frames = (l1.get("gpu_frames") or 0) - (l0.get("gpu_frames") or 0)
             gpu = ((l1.get("gpu_ms") or 0) - (l0.get("gpu_ms") or 0)) / max(1, gpu_frames)
-            cost[name] = {k: ms.get(k, 0) / n for k in ("light", "lightdraw", "bloom")}
-            inner = {"lightdraw", "bloom", "lightscan", "lightfield", "lightpixel"}
+            cost[name] = {k: ms.get(k, 0) / n for k in ("light", "lightdraw")}
+            inner = {"lightdraw", "fill", "bloom", "lightscan", "lightfield", "lightpixel"}
             total = sum(v for k, v in ms.items() if k not in inner) / n
             note(f"cost {name}: frames {n}, map {total:.3f} ms, light {cost[name]['light']:.3f} ms, lightdraw "
-                 f"{cost[name]['lightdraw']:.3f} ms, bloom {cost[name]['bloom']:.3f} ms a frame; GPU {gpu:.2f} ms a frame "
+                 f"{cost[name]['lightdraw']:.3f} ms a frame; GPU {gpu:.2f} ms a frame "
                  f"({gpu_frames} timed)")
             if not anim:
                 p.command("go 8")
         p.set_cvar("opendream.perf_display", "0")
-        p.set_cvar("opendream.light_bloom", "false")
         p.set_cvar("opendream.light_anim", "false")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
