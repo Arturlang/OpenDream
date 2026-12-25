@@ -16,6 +16,7 @@ ACTS = [
     ("jump", 0, {}), ("near", 0, {}), ("down", 0, {}), ("diagonal", 0.3, {}), ("up", 0, {}),
     ("viewbig", 0.3, {}), ("west", 0.3, {}), ("viewsmall", 0.3, {}),
     ("west", 0.3, {"opendream.light_feather": "0"}), ("west", 0.3, {"opendream.light_feather": "0.6"}),
+    ("west", 0.3, {"opendream.light_size": "0"}), ("west", 0.3, {"opendream.light_size": "0.1"}),
     ("on", 0, {"opendream.light_wall_fade": "true"}), ("on", 0, {"opendream.light_wall_fade": "false"}),
     ("on", 0, {"opendream.engine_light_soft_edge": "false"}), ("on", 0, {"opendream.engine_light_soft_edge": "true"}),
     ("on", 0, {"opendream.light_look": "0"}), ("off", 0, {"opendream.light_look": "1"}),
@@ -29,6 +30,7 @@ def _start(p, odh):
     p.set_cvar("opendream.light_look", "1")
     p.set_cvar("opendream.light_anim", "false")
     p.set_cvar("opendream.light_keep", "true")
+    p.set_cvar("opendream.light_feather", "0.5")
     p.send("keptlight", "break", "off")
     p.framewatch(10)
 
@@ -36,7 +38,7 @@ def _start(p, odh):
 def _end(p):
     try:
         for name, value in (("light_keep_verify", "false"), ("light_keep", "true"), ("light_look", "0"),
-                            ("light_feather", "0"), ("light_wall_fade", "true"), ("light_anim", "false"),
+                            ("light_feather", "0"), ("light_size", "0.1"), ("light_wall_fade", "true"), ("light_anim", "false"),
                             ("engine_light_soft_edge", "true"), ("engine_lighting", "false")):
             p.set_cvar("opendream." + name, value)
         p.send("keptlight", "break", "off")

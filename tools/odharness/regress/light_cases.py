@@ -1144,6 +1144,7 @@ def run_lightedges(case, golden, odh, Probe, ProbeError):
         p.set_cvar("opendream.engine_lighting", "true")
         p.set_cvar("opendream.light_look", "1")
         p.set_cvar("opendream.light_feather", "0.5")
+        p.set_cvar("opendream.light_size", "0")  # lampsize checks the size of lamps
         last = None
         for place, lamp_x, at, rng in (("near", 4, 6, 8), ("near", 4, 6, 14), ("far", 2, 9, 16)):
             p.command("nolamps")
@@ -1182,6 +1183,90 @@ def run_lightedges(case, golden, odh, Probe, ProbeError):
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     (EDGE_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
+    return fails
+
+
+SIZE_OUT = Path(__file__).resolve().parent.parent / "out" / "lampsize"
+
+
+def ramp_width(img, open_img, y, x0, x1, across=True):
+    """Pixels between 10% and 90% of the light along a row (or column) of tile coordinates, from x0 to x1"""
+    n = 15
+    t = min(img.shape[:2]) / n
+    left, top = (img.shape[1] - n * t) / 2, (img.shape[0] - n * t) / 2
+    g = img.astype(np.float64).mean(axis=2) / np.maximum(open_img.astype(np.float64).mean(axis=2), 1)
+    if across:
+        line = g[int(top + (n + 0.5 - y) * t), int(left + (x0 - 0.5) * t):int(left + (x1 - 0.5) * t)]
+    else:
+        line = g[int(top + (n + 0.5 - x1) * t):int(top + (n + 0.5 - x0) * t), int(left + (y - 0.5) * t)]
+    return int(((line > 0.1) & (line < 0.9)).sum())
+
+
+def run_lampsize(case, golden, odh, Probe, ProbeError):
+    """Checks that a lamp's size softens its shadows more the further they are from the wall, and lights nothing behind it"""
+    SIZE_OUT.mkdir(parents=True, exist_ok=True)
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "enginelight", 480, 480, "--od-only", "--wait", 0, "-D", "ENGINE", "-D", "SMALL", "--cvar", p.cvar)
+    fails, lines = [], []
+
+    def shot(name, lamp, walls):
+        p.command("nolamps")
+        p.command('walls "' + " ".join(f"{x},{y}" for x, y in walls) + '"' if walls else "walls none")
+        deadline = time.time() + 5
+        while time.time() < deadline and p.send("status").get("lights14") != 0:
+            time.sleep(0.05)
+        p.command("lamp " + " ".join(str(v) for v in lamp))
+        while time.time() < deadline and p.send("status").get("lights14") != 1:
+            time.sleep(0.05)
+        img = settled(p)
+        Image.fromarray(img.astype(np.uint8)).save(SIZE_OUT / f"{name}.png")
+        return img
+
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.set_cvar("opendream.light_look", "1")
+        p.set_cvar("opendream.light_feather", "0.5")
+        # name, lamp, walls, and the lines across the edge near and far from the wall
+        corner = [(x, 7) for x in range(6, 16)]
+        door = [(8, y) for y in range(1, 16) if y != 8]
+        for name, lamp, walls, near, far in (
+                ("corner", (3, 10, 14, 1.5, 0, 0), corner, (6, 4, 9, True), (2, 5, 13, True)),
+                ("doorway", (4, 8, 14, 1.5, 0, 0), door, (9, 8, 12, False), (14, 8, 14, False))):
+            widths = {}
+            for size in ("0", "0.1"):
+                p.set_cvar("opendream.light_size", size)
+                full = shot(f"{name}_open_{size}", lamp, [])
+                img = shot(f"{name}_{size}", lamp, walls)
+                widths[size] = ramp_width(img, full, *near), ramp_width(img, full, *far)
+            jump = max(r[2] for r in shadow_ramps(img, full, walls))
+            line = (f"{name}: edge width near and far from the wall {widths['0.1']} px, with size 0 {widths['0']}, largest "
+                    f"jump {jump:.2f}")
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if widths["0.1"][1] < 1.5 * widths["0.1"][0] or widths["0.1"][1] < 1.3 * widths["0"][1]:
+                fails.append(f"{case}: the edge isn't wider further from the wall: {line}")
+            if jump > EDGE_JUMP_MAX:
+                fails.append(f"{case}: the edge has steps: {line}")
+
+        # The biggest lamp, right at walls it could reach past
+        p.set_cvar("opendream.light_size", "1")
+        whole = [(8, y) for y in range(1, 16)]
+        diagonal = [(8, y) for y in range(8, 16)] + [(9, y) for y in range(1, 8)]
+        for name, lamp, walls in (("wall", (7, 8, 14, 2, 0.4, 0), whole), ("step", (8, 7, 14, 2, 0.4, 0.4), diagonal),
+                                  ("inwall", (8, 8, 14, 2, 0, 0), whole + [(9, y) for y in range(1, 16)])):
+            img = shot(f"behind_{name}", lamp, walls)
+            t = min(img.shape[:2]) / 15
+            left = (img.shape[1] - 15 * t) / 2
+            behind = float(img[:, int(left + 9 * t) + 2:].max())
+            line = f"{name}: brightest place behind it {behind:.0f}, in front {img[:, :int(left + 7 * t)].max()}"
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if behind > 0 or img.max() < 50:
+                fails.append(f"{case}: light behind a wall: {line}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    (SIZE_OUT / "metrics.txt").write_text("\n".join(lines) + "\n", "utf-8")
     return fails
 
 

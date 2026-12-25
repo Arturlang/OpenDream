@@ -10400,6 +10400,7 @@ CASES["lightheld"] = lambda case, golden: light_cases.run_lightheld(case, golden
 CASES["lightlaunch"] = lambda case, golden: light_cases.run_lightlaunch(case, golden, odh, Probe, ProbeError, server_log)
 CASES["lightlook"] = lambda case, golden: light_cases.run_lightlook(case, golden, odh, Probe, ProbeError)
 CASES["lightsmall"] = lambda case, golden: light_cases.run_lightsmall(case, golden, odh, Probe, ProbeError)
+CASES["lampsize"] = lambda case, golden: light_cases.run_lampsize(case, golden, odh, Probe, ProbeError)
 CASES["lightedges"] = lambda case, golden: light_cases.run_lightedges(case, golden, odh, Probe, ProbeError)
 CASES["lightrooms"] = lambda case, golden: light_cases.run_lightrooms(case, golden, odh, Probe, ProbeError)
 CASES["lightwalls"] = lambda case, golden: light_cases.run_lightwalls(case, golden, odh, Probe, ProbeError)
