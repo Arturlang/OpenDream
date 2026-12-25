@@ -64,6 +64,12 @@ public sealed partial class DreamRefManager {
             _emptySlots.Enqueue(refId);
         }
 
+        /// <summary>Gives back room for more objects. Reads the whole table.</summary>
+        public void Trim() {
+            _values.TrimExcess();
+            _emptySlots.TrimExcess();
+        }
+
         /// <summary>All slots, null where free. Only while nothing makes or deletes objects.</summary>
         public ReadOnlySpan<DreamObject?> Slots => CollectionsMarshal.AsSpan(_values);
 
@@ -330,6 +336,12 @@ public sealed partial class DreamRefManager {
         return _buckets.TryGetValue(refType, out var bucket)
             ? bucket.Enumerate()
             : [];
+    }
+
+    /// <summary>Gives back room for more objects: up to half of a table that grew by doubling</summary>
+    public void TrimTables() {
+        foreach (var bucket in _buckets.Values)
+            bucket.Trim();
     }
 
     /// <summary>Every alive object, lists last. Objects can come and go meanwhile.</summary>

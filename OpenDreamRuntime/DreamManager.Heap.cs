@@ -67,6 +67,7 @@ public sealed partial class DreamManager {
 
     /// <summary>Stops everything for as long as it takes</summary>
     private void CompactHeap() {
+        _refManager.TrimTables();
         var before = Memory.ProcessMemory.Read();
         var committed = GC.GetGCMemoryInfo(GCKind.Any).TotalCommittedBytes;
         var watch = Stopwatch.StartNew();

@@ -44,10 +44,18 @@ public sealed class AssocTable : IReadOnlyDictionary<DreamValue, DreamValue> {
         return clone;
     }
 
-    /// <summary>Gives back room for more keys. Only the small form: a Dictionary is sized in big steps anyway.</summary>
+    /// <summary>Gives back room for more keys</summary>
     public void Trim() {
-        if (_dict == null && _entries!.Length > Math.Max(_count, 1))
+        if (_dict != null)
+            TrimDictionary(_dict);
+        else if (_entries!.Length > Math.Max(_count, 1))
             Array.Resize(ref _entries, Math.Max(_count, 1));
+    }
+
+    /// <summary>A Dictionary at least doubles when it's full, so up to half of it is empty</summary>
+    public static void TrimDictionary(Dictionary<DreamValue, DreamValue> dict) {
+        if (dict.Capacity > dict.Count + dict.Count / 4 + 8)
+            dict.TrimExcess();
     }
 
     /// <summary>If the other has the same keys and values in the same order. False when either is a Dictionary.</summary>

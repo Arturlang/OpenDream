@@ -615,8 +615,12 @@ public partial class DreamList : DreamObject, IDreamList {
             }
         }
 
-        if (_extra is not AssocTable { IsSmall: true } assoc)
+        if (_extra is not AssocTable assoc)
             return;
+        if (!assoc.IsSmall) {
+            assoc.Trim();
+            return;
+        }
 
         ref var table = ref seen.FindAssoc(assoc);
         if (table == null || !table.IsSameAs(assoc)) {
@@ -1734,9 +1738,10 @@ public sealed class VerbsList(DreamObjectTree objectTree, AtomManager atomManage
 // atom.overlays or atom.underlays list
 // Operates on an object's appearance
 public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject owner, ServerAppearanceSystem? appearanceSystem, bool isUnderlays) : DreamList(listDef, 0) {
-    private readonly List<DreamValue> _overlayRefs = new();
+    // Always as long as it's used: a map has a million of these with one or two
+    private DreamValue[] _overlayRefs = [];
 
-    protected override bool HoldsNothing => _overlayRefs.Count == 0;
+    protected override bool HoldsNothing => _overlayRefs.Length == 0;
 
     protected override void HandleDeletion() {
         ClearOverlayRefs();
@@ -1760,7 +1765,7 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
 
     public override void Cut(int start = 1, int end = 0) {
         if (appearanceSystem == null) {
-            int count = _overlayRefs.Count + 1;
+            int count = _overlayRefs.Length + 1;
             if (end == 0 || end > count) end = count;
             ReleaseOverlayRefs(start - 1, end - start);
             return;
@@ -1798,7 +1803,7 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
 
     public override void AddValue(DreamValue value) {
         if (appearanceSystem == null) {
-            _overlayRefs.Add(CreateOverlayRef(value));
+            AddOverlayRef(CreateOverlayRef(value));
             return;
         }
 
@@ -1814,7 +1819,7 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
             var overlaysList = GetOverlaysList(appearance);
             EnsureOverlayRefCount(overlaysList.Count);
             overlaysList.Add(immutableOverlay);
-            _overlayRefs.Add(overlayRef);
+            AddOverlayRef(overlayRef);
         });
     }
 
@@ -1824,7 +1829,7 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
             // A value that is not a list clears the overlays, as in BYOND
             if (value.TryGetValueAsDreamList(out var headlessValueList)) {
                 foreach (DreamValue overlayValue in headlessValueList.EnumerateValues()) {
-                    _overlayRefs.Add(CreateOverlayRef(overlayValue));
+                    AddOverlayRef(CreateOverlayRef(overlayValue));
                 }
             }
 
@@ -1847,13 +1852,13 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
             ClearOverlayRefs();
             overlaysList.Clear();
             overlaysList.AddRange(replacementOverlays);
-            _overlayRefs.AddRange(replacementRefs);
+            _overlayRefs = replacementRefs.ToArray();
         });
     }
 
     public override void RemoveValue(DreamValue value) {
         if (appearanceSystem == null) {
-            int refIndex = _overlayRefs.LastIndexOf(value);
+            int refIndex = Array.LastIndexOf(_overlayRefs, value);
             if (refIndex != -1)
                 ReleaseOverlayRefs(refIndex, 1);
 
@@ -1880,7 +1885,7 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
 
     public override int GetLength() {
         if (appearanceSystem == null)
-            return _overlayRefs.Count;
+            return _overlayRefs.Length;
 
         return GetOverlaysArray(AtomManager.MustGetAppearance(owner)).Length;
     }
@@ -1918,25 +1923,34 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
     }
 
     private void ReleaseOverlayRefs(int start, int count) {
-        for (int i = start; i < start + count; i++) {
-            _overlayRefs[i].DecRef();
-        }
+        if (count <= 0)
+            return;
 
-        _overlayRefs.RemoveRange(start, count);
+        var released = _overlayRefs.AsSpan(start, count).ToArray();
+        _overlayRefs = [.._overlayRefs.AsSpan(0, start), .._overlayRefs.AsSpan(start + count)];
+        foreach (var overlayRef in released)
+            overlayRef.DecRef();
     }
 
     private void EnsureOverlayRefCount(int count) {
-        while (_overlayRefs.Count < count) {
-            _overlayRefs.Add(DreamValue.Null);
-        }
+        var had = _overlayRefs.Length;
+        if (had >= count)
+            return;
+
+        Array.Resize(ref _overlayRefs, count);
+        _overlayRefs.AsSpan(had).Fill(DreamValue.Null);
     }
 
     private void ClearOverlayRefs() {
-        foreach (var overlayRef in _overlayRefs) {
+        var released = _overlayRefs;
+        _overlayRefs = [];
+        foreach (var overlayRef in released)
             overlayRef.DecRef();
-        }
+    }
 
-        _overlayRefs.Clear();
+    private void AddOverlayRef(DreamValue overlayRef) {
+        Array.Resize(ref _overlayRefs, _overlayRefs.Length + 1);
+        _overlayRefs[^1] = overlayRef;
     }
 
     public static MutableAppearance? CreateOverlayAppearance(AtomManager atomManager, DreamValue value, int? defaultIcon) {

@@ -34,6 +34,14 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
         return (hash, _values.Count, _values.Capacity, "alist");
     }
 
+    /// <summary>Gives back room for more keys</summary>
+    internal void Pack() {
+        if (_table is { Count: 0 })
+            _table = null;
+        else if (_table != null)
+            AssocTable.TrimDictionary(_table);
+    }
+
     protected override void HandleDeletion() {
         foreach (var pair in _values) {
             pair.Key.DecRef();
