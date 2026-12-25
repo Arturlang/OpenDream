@@ -8,7 +8,7 @@
 //  host(x, y): the player goes to that turf of the station
 //  hold(x, y): the player goes to the station turf at that ship turf's place, and takes hold of the hull
 //  letgo(): lets go of it
-//  lamps(ship, station): two lamps on board and two on the station
+//  lamps(ship, station): two lamps on board and two on the station, or many small ones when station is 2
 //  act(name): changes one thing, see below
 //  patrol(n, delay): n steps round on the deck, one every delay ticks
 
@@ -106,6 +106,7 @@ var/obj/airlock/airlock
 var/obj/thing/thing
 var/mob/bystander/bystander
 var/list/lamps = list()
+var/list/small_lamps = list()
 
 /world/New()
 	..()
@@ -138,6 +139,9 @@ var/list/lamps = list()
 	ship.place(30, 30, 0)
 	for(var/list/place in list(list(17, 17, 2), list(23, 20, 2), list(36, 36, 1), list(33, 25, 1)))
 		lamps += new /obj/lamp(locate(place[1], place[2], place[3]))
+	for(var/turf/station/T in block(locate(8, 8, 1), locate(52, 52, 1)))
+		if(T.x % 4 == 1 && T.y % 5 == 1 && !T.density)
+			small_lamps += new /obj/lamp(T)
 
 /mob/walker/Login()
 	..()
@@ -187,6 +191,8 @@ var/list/lamps = list()
 	for(var/obj/lamp/L in lamps)
 		var/on = L.z == 2 ? aboard : station
 		od_set_light(L, on ? 6 : 0, on ? 1 : 0, "#FFFFFF")
+	for(var/obj/lamp/L in small_lamps)
+		od_set_light(L, station == 2 ? 3 : 0, station == 2 ? 0.7 : 0, (L.x + L.y) % 3 ? "#FFE0A0" : "#A0C0FF")
 	world.log << "lamps [aboard] [station]"
 
 /mob/verb/act(name as text)

@@ -71,6 +71,53 @@ def run_shiphold(case, golden, odh, Probe, ProbeError):
     return fails
 
 
+def run_shiplightkept(case, golden, odh, Probe, ProbeError):
+    """The kept light pictures against a full redraw in every frame while the ship flies over a lit station. The eye grid's
+    own picture has to be the same. The other grid's is turned, which may move a hard edge by a part of a pixel."""
+    fails = []
+    p = _start(odh, Probe)
+    try:
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.set_cvar("opendream.light_look", 1)
+        p.set_cvar("opendream.light_anim", "false")
+        p.command("lamps 1 2")
+        p.set_cvar("opendream.light_keep_verify", "true")
+        if os.environ.get("KEPTLIGHT_BREAK"):
+            p.send("keptlight", "break", os.environ["KEPTLIGHT_BREAK"])
+        for smooth in ("false", "true"):
+            p.set_cvar("opendream.smooth_rotate", smooth)
+            for camera in (0, 1):
+                p.set_cvar("opendream.shuttle_camera", camera)
+                for where in ("board 18 20", "host 30 38"):
+                    p.command("pose 30 30 10")
+                    p.command(where)
+                    p.command("motion 1.3 0.7 25")
+                    p.framewatch(30)  # The pictures of the last pose are read back late
+                    p.send("keptlight", "reset")
+                    before = p.send("keptlight")
+                    for act in ("open", "wall", "station"):
+                        p.command(f"act {act}")
+                        p.framewatch(25)
+                    s = p.send("keptlight")
+                    turned = s["turned"] - before["turned"]
+                    share = s["pixels_over_16"] / max(1, s["pixels"])
+                    label = f"smooth {smooth}, {'world' if camera else 'ship'} up, {where}"
+                    print(f"  {case}: {label}: {s['verified']} frames compared, {turned} turned pictures, worst {s['worst']}, "
+                          f"pixels over 16: {share:.5%}, fallback {s['fallback']}")
+                    if s["verified"] < 20 or s["fallback"] or share > 0.0005 or (not turned and s["worst"] > 1):
+                        fails.append(f"{case}: {label}: {s}")
+                    if not turned and where.startswith("board"):
+                        fails.append(f"{case}: {label}: the station's light isn't kept")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        p.send("keptlight", "break", "off")
+        for cvar, value in (("light_keep_verify", "false"), ("light_look", 0)):
+            p.set_cvar(f"opendream.{cvar}", value)
+        _reset(p)
+    return fails
+
+
 def run_shipbackdrop(case, golden, odh, Probe, ProbeError):
     """A ship in the corner of the view changes neither the light on the station nor what's in front of the map"""
     fails = []

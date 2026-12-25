@@ -117,6 +117,7 @@ CASE_CATS = {
     "enginelight": "light", "lightship": "light shuttle", "shiplaunch": "light shuttle sight",
     "shipfan": "light shuttle", "spacesight": "sight shuttle", "shipseams": "shuttle render",
     "shiphold": "shuttle sight", "shipbackdrop": "shuttle light render",
+    "shiplightkept": "shuttle light",
     "dynlight": "light", "lightseam": "light shuttle",
     "lightdock": "light shuttle", "lightheld": "light shuttle", "lightlaunch": "light shuttle", "lightlook": "light",
     "lightwalls": "light sight", "lightsmall": "light",
