@@ -160,6 +160,9 @@ internal sealed partial class DreamViewOverlay {
             return false;
         // The soft edges look a little past the light
         var reach = local.Range + StaticLight.Ring + ShadowSoftness + 0.1f;
+        // And a big lamp is as wide as this
+        var width = MathF.Max(1.7f * ShadowSoftness, MathF.Min(LampSize * local.Range, LampSizeMax));
+        reach = MathF.Max(reach, (local.Origin - local.Center).Length() + width + 0.1f);
         foreach (var other in _wallLayers) {
             if (other == picture.Layer)
                 continue;
