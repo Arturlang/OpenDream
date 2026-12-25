@@ -742,9 +742,11 @@ public class DreamObject {
             dropped++;
         }
 
+        DropDefaults();
         if (StoredCount == 0) {
             _varSlots = null;
             StoredValues = null;
+            _state &= ~(State.SharesStorage | State.SharesSlots);
             return dropped;
         }
 
@@ -792,6 +794,31 @@ public class DreamObject {
     private void OwnSlots() {
         _varSlots = (int[])_varSlots!.Clone();
         _state &= ~State.SharesSlots;
+    }
+
+    /// <summary>Vars that were changed and set back to the type's default</summary>
+    private void DropDefaults() {
+        var kept = 0;
+        for (var i = 0; i < StoredCount; i++) {
+            if (StoredValues![i].Type != 0 && ObjectDefinition.TryGetSlotDefault(_varSlots![i], out var initial) &&
+                StoredValues[i].IsSameAs(initial)) {
+                if ((_state & (State.SharesStorage | State.SharesSlots)) != 0)
+                    OwnVars();
+                StoredValues[i].DecRef();
+                continue;
+            }
+
+            if (kept != i) {
+                _varSlots![kept] = _varSlots[i];
+                StoredValues[kept] = StoredValues[i];
+            }
+
+            kept++;
+        }
+
+        for (var i = kept; i < StoredCount; i++)
+            StoredValues![i] = default;
+        StoredCount = kept;
     }
 
     private void TrimVars() {

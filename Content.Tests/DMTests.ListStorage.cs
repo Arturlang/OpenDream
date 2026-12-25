@@ -158,6 +158,10 @@ public sealed partial class DMTests {
         obj.SetVariable("e", DreamValue.Null);
         using (var none = obj.GetVariable("e"))
             Assert.That(none.IsNull);
+        _dreamMan.MemoryPacker.PackAll();
+        Assert.That(Bytes(), Is.Zero);
+        using (var none = obj.GetVariable("e"))
+            Assert.That(none.IsNull);
         obj.Delete();
     }
 
