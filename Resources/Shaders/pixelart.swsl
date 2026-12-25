@@ -3,11 +3,15 @@
 // be bilinear. Off: a plain read.
 // pixelArtSides (left, right, bottom, top; 1 or 0): that side of the texture fades out over one pixel (the quad is
 // one texel larger there). A ship tile fades only on the hull: no seams between tiles.
+// pixelArtSize: the frame's size in texels when the texture holds more than it (a page with other frames), else 0. The place
+// in the frame then comes from the quad, which is one texel larger on each side that fades, pixelArtOverlap on others.
 // pixelArtPremult: the source is premultiplied: the fade scales all channels, not only alpha.
 
 uniform bool pixelArt;
 uniform highp vec4 pixelArtSides;
 uniform bool pixelArtPremult;
+uniform highp vec2 pixelArtSize;
+uniform highp float pixelArtOverlap;
 #include "/Shaders/freevertex.swsl"
 
 highp vec4 blendSample(highp vec2 uv) {
@@ -16,6 +20,15 @@ highp vec4 blendSample(highp vec2 uv) {
 
     highp vec2 size = 1.0 / TEXTURE_PIXEL_SIZE;
     highp vec2 t = uv * size;
+    highp vec2 start = vec2(0.0);
+    if (pixelArtSize.x > 0.0) {
+        highp vec4 grown = mix(vec4(pixelArtOverlap), vec4(1.0), pixelArtSides);
+        highp vec2 at = t;
+        t = UV2 * (pixelArtSize + grown.xz + grown.yw) - grown.xz;
+        start = at - t;
+        size = pixelArtSize;
+    }
+
     // Texels for one target pixel, along each texture axis (the vertex stage gets this function too: no dFdx there)
     highp vec2 w = vec2(1.0);
 #ifdef FRAGMENT_SHADER
@@ -27,7 +40,7 @@ highp vec4 blendSample(highp vec2 uv) {
     highp vec2 inside = clamp(t, vec2(0.5), size - vec2(0.5));
     highp vec2 seam = floor(inside + 0.5);
     inside = seam + clamp((inside - seam) / w, vec2(-0.5), vec2(0.5));
-    highp vec4 color = zTexture(inside / size);
+    highp vec4 color = zTexture((start + inside) * TEXTURE_PIXEL_SIZE);
     highp vec2 low = clamp(t / w + 0.5, vec2(0.0), vec2(1.0));
     highp vec2 high = clamp((size - t) / w + 0.5, vec2(0.0), vec2(1.0));
     highp float cover = mix(1.0, low.x, pixelArtSides.x) * mix(1.0, high.x, pixelArtSides.y) *

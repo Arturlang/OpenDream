@@ -1,4 +1,5 @@
 using Robust.Client.Graphics;
+using Robust.Shared.Graphics;
 
 namespace OpenDreamClient.Rendering;
 
@@ -7,7 +8,8 @@ namespace OpenDreamClient.Rendering;
 /// frames). Sprites with frames on one page draw in one batch; each frame in its own target was a texture change
 /// (a new draw batch) for each sprite (PERF-14). A slot has one transparent texel row and column round it.
 /// </summary>
-internal sealed class FrameAtlas(IClyde clyde) {
+/// <param name="filtered">The pages are read bilinear</param>
+internal sealed class FrameAtlas(IClyde clyde, bool filtered = false) {
     public const int PageSize = 1024;
     public const int MaxFrame = 256;
 
@@ -60,7 +62,7 @@ internal sealed class FrameAtlas(IClyde clyde) {
             var columns = PageSize / slot.X;
             var rows = PageSize / slot.Y;
             page = new Page(clyde.CreateRenderTarget(new Vector2i(PageSize, PageSize), new(RenderTargetColorFormat.Rgba8),
-                name: $"Frame atlas {size.X}x{size.Y}"), slot, columns);
+                filtered ? new TextureSampleParameters { Filter = true } : null, $"Frame atlas {size.X}x{size.Y}"), slot, columns);
             for (var i = columns * rows - 1; i >= 0; i--)
                 page.Free.Push(i);
             pages.Add(page);

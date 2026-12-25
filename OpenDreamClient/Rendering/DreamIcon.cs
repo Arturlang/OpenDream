@@ -688,7 +688,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             public uint LastUsed;
         }
 
+        private sealed class AtlasEntry(FrameAtlas.Slot slot) {
+            public readonly FrameAtlas.Slot Slot = slot;
+            public uint LastUsed;
+        }
+
         private static readonly Dictionary<Texture, Entry> Entries = new(ReferenceEqualityComparer.Instance);
+        private static readonly Dictionary<Texture, AtlasEntry> AtlasEntries = new(ReferenceEqualityComparer.Instance);
+        private static FrameAtlas? _atlas;
         private static readonly List<Texture> Old = new();
         private static uint _frame;
 
@@ -704,16 +711,43 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             return entry.Target.Texture;
         }
 
+        /// <summary>
+        /// A copy on a page with others, so that turned sprites draw in one batch. Only for the pixel-art filter, which
+        /// never reads past the frame's edge.
+        /// </summary>
+        /// <returns>Null if the frame is too large for a page</returns>
+        public static Texture? GetInAtlas(DreamViewOverlay overlay, DrawingHandleWorld handle, Texture frame) {
+            if (!DreamViewOverlay.ShipCuts)
+                return null;
+            if (!AtlasEntries.TryGetValue(frame, out var entry)) {
+                _atlas ??= new FrameAtlas(IoCManager.Resolve<IClyde>(), filtered: true);
+                if (_atlas.Rent(frame.Size) is not { } slot)
+                    return null;
+                overlay.DrawSmoothed(handle, frame, slot);
+                entry = new AtlasEntry(slot);
+                AtlasEntries.Add(frame, entry);
+            }
+
+            entry.LastUsed = _frame;
+            return entry.Slot.Texture;
+        }
+
         /// <summary>The source frame goes back to the pool: its copy goes too</summary>
         public static void Drop(Texture frame) {
             if (Entries.Remove(frame, out var entry))
                 entry.Pool.Return(entry.Target);
+            if (AtlasEntries.Remove(frame, out var atlasEntry))
+                _atlas!.Return(atlasEntry.Slot);
         }
 
         public static void Clear() {
             foreach (var entry in Entries.Values)
                 entry.Pool.Return(entry.Target);
             Entries.Clear();
+            foreach (var entry in AtlasEntries.Values)
+                _atlas!.Return(entry.Slot);
+            AtlasEntries.Clear();
+            _atlas?.FreeEmptyPages();
         }
 
         /// <summary>End of a drawn map frame: copies unused for a while go back to the pool</summary>
@@ -722,6 +756,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 return;
 
             foreach (var (key, entry) in Entries) {
+                if (_frame - entry.LastUsed > 120)
+                    Old.Add(key);
+            }
+
+            foreach (var (key, entry) in AtlasEntries) {
                 if (_frame - entry.LastUsed > 120)
                     Old.Add(key);
             }

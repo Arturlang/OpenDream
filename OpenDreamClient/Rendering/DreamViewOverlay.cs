@@ -2047,10 +2047,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // Smooth rotations (option): the pixel-art filter reads the bilinear copy too.
         var pixelArt = PixelArtFor(iconMetaData, gridPixels);
         var unsmoothed = frame;
-        if (pixelArt.On ||
+        var shared = iconMetaData.FrameIsShared && !keepTogether && iconMetaData.Maptext == null;
+        if (pixelArt.On && shared && DreamIcon.SharedSmoothFrames.GetInAtlas(this, handle, frame) is { } onPage) {
+            frame = onPage;
+            pixelArt = pixelArt with { Size = frame.Size };
+        } else if (pixelArt.On ||
             ((IsScalingOrRotating(iconMetaData.TransformToApply) || HasSubPixelTranslation(iconMetaData.TransformToApply)) &&
             (iconMetaData.AppearanceFlags & AppearanceFlags.PixelScale) == 0)) {
-            frame = iconMetaData.FrameIsShared && !keepTogether && iconMetaData.Maptext == null
+            frame = shared
                 ? DreamIcon.SharedSmoothFrames.Get(this, _renderTargetPool, handle, frame)
                 : SmoothForTransform(handle, frame);
         }
@@ -2058,13 +2062,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (TexKindWanted)
             CountTexKind(iconMetaData, frame, unsmoothed, keepTogether);
 
-        handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true, pixelArt: pixelArt));
-
         Color colorToApply = iconMetaData.ColorToApply;
         // Premultiplied sources get their alpha in-shader (the premultAlpha uniform
         // scales all four channels); a modulate would only scale the alpha channel.
         if (!(iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource || iconMetaData.TextureOverridePremultiplied))
             colorToApply.A *= iconMetaData.AlphaToApply;
+
+        var turnedGrid = pixelArt is { On: false, Free: true };
+        // Sprites that blend would show the overlap
+        var opaque = iconMetaData.BlendMode is BlendMode.Default or BlendMode.Overlay && colorToApply.A >= 1;
+        var overlap = pixelArt.Free && opaque ? TurnedOverlap : 0;
+        if (pixelArt.Size != Vector2i.Zero && pixelArt.Sides != PixelArt.All)
+            pixelArt = pixelArt with { Overlap = overlap };
+        handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true, pixelArt: pixelArt));
 
         // The engine linearizes modulate colors (Color.FromSrgb in DrawingHandleBase);
         // pre-encode so the round trip delivers the raw bytes - the world pipeline
@@ -2086,10 +2096,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
             pivot = frameSize / 2;
         }
 
-        var turnedGrid = pixelArt is { On: false, Free: true };
-        // Sprites that blend would show the overlap
-        var opaque = iconMetaData.BlendMode is BlendMode.Default or BlendMode.Overlay && colorToApply.A >= 1;
-        var overlap = pixelArt.Free && opaque ? TurnedOverlap : 0;
         for (int tileX = 0; tileX < iconMetaData.RepeatX; tileX++) {
             for (int tileY = 0; tileY < iconMetaData.RepeatY; tileY++) {
                 var tilePosition = pixelPosition + new Vector2(tileStep.X * tileX, tileStep.Y * tileY);
@@ -2175,6 +2181,20 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // doesn't interpolate soft edges toward black and outline the icon.
         BlitInto(handle, smoothed, _edgeBleedInstance, CreateRenderTargetFlipMatrix(smoothed.Size, Vector2.Zero), frame,
             new Box2(Vector2.Zero, frame.Size), Color.Black.WithAlpha(0));
+        GpuTag(null);
+    }
+
+    /// <summary>As above, into a slot of an atlas page</summary>
+    public void DrawSmoothed(DrawingHandleWorld handle, Texture frame, FrameAtlas.Slot slot) {
+        SmoothPasses++;
+        GpuTag("smooth");
+        var page = slot.Page;
+        var clear = page.Cleared ? (Color?)null : Color.Black.WithAlpha(0);
+        page.Cleared = true;
+        // The matrix's position counts from the bottom of the target (to the frame's bottom)
+        var bottomLeft = new Vector2(slot.Position.X, page.Target.Size.Y - slot.Position.Y - frame.Size.Y);
+        BlitInto(handle, page.Target, _edgeBleedInstance, CreateRenderTargetFlipMatrix(page.Target.Size, bottomLeft), frame,
+            new Box2(Vector2.Zero, frame.Size), clear);
         GpuTag(null);
     }
 
@@ -4379,30 +4399,47 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var hidden = (sight & SightFlags.SeeTurfs) == 0 && !ViewPointSeen(other.Owner, tilePos, toView, tiles, eyeTile);
             if (hidden && _shadeLight == 0)
                 continue;
-            var tValue = 0;
             var first = _spriteContainer.Count;
             var turfIcon = TurfIconToDraw(tilePos, z, (uint)tileRef.Tile.TypeId);
             if (hidden) {
                 StartHidden(false);
-                _turfSortId = TurfSortId(tilePos.X, tilePos.Y, turfIcon.Appearance?.Layer ?? 0);
-                ProcessIconComponents(turfIcon, (Vector2)tilePos - new Vector2(0.5f), EntityUid.Invalid, false,
-                    ref tValue, _spriteContainer, seeVis);
-                FinishHidden(_spriteContainer, first);
-                AddAreaSprites(tilePos, z, (Vector2)tilePos - new Vector2(0.5f), seeVis);
-                EndHidden();
                 HiddenTurfs++;
-                TagGrid(first, other.Owner, toView, rank);
-                continue;
             }
 
             _turfSortId = TurfSortId(tilePos.X, tilePos.Y, turfIcon.Appearance?.Layer ?? 0);
-            ProcessIconComponents(turfIcon, (Vector2)tilePos - new Vector2(0.5f), EntityUid.Invalid, false,
-                ref tValue, _spriteContainer, seeVis, turfCoords: new Vector3(tilePos.X, tilePos.Y, z),
-                flick: _appearanceSystem.GetTurfFlick(tilePos.X, tilePos.Y, z));
-            AddAreaSprites(tilePos, z, (Vector2)tilePos - new Vector2(0.5f), seeVis);
+            var position = (Vector2)tilePos - new Vector2(0.5f);
+            AddOtherGridTurf(turfIcon, (other.Owner, tilePos, z), new Vector3(tilePos.X, tilePos.Y, z), position, seeVis);
+            AddAreaSprites(tilePos, z, position, seeVis);
+            EndHidden();
             TagGrid(first, other.Owner, toView, rank);
         }
     }
+
+    // The sprites are placed in the grid's own tiles, so the ones of the last frame stay good while the grid moves
+    private void AddOtherGridTurf(DreamIcon turfIcon, (EntityUid, Vector2i Tile, int Z) key, Vector3 turfCoords, Vector2 position, sbyte seeVis) {
+        var flick = _hiddenTile ? null : _appearanceSystem.GetTurfFlick(key.Tile.X, key.Tile.Y, key.Z);
+        var first = _spriteContainer.Count;
+        var firstSortIndex = _sortIndex;
+        var visTurfsAt = VisTurfsDrawn;
+        var cacheable = false;
+        if (ShipCuts && flick == null && TryKeptTurf(turfIcon, key, turfCoords, position, seeVis, out cacheable)) {
+            if (SpriteCacheVerify)
+                VerifyKeptTurf(turfIcon, first, position, turfCoords, seeVis);
+            return;
+        }
+
+        var tValue = 0;
+        ProcessIconComponents(turfIcon, position, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis,
+            turfCoords: _hiddenTile ? null : turfCoords, flick: flick);
+        if (_hiddenTile)
+            FinishHidden(_spriteContainer, first);
+        if (cacheable)
+            StoreKeptTurf(key, first, firstSortIndex, position, seeVis, visTurfsAt);
+    }
+
+    /// <summary>For the test probe's "shipcuts": off, what other grids show is made again each frame, and turned frames
+    /// each have their own texture</summary>
+    public static bool ShipCuts = true;
 
     /// <summary>
     /// BYOND draws the area's appearance (icon, overlays) on each turf of the area, at its own plane and layer.
@@ -4445,9 +4482,21 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var first = _spriteContainer.Count;
         // On whole pixels of its own grid (T73), not of the view: all of a ship turns and moves as one
         var drawPos = new Vector2(MathF.Round(local.X * IconSize), MathF.Round(local.Y * IconSize)) / IconSize;
-        ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis,
-            flick: _appearanceSystem.GetMovableFlick(entity), boundOffset: sprite.BoundOffset,
-            sortPosition: local - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize));
+        var flick = _appearanceSystem.GetMovableFlick(entity);
+        var firstSortIndex = _sortIndex;
+        var cacheable = false;
+        if (!ShipCuts || flick != null || !TryKeptSprites(entity, sprite, drawPos, local, seeVis, out cacheable)) {
+            if (cacheable)
+                StartRecording();
+            ProcessIconComponents(sprite.Icon, drawPos - new Vector2(0.5f), entity, false, ref tValue, _spriteContainer, seeVis,
+                flick: flick, boundOffset: sprite.BoundOffset,
+                sortPosition: local - new Vector2(0.5f), footprintRows: BoundRows(sprite.BoundSize));
+            if (cacheable)
+                StoreKeptSprites(entity, sprite, first, firstSortIndex, drawPos, local, seeVis);
+        } else if (SpriteCacheVerify) {
+            VerifyKept(entity, sprite, first, drawPos, local, seeVis);
+        }
+
         TagGrid(first, other, frame.ToView, frame.Rank);
     }
 

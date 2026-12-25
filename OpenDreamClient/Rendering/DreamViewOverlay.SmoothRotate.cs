@@ -23,8 +23,9 @@ internal sealed partial class DreamViewOverlay {
     /// texture borders fade out over one pixel, and the quad is one texel larger there. A ship's floor and wall tiles
     /// fade only where no ship tile is next to them: the hull is smooth, and there are no seams between tiles.
     /// Free is for sprites on a turned grid, their corners aren't snapped to whole pixels (freevertex.swsl).
+    /// Size is the frame's, when it is a part of a larger texture. Overlap is how far the sides that don't fade grow.
     /// </summary>
-    internal readonly record struct PixelArt(bool On, byte Sides, bool Free) {
+    internal readonly record struct PixelArt(bool On, byte Sides, bool Free, Vector2i Size = default, float Overlap = 0) {
         public const byte Left = 1, Right = 2, Bottom = 4, Top = 8, All = 15;
         public static readonly PixelArt None = default;
     }
@@ -67,6 +68,8 @@ internal sealed partial class DreamViewOverlay {
         shader.SetParameter("pixelArtSides", new Vector4((s & PixelArt.Left) != 0 ? 1 : 0, (s & PixelArt.Right) != 0 ? 1 : 0,
             (s & PixelArt.Bottom) != 0 ? 1 : 0, (s & PixelArt.Top) != 0 ? 1 : 0));
         shader.SetParameter("pixelArtPremult", premultiplied);
+        shader.SetParameter("pixelArtSize", (Vector2)pixelArt.Size);
+        shader.SetParameter("pixelArtOverlap", pixelArt.Overlap);
         shader.SetParameter("freeVertex", pixelArt.Free);
     }
 

@@ -1195,6 +1195,13 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "shipcuts": {
+                        // shipcuts [on|off]: see DreamViewOverlay.ShipCuts
+                        if (parts.Length > 2)
+                            SetSwitch("DreamViewOverlay.ShipCuts", DreamViewOverlay.ShipCuts, v => DreamViewOverlay.ShipCuts = v, parts[2] == "on");
+                        Write(resources, root, id, new() { ["on"] = DreamViewOverlay.ShipCuts });
+                        break;
+                    }
                     case "levelmemo": {
                         // levelmemo on|off|get: caching of other levels' window bits during a light build
                         if (parts.Length > 2 && parts[2] != "get")

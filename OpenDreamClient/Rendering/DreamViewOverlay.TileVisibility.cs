@@ -445,7 +445,7 @@ internal partial class DreamViewOverlay {
     /// </summary>
     private void RayTileVisibility(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, TileRef eyeTile, int seeVis, bool rays) {
         RayRuns++;
-        _raySight.WallShortcut = _changesOn;
+        _raySight.WallShortcut = _configManager.GetCVar(OpenDreamCVars.ChangeCollect) && ShipCuts;
         _raySight.Clear();
         _rayGridIndex.Clear();
         foreach (var set in _rayOpaque.Values) {
