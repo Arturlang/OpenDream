@@ -61,9 +61,9 @@ def run_planefilters(case, golden, odh, Probe, ProbeError, server_log):
         p.send("planehold", "verify", "off")
         print(f"  {case}: copies a frame {old:.1f} -> {new:.1f}, {direct:.1f} planes filtered straight into their target; "
               f"{r['compared']} frames compared, {r['differ']} differ")
-        # 15 filtered planes. Those left: no filter that does anything (2), MASK_SWAP and wave
-        if direct != 11 or old - new != 11:
-            fails.append(f"{case}: {direct} planes filtered straight into their target, copies {old} -> {new}, want 11 fewer")
+        # 15 filtered planes. Those left: no filter that does anything, MASK_SWAP and wave
+        if direct != 12 or old - new != 12:
+            fails.append(f"{case}: {direct} planes filtered straight into their target, copies {old} -> {new}, want 12 fewer")
         if r["differ"] or r["compared"] < 30:
             fails.append(f"{case}: {r['differ']} of {r['compared']} frames differ: {r['last']}")
     except (ProbeError, TimeoutError) as e:
