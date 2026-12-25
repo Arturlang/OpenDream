@@ -16,6 +16,8 @@ client's film (probe track eye at the client's frames). Cases:
   out_held  from 2 tiles in, the ship key out held (keys on board are the ship's frame in both camera modes)
   in_diag   as in_held with the diagonal key nearest the way in
   out_diag  from inside, the diagonal ship key through the door
+  in_letgo  the key in, let go for 0.3 s as the picture turns, the same key again
+  in_drop   lined up with two keys, the one along the hull let go on board
   in_tap    taps: the first boards; then taps of the key that is "in" on the screen (Ship up: the ship's frame;
             World up: the world's frame, which the server reads in the ship's frame: the rule, recorded only)
   float_in  3 tiles out, floating at the door at 1.5 t/s (its motion led), the key in held
@@ -45,8 +47,8 @@ OUT = odh.OUT / f"tgboard{odh.SLOT or ''}"
 ANGLES = [150, 168, 180, 198, 210, 33]
 MOTIONS = ["still", "drift", "turn"]
 MODES = {"ship": 0, "world": 1}
-CASES = ["in_held", "out_held", "in_diag", "out_diag", "in_tap", "float_in", "step_off", "hold", "hold_board"]
-FILM_S = {"in_held": 1.8, "out_held": 1.8, "in_diag": 1.6, "out_diag": 1.6, "in_tap": 2.4, "float_in": 3.4,
+CASES = ["in_held", "in_letgo", "in_drop", "out_held", "in_diag", "out_diag", "in_tap", "float_in", "step_off", "hold", "hold_board"]
+FILM_S = {"in_held": 1.8, "in_letgo": 2.2, "in_drop": 1.8, "out_held": 1.8, "in_diag": 1.6, "out_diag": 1.6, "in_tap": 2.4, "float_in": 3.4,
           "step_off": 1.8, "hold": 3.6, "hold_board": 2.6}
 KEYS = {1: "W", 2: "S", 4: "D", 8: "A"}
 MIN_FREE_GB = 5.0
@@ -237,7 +239,7 @@ def trace_check(case, mode, ok, trs, end, lines, fails, label):
     e_on, e_tt, e_att = end["on"] == "1", end["tt"], end["att"] == "1"
     why = []
     rule = False
-    if case in ("in_held", "in_diag", "float_in"):
+    if case in ("in_held", "in_diag", "float_in", "in_letgo", "in_drop"):
         if not (e_on and e_tt == "floor"):
             why.append(f"not on board at the end (on {end['on']}, {e_tt})")
         if cross != 1:
@@ -340,6 +342,16 @@ def run_case(drv, log, p, case, angle, motion, mode, view, walk, tick_s, lines, 
             drv.hold(k1, 1.4)
         elif case in ("in_diag", "out_diag"):
             drv.hold(k1, 1.2)
+        elif case == "in_letgo":
+            drv.hold(k1, 0.4)
+            time.sleep(0.3)
+            drv.hold(k1, 0.6)
+        elif case == "in_drop":
+            drv.down(k1)
+            time.sleep(0.4)
+            drv.up(k1 & ~k2)
+            time.sleep(0.6)
+            drv.up(k2)
         elif case == "in_tap":
             drv.hold(k1, 0.08)
             again = k2 if mode == "ship" else k1

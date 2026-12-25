@@ -275,14 +275,17 @@ var/global/datum/odround_extra/board/odb_probe
 	var/fvx = 0
 	var/fvy = 0
 	switch(name)
-		if("in_held", "in_tap", "in_diag")
-			var/list/got = outside_start(name == "in_diag")
+		if("in_held", "in_tap", "in_diag", "in_letgo", "in_drop")
+			var/list/got = outside_start(name == "in_diag" || name == "in_drop")
 			if(!got)
 				log_line("ok [id] none why=no_outside_spot")
 				return
 			start = got[1]
 			k1 = got[2]
 			k2 = in_dir
+			if(name == "in_drop") // The straight key nearest the way in, of the two that are down
+				var/want = dang(in_dir) + S.grid.angle
+				k2 = adiff(dang(k1 & (NORTH|SOUTH)), want) < adiff(dang(k1 & (EAST|WEST)), want) ? k1 & (NORTH|SOUTH) : k1 & (EAST|WEST)
 		if("out_held")
 			start = get_step(door, in_dir)
 			if(free_floor(get_step(start, in_dir)))
