@@ -4107,6 +4107,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public bool ReachesOverHull(RendererMetaData s) {
         if (_footprintCount == 0 || s.GridRank != 0 || s.IsScreen || s.EngineLight || s.BakedLayer != null || !s.Uid.IsValid())
             return false;
+        // A screen object on BACKGROUND_LAYER, like /tg/'s black lighting backdrop, belongs under the map
+        if (s.IsBackgroundLayer)
+            return false;
 
         var toView = s.GridToView ?? Matrix3x2.Identity;
         if (UnderFootprint(Vector2.Transform(s.SortPosition + new Vector2(0.5f), toView)))
