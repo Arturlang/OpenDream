@@ -28,6 +28,8 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         public TimeSpan Start;
         /// <summary>Ticks the server clock was past the state when it came (at most one)</summary>
         public float Lead;
+        /// <summary>The server's speed when the state came: 1, less when its ticks run slow</summary>
+        public float Pace;
         public Vector2 Gap;
         /// <summary>The last server places; after the drift's end a move to one of them is a put-back</summary>
         public readonly Vector2[] Recent = new Vector2[4];
@@ -68,9 +70,12 @@ public sealed partial class DriftGlideSystem : EntitySystem {
     [Dependency] private Robust.Client.Timing.IClientGameTiming _gameTiming = default!;
     [Dependency] private Robust.Shared.Configuration.IConfigurationManager _cfg = default!;
 
-    private const double MaxAhead = 2.5;
+    /// <summary>A stop runs on this many ticks on the server (DreamMapManager.StopTicks), so never drawn past that</summary>
+    private const double MaxAhead = 2;
     /// <summary>Ticks past a state drawn at full speed; to MaxAhead it eases out</summary>
-    private const double EaseFrom = 2;
+    private const double EaseFrom = 1.5;
+    /// <summary>A pace over this is a server that keeps up</summary>
+    private const float FullPace = 0.92f;
     /// <summary>A gap closes at most at this times the speed</summary>
     private const float CloseFactor = 1.25f;
     /// <summary>A state farther than this from the drawn place is a jump (tiles)</summary>
@@ -183,7 +188,9 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         glide.Then = drift.Then;
         glide.Tick = _gameTiming.LastRealTick.Value;
         glide.Start = Now;
-        glide.Lead = (float)Math.Clamp(_gridGlide.ServerClock - glide.Tick, -1, 1);
+        glide.Pace = Pace();
+        // The server clock runs away from a slow server: the state is where the server is now
+        glide.Lead = glide.Pace < 1 ? 0 : (float)Math.Clamp(_gridGlide.ServerClock - glide.Tick, -1, 1);
         glide.Gap = Vector2.Zero;
         glide.Way = drift.Velocity != Vector2.Zero ? drift.Velocity : wayBefore;
         glide.GapSpeed = MathF.Max(speedNow, speedBefore);
@@ -240,10 +247,9 @@ public sealed partial class DriftGlideSystem : EntitySystem {
             if (glide.LastDrawn is { } last && glide.CloseSpeed > 0) {
                 var to = glide.ToPos - last;
                 var step = glide.CloseSpeed * (float)(now - glide.LastDraw).TotalSeconds;
-                if (to.Length() > step) {
+                if (to.Length() > step)
                     pos = last + to / to.Length() * step;
-                    glide.LastDrawn = pos;
-                }
+                glide.LastDrawn = pos;
             }
         } else {
             pos = Current(glide, out var along);
@@ -308,11 +314,12 @@ public sealed partial class DriftGlideSystem : EntitySystem {
     private Vector2 Current(Glide glide, out Vector2 along) {
         along = Vector2.Zero;
         var age = (float)((Now - glide.Start).TotalSeconds / TickLength);
+        var serverAge = age * glide.Pace;
         // Behind the server: on to the state's place over TrailTicks. A little over a tick, so the next state comes
         // before it gets there: then the speed stays even (over exactly a tick it stood still a few frames at 240 fps
         // when a state came a few ms late)
         if (glide.Trail && glide.EndedAt == null)
-            return glide.ToPos + glide.Gap * (1 - Math.Clamp(age / TrailTicks, 0, 1));
+            return glide.ToPos + glide.Gap * (1 - Math.Clamp(serverAge / TrailTicks, 0, 1));
         var gapLength = glide.Gap.Length();
         var close = gapLength > 0 ? GapLeft(glide, gapLength, age) / gapLength : 0;
         var pos = glide.ToPos + glide.Gap * close;
@@ -322,7 +329,7 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         // The clock may be a little behind the state's tick: drawn behind the state's place then
         // Ticks past the state: its lead at arrival, then real time. Not the server clock now: after late states (a
         // busy server) the clock is ticks ahead of them; drawn from it, the body stood at MaxAhead and only crept on.
-        var ahead = Ahead(glide.Lead + age);
+        var ahead = Ahead(glide.Lead + serverAge);
         var speed = glide.Vel.Length();
         along = glide.Vel / speed;
         // A small gap along the motion closes at a part of the speed (no visible speed-up or slow-down); across it,
@@ -361,10 +368,19 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         var travel = speed * time;
         var room = Vector2.Dot(goal - glide.ToPos, along);
         travel = Math.Clamp(travel, -speed * (float)TickLength, Math.Max(0, room));
-        // The gap too: never drawn past the goal along the velocity
+        // The gap too: never drawn past the goal along the velocity, or past where a stop now would end
         var drawn = pos + along * travel;
         var past = Vector2.Dot(drawn - goal, along);
-        return past > 0 ? drawn - along * past : drawn;
+        if (!glide.HasBend)
+            past = MathF.Max(past, Vector2.Dot(drawn - glide.ToPos, along) - speed * (float)(MaxAhead * TickLength));
+        if (past > 0)
+            drawn -= along * past;
+        // Nor past it on one axis: a walk at an angle is flush with a wall on one axis and goes on along the other
+        if (glide.Vel.X > 0 && drawn.X > goal.X || glide.Vel.X < 0 && drawn.X < goal.X)
+            drawn.X = goal.X;
+        if (glide.Vel.Y > 0 && drawn.Y > goal.Y || glide.Vel.Y < 0 && drawn.Y < goal.Y)
+            drawn.Y = goal.Y;
+        return drawn;
     }
 
     /// <summary>
@@ -383,8 +399,37 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         }
     }
 
+    private readonly Queue<(TimeSpan Time, uint Tick)> _paceSamples = new();
+
+    private void SamplePace() {
+        var now = _gameTiming.RealTime;
+        var tick = _gameTiming.LastRealTick.Value;
+        if (_paceSamples.Count > 0 && tick < _lastPaceTick)
+            _paceSamples.Clear(); // Another server
+        if (_paceSamples.Count == 0 || tick != _lastPaceTick)
+            _paceSamples.Enqueue((now, tick));
+        _lastPaceTick = tick;
+        while (_paceSamples.Count > 2 && now - _paceSamples.Peek().Time > TimeSpan.FromSeconds(1))
+            _paceSamples.Dequeue();
+    }
+
+    private uint _lastPaceTick;
+
+    /// <summary>Server ticks that came in the last second, against as many as there should be</summary>
+    private float Pace() {
+        if (_paceSamples.Count == 0)
+            return 1;
+        var (time, tick) = _paceSamples.Peek();
+        var due = (_gameTiming.RealTime - time).TotalSeconds / TickLength;
+        if (due < 4)
+            return 1;
+        var pace = (float)((_gameTiming.LastRealTick.Value - (double)tick) / due);
+        return pace > FullPace ? 1 : MathF.Max(pace, 0.1f);
+    }
+
     private void DrawFrame(float frameTime) {
         _drawnBefore.Clear();
+        SamplePace();
         for (var i = _glides.Count - 1; i >= 0; i--) {
             var glide = _glides[i];
             if (glide.Transform.Deleted) {
