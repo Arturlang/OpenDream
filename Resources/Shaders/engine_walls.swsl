@@ -331,8 +331,8 @@ highp float seenSpan(highp vec2 a, highp vec2 aLow, highp vec2 aHigh, highp floa
 
 uniform highp float lampSize; // half the size of a lamp in tiles, 0 for lights that have none
 
-// The end of a lamp that reaches from p along way. It stops at walls and then goes on along them, like half a disc
-highp vec2 lampEnd(highp float k, highp vec2 p, highp vec2 way) {
+// The end of a lamp that reaches from p along way. Walls stop it, with slide it goes on along them like half a disc
+highp vec2 lampEnd(highp float k, highp vec2 p, highp vec2 way, bool slide) {
     highp vec4 lin = linOf(k);
     highp vec2 start = gridAt(lin, trOf(k), p);
     highp vec2 d = gridAt(lin, trOf(k), p + way) - start;
@@ -353,6 +353,8 @@ highp vec2 lampEnd(highp float k, highp vec2 p, highp vec2 way) {
         d *= 1.0 - t;
         if (inWall || opaqueTile(k, cell + side)) {
             at -= side * 0.02;
+            if (!slide)
+                break;
             d -= side * dot(side, d);
         } else {
             cell += side;
@@ -369,19 +371,27 @@ highp float seenLine(highp vec2 a, highp vec2 b, highp float size, highp float s
     bool hard = softSamples < 0.5 || size + spread <= 0.0 || len < 0.0001;
     highp vec2 n = hard ? vec2(0.0) : vec2(-d.y, d.x) / len;
     bool lamp = !hard && lampSize > 0.0;
-    bool oneGrid = lamp && dot(walk, vec4(1.0)) < 1.5;
     highp vec4 way = vec4(0.0); // for a and b, in both directions along n
-    if (!hard && !oneGrid)
+    if (!hard && !lamp)
         way.xy = vec2(freeWay(a, -n, size, walk), freeWay(a, n, size, walk));
     if (!hard)
         way.zw = vec2(freeWay(b, -n, spread, walk), freeWay(b, n, spread, walk));
     highp vec2 low = n * way.x;
     highp vec2 high = n * way.y;
     highp float mid = 0.0;
-    if (oneGrid) {
-        highp float k = walk.x > 0.5 ? 0.0 : (walk.y > 0.5 ? 1.0 : (walk.z > 0.5 ? 2.0 : 3.0));
-        low = -lampEnd(k, a, -n * size);
-        high = lampEnd(k, a, n * size);
+    if (lamp) {
+        low = -n * size;
+        high = n * size;
+        bool slide = true;
+        for (int i = 0; i < 4; i++) {
+            if (walkOf(walk, i) < 0.5)
+                continue;
+            low = lampEnd(float(i), a, low, slide);
+            high = lampEnd(float(i), a, high, slide);
+            // Along the walls of one grid only, or it could end up inside another's
+            slide = false;
+        }
+        low = -low;
         // Both sides count by how wide they look from b
         highp float wide = max(dot(low, n), 0.0) + max(dot(high, n), 0.0);
         if (wide > 0.0001)
