@@ -65,7 +65,7 @@ var/boot_time
 /mob/verb/shellwait()
 	set hidden = 1
 	world.log << "REBOOT shell start"
-	var/code = shell("ping -n 4 127.0.0.1 > nul")
+	var/code = shell("cmd /c ping -n 4 127.0.0.1 > nul")
 	world.log << "REBOOT shell done [code]"
 
 /mob/verb/status()

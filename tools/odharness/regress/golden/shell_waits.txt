@@ -1,0 +1,20 @@
+no arguments	1
+null	null
+empty	null
+only spaces	null
+missing program	null
+cmd builtin with no cmd	null
+leading space	null
+exit code	300
+exit code -1	null
+missing program in cmd	1
+quoted program	4
+spaces in the path	8
+2 seconds	0
+world went on	1
+quotes in quotes	0
+its output	"\"second one\" \n"
+its errors	""
+program left running	0
+no wait	early
+proc that nobody waits for	ended
