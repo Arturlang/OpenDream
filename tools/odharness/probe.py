@@ -198,6 +198,10 @@ class Probe:
         """The name (None: nothing) under each point of a grid, rows top to bottom, in one command"""
         return self.send("pickgrid", left, top, right, bottom, step).get("names") or []
 
+    def contextgrid(self, left, top, right, bottom, step):
+        """The right-click menu's entries at each point of a grid, rows top to bottom"""
+        return self.send("contextgrid", left, top, right, bottom, step).get("menus") or []
+
     def hover(self, x, y):
         return self.send("hover", x, y)
 

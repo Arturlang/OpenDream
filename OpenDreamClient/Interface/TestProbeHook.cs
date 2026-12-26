@@ -2621,10 +2621,29 @@ internal static partial class TestProbeHook {
                         var names = new List<object?>();
                         for (var py = g[1]; py < g[3]; py += g[4]) {
                             for (var px = g[0]; px < g[2]; px += g[4])
-                                names.Add(Point(interfaceManager, systems, px, py, false).GetValueOrDefault("name"));
+                                names.Add(Point(interfaceManager, systems, px + 0.5f, py + 0.5f, false).GetValueOrDefault("name"));
                         }
 
                         Write(resources, root, id, new() { ["names"] = names });
+                        break;
+                    }
+                    case "contextgrid": {
+                        // left top right bottom step: the right-click menu's entries at each point, rows top to bottom
+                        var g = new int[5];
+                        for (var i = 0; i < 5; i++)
+                            g[i] = int.Parse(parts[2 + i], CultureInfo.InvariantCulture);
+                        var gridMenu = systems.GetEntitySystem<MouseInputSystem>().ContextMenu;
+                        var menus = new List<object?>();
+                        for (var py = g[1]; py < g[3]; py += g[4]) {
+                            for (var px = g[0]; px < g[2]; px += g[4]) {
+                                if (MapPoint(interfaceManager, px + 0.5f, py + 0.5f) is not { } gridPoint)
+                                    continue;
+                                gridMenu.RepopulateEntities(interfaceManager.DefaultMap!.Viewport, gridPoint.Relative, gridPoint.Global);
+                                menus.Add(gridMenu.ItemNames().ConvertAll(n => (object?)n));
+                            }
+                        }
+
+                        Write(resources, root, id, new() { ["menus"] = menus });
                         break;
                     }
                     default:
