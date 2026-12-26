@@ -137,6 +137,9 @@ public sealed partial class DriftGlideSystem : EntitySystem {
             return;
 
         var glide = Find(uid);
+        // Update the position first. States that don't move the transform, like a stop, would hold it still for a frame.
+        if (glide is { EndedAt: null, FromWalk: false, Drawn: not null })
+            Draw(glide);
         // The drawn place now: the old state's; for a new drift, the place drawn before this state moved the
         // transform (else the transform now)
         var from = glide is { EndedAt: null } ? glide.Drawn ?? Current(glide)
