@@ -138,7 +138,7 @@ def run_heightwear(case, golden, odh, Probe, ProbeError):
 def run_emisturn(case, golden, odh, Probe, ProbeError):
     """An overlay on the clothes that leaves the group (KEEP_APART) ignores the mob's transform"""
     turns = ("lying", "scaled", "lying", "turned 30", "moved", "plain")
-    return run_pictures(case, odh, Probe, ProbeError, (688, 455), (672, 416), (21, 13), lambda r, c: turns[r],
+    return run_pictures(case, odh, Probe, ProbeError, (752, 455), (736, 416), (23, 13), lambda r, c: turns[r],
                         ("plain", "lying", "moved"), {(r, c) for r in (1, 3) for c in (2, 3)})
 
 

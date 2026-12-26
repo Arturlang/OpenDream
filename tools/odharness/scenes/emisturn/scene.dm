@@ -1,8 +1,8 @@
 #define EMISSIVE_FLAGS (KEEP_APART|KEEP_TOGETHER|RESET_COLOR)
 
 /world
-	view = "21x13"
-	maxx = 23
+	view = "23x13"
+	maxx = 25
 	maxy = 15
 	turf = /turf/floor
 	mob = /mob/eye
@@ -27,14 +27,14 @@
 
 /mob/eye/Login()
 	..()
-	loc = locate(12, 8, 1)
+	loc = locate(13, 8, 1)
 	winset(src, "map", "zoom=1;zoom-mode=normal")
 #ifndef NOMASTER
 	client.screen += new /obj/master
 	client.screen += new /obj/relay
 #endif
 	for(var/row in 1 to 6)
-		for(var/column in 1 to 10)
+		for(var/column in 1 to 11)
 			var/mob/human/H = new(locate(1 + 2 * column, 15 - 2 * row, 1))
 			H.name = "e[row]_[column]"
 			H.wear(column, row)
@@ -57,6 +57,12 @@
 		if(6)
 			color = "#a0a0ff"
 			alpha = 160
+
+/obj/eyelid
+	icon = 'wear.dmi'
+	icon_state = "stripe"
+	layer = FLOAT_LAYER
+	vis_flags = VIS_INHERIT_DIR|VIS_INHERIT_PLANE|VIS_INHERIT_ID
 
 /proc/part(state, flags = 0)
 	var/mutable_appearance/MA = new()
@@ -106,6 +112,14 @@
 		if(10) // The vest itself is turned
 			vest.transform = turn(matrix(), 180)
 			vest.overlays += emissive()
+		if(11) // /tg/ eyelids, drawn to a render target and shown by an overlay
+			var/obj/eyelid/E = new()
+			E.render_target = "*eyelid[row]"
+			vis_contents += E
+			var/mutable_appearance/MA = part(null)
+			MA.render_source = "*eyelid[row]"
+			overlays += vest
+			vest = MA
 	overlays += vest
 	if(column != 2)
 		move_it(row)
