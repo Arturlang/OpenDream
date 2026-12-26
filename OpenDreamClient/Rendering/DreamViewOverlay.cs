@@ -1205,6 +1205,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             result.Add(renderTargetPlaceholder);
         }
 
+        // An overlay on another plane leaves the group, but an overlay of an overlay doesn't (BYOND, scenes/emisturn)
+        var planeLeaves = !inGroup || (current.AppearanceFlags & AppearanceFlags.KeepTogether) != 0;
+
         //underlays - colour, alpha, and transform are inherited, but filters aren't
         //underlays are sorted in reverse order to overlays
         var underlayOrder = FloatLayerOrder(icon.Underlays, reverse: true);
@@ -1222,7 +1225,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var underlayPlane = underlay.Appearance.Plane < -10000
                 ? current.Plane + (underlay.Appearance.Plane + 32767)
                 : underlay.Appearance.Plane;
-            var keepApart = underlayPlane != current.Plane ||
+            var keepApart = (planeLeaves && underlayPlane != current.Plane) ||
                             (underlay.Appearance.AppearanceFlags & AppearanceFlags.KeepApart) != 0 ||
                             RendersElsewhere(underlay);
 
@@ -1254,7 +1257,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var overlayPlane = overlay.Appearance.Plane < -10000
                 ? current.Plane + (overlay.Appearance.Plane + 32767)
                 : overlay.Appearance.Plane;
-            var keepApart = overlayPlane != current.Plane ||
+            var keepApart = (planeLeaves && overlayPlane != current.Plane) ||
                             (overlay.Appearance.AppearanceFlags & AppearanceFlags.KeepApart) != 0 ||
                             RendersElsewhere(overlay);
 
