@@ -30,9 +30,18 @@ var/global/animstart_started = FALSE
 	spawn(10)
 		while(TRUE)
 			D.pixel_y = 0
+#ifdef FAST // For filming, 3 ms per pixel
+			animate(D, pixel_y = 160, time = 5)
+			sleep(8)
+#else
 			animate(D, pixel_y = 32, time = 10)
 			sleep(15)
+#endif
 
 // The case counts frames: draw at 60, not at world.fps (client.fps 0 means world.fps, as on BYOND)
 /client
+#ifdef FPS
+	fps = FPS
+#else
 	fps = 60
+#endif

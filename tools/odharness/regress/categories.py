@@ -53,7 +53,7 @@ CASE_CATS = {
     "stasisbed": "render anim", "ripple": "render", "rippleanim": "render anim", "stasispatient": "render",
     "rays": "render", "raysanim": "render anim", "findpage": "browser input", "wheelradial": "input",
     "movelag": "movement net", "browsepopup": "browser window", "newlooks": "net render", "parallax": "anim render",
-    "transit": "render", "projectile": "movement anim", "firesmoke": "anim", "pixelparallel": "anim",
+    "transit": "render", "projectile": "movement anim", "projectileeven": "movement anim", "firesmoke": "anim", "pixelparallel": "anim",
     "turfeye": "sight render", "floatlayers": "render", "reconnect": "net window", "turfflip": "render net",
     "sidebounds": "render", "sideoverlap": "render", "spancrowd": "render perf", "zholes": "render perf",
     "zcover": "render perf", "planehold": "render perf", "planeswap": "render", "animations": "anim",

@@ -3364,6 +3364,43 @@ def run_projectile(case, golden):
     return fails
 
 
+def run_projectileeven(case, golden):
+    """How smoothly /tg/ projectiles fly (scenes/projectile -D EVEN, client.fps 100). Each tick the bullet is animated 20 px
+    over one tick. It must not arrive early and then stand still until the next tick. In BYOND the first frame is one
+    frame into the animation. Times come from the frame clock, so slow frames don't matter."""
+    import math
+    p = Probe("odprobe", timeout=20)
+    odh("scene", "projectile", 480, 480, "--od-only", "--wait", 0, "-D", "EVEN", "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        r = p.send("track", "bullet", 7000, "xy")
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    flights = {}
+    for row, t in zip(r["rows"], r["times"]):
+        for nid, wx, wy, px, py in row[1:]:
+            flights.setdefault(nid, []).append((t[2], wx * 32 + px, wy * 32 + py))
+    still = total = seen = 0
+    for pts in flights.values():
+        # Skip the first and last tick, and fast bullets because they cross tiles within a tick
+        pts = [q for q in pts if pts[0][0] + 100 < q[0] < pts[-1][0] - 100]
+        if len(pts) < 20 or math.hypot(pts[-1][1] - pts[0][1], pts[-1][2] - pts[0][2]) / (pts[-1][0] - pts[0][0]) > 0.55:
+            continue
+        seen += 1
+        at = pts[0]
+        for q in pts[1:]:
+            if q[1:] != at[1:]:
+                total += q[0] - at[0]
+                # A frame takes 10 ms at 100 fps, so anything over two frames is a stop
+                still += max(0, q[0] - at[0] - 20)
+                at = q
+    if seen < 2:
+        return [f"{case}: saw {seen} slow flights, want 2"]
+    share = still / total
+    print(f"  {case}: {seen} flights, stood still {share:.0%} of the time")
+    return [f"{case}: the bullets stood still {share:.0%} of the time, want under 15%"] if share > 0.15 else []
+
+
 def run_turfeye(case, golden):
     """client.eye can be a turf (scenes/turfeye; TGMC reset_perspective(turf)). OD threw and kept the view on the
     mob, so the walking mob stayed in the middle of the screen."""
@@ -4770,7 +4807,8 @@ def run_animstart(case, golden):
     the clock at the tick the event came in; the first frame that drew it was a tick (50 ms) later, so the move was
     50 ms on at the frame that showed the jump and ended 50 ms early. BYOND's easing film
     (regress/golden/client_easing.json) fits a start half a tick (25 ms) before that frame: the steep ends of ELASTIC,
-    BACK and BOUNCE with EASE_IN match it there, and were early by about a quarter tick a side either way. The start
+    BACK and BOUNCE with EASE_IN match it there, and were early by about a quarter tick a side either way. That film was
+    at client.fps 20. At 100 BYOND starts one frame before it, so here at 60 it's 17 ms. The start
     is found from the frames that move (pixel_y is whole pixels, so +0.5 px), so frame times do not matter."""
     p = Probe("odprobe")
     odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
@@ -4790,13 +4828,13 @@ def run_animstart(case, golden):
                 leads.append(jump - start)
     if not leads:
         return [f"{case}: no move seen in 3.2 s"]
-    # Half a tick at fps 20 is 25 ms. The place is read in whole pixels, 31 ms each here: since animated offsets
-    # round to the nearest pixel (they were cut down: half a pixel, 16 ms, late) a right start reads 40 to 50.
+    # A frame is 17 ms. Positions are read in whole pixels, which take 31 ms each here. Animated offsets round to the
+    # nearest pixel, so a correct start reads 32 to 42.
     # Old OD: 65 and more; a whole tick later: 15 to 30. BYOND's film (case easing) fits OD's timing to 2 ms.
     print(f"  {case}: the move started {[round(x) for x in leads]} ms before the frame that showed the jump")
-    bad = [round(x) for x in leads if not 32 <= x <= 60]
+    bad = [round(x) for x in leads if not 29 <= x <= 55]
     if bad:
-        return [f"{case}: the move started {bad} ms before the frame that showed the jump, want 40 to 50"]
+        return [f"{case}: the move started {bad} ms before the frame that showed the jump, want 32 to 42"]
     return []
 
 
@@ -10135,7 +10173,7 @@ CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload, "tguiwhite": run_tguiwhite, "slowtick": run_slowtick, "stallfile": run_stallfile, "gclog": run_gclog, "stategap": run_stategap, "healthlog": run_healthlog,
          "screen_layout": run_layout, "rscreuse": run_rscreuse, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "lossorder": run_lossorder, "dragmove": run_dragmove, "moverate": run_moverate, "mouseflags": run_mouseflags,"visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "stasispatient": run_stasispatient, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,
          "wheelradial": run_wheelradial, "movelag": run_movelag, "browsepopup": run_browsepopup, "newlooks": run_newlooks, "parallax": run_parallax, "transit": run_transit,
-         "projectile": run_projectile, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
+         "projectile": run_projectile, "projectileeven": run_projectileeven, "firesmoke": run_firesmoke, "pixelparallel": run_pixelparallel, "turfeye": run_turfeye, "floatlayers": run_floatlayers, "reconnect": run_reconnect,
          "turfflip": run_turfflip, "sidebounds": run_sidebounds, "sideoverlap": run_sideoverlap, "spancrowd": run_spancrowd, "zholes": run_zholes, "zcover": run_zcover, "planehold": run_planehold, "planeswap": run_planeswap, "animations": run_animations, "easing": run_easing, "ktturn": run_ktturn,
          "contextmenu": run_contextmenu, "eyepod": run_eyepod, "dragptr": run_dragptr, "menuclose": run_menuclose, "statusbubble": run_statusbubble, "sayfocus": run_sayfocus, "browsefocus": run_browsefocus, "sayfullscreen": run_sayfullscreen, "fsfit": run_fsfit, "relnav": run_relnav, "titlescreen": run_titlescreen, "promptfullscreen": run_promptfullscreen,
          "relayswap": run_relayswap, "relayorder": run_relayorder, "parallelstart": run_parallelstart, "newlookanim": run_newlookanim, "lostanim": run_lostanim, "visturf": run_visturf,

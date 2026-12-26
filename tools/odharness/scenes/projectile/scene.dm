@@ -7,8 +7,13 @@
 
 /world
 	view = 7
+#ifdef WALK // The view only follows the player if the map is larger than the view
+	maxx = 40
+	maxy = 25
+#else
 	maxx = 15
 	maxy = 15
+#endif
 	maxz = 1
 	fps = 20
 
@@ -92,6 +97,7 @@ var/list/bullets = list()
 	B.fire(angle)
 	bullets += B
 	B.process_movement(1)
+	return B
 
 /proc/projectile_loop()
 	var/n = 0
@@ -107,6 +113,26 @@ var/list/bullets = list()
 				continue
 			B.process_movement(20)
 		sleep(world.tick_lag)
+
+// -D EVEN fires one bullet at a time to check how smoothly it flies. Uses a pistol round or laser (20 px a tick) and a rifle
+// round (40 px), each straight east and at an odd angle. With -D WALK the player walks up and down in the meantime.
+/proc/even_loop()
+	while(TRUE)
+		for(var/list/shot in list(list(90, 20), list(73, 20), list(90, 40), list(73, 40)))
+			var/obj/bullet/B = fire_one(locate(world.maxx > 15 ? 14 : 2, world.maxx > 15 ? 9 : 5, 1), shot[1])
+			while(!QDELETED_B(B))
+				sleep(world.tick_lag)
+				if(!QDELETED_B(B))
+					B.process_movement(shot[2])
+			sleep(3)
+
+/mob/proc/walk_loop()
+	glide_size = 6.4
+	while(TRUE)
+		for(var/d in list(EAST, WEST))
+			for(var/i in 1 to 6)
+				step(src, d)
+				sleep(2.5)
 
 /proc/QDELETED_B(obj/bullet/B)
 	return !B || B.deleting || !B.loc
@@ -125,13 +151,23 @@ var/list/bullets = list()
 /mob/Login()
 	..()
 	client.fps = 100
+#ifdef WALK
+	loc = locate(17, 12, 1)
+#else
 	loc = locate(8, 8, 1)
+#endif
 	var/static/started = FALSE
 	if(!started)
 		started = TRUE
 		spawn(10)
 #ifdef CHAIN
 			chain_loop()
+#elif defined(EVEN)
+#ifdef WALK
+			spawn(0)
+				walk_loop()
+#endif
+			even_loop()
 #else
 			projectile_loop()
 #endif
