@@ -309,6 +309,10 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         return icon;
     }
 
+    /// <summary>The opacity of the turf's drawn appearance, or null if it hasn't been drawn yet</summary>
+    public bool? DrawnTurfOpacity(Tile tile) =>
+        !tile.IsEmpty && _turfIcons.TryGetValue((uint)tile.TypeId, out var icon) ? icon.Appearance?.Opacity : null;
+
     /// <summary>For the test probe: the last NewAppearancesEvent, as "client tick/count"</summary>
     public string LastNewAppearances = string.Empty;
 

@@ -323,19 +323,34 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     private void HandleTileChanged(ref TileChangedEvent ev) {
         LoopStats.DipAdd("light_dirty_tile", 1);
         var z = _levelSystem.GetZ(ev.Entity);
-        foreach (var change in ev.Changes) {
-            if (change.NewTile != change.OldTile)
-                TileMarks.Shared.Mark(change.GridIndices, z);
-        }
-
         // Mark a level's tiles by position, like moving opaque atoms. PVS resends far chunks while the player walks,
         // which can be thousands of tiles per step near a multi-z hole.
-        if (!OpacityMarks.AreaOff && !OpacityMarks.TilesOff && IsLevelGrid(ev.Entity)) {
-            foreach (var change in ev.Changes) {
-                if (change.NewTile != change.OldTile)
-                    OpacityMarks.Add(change.GridIndices);
-            }
+        var byPlace = !OpacityMarks.AreaOff && !OpacityMarks.TilesOff && IsLevelGrid(ev.Entity);
+        foreach (var change in ev.Changes) {
+            if (change.NewTile == change.OldTile)
+                continue;
+            TileMarks.Shared.Mark(change.GridIndices, z);
+            if (OpacityMarks.LooksOff || change.NewTile.IsEmpty || _appearanceSystem.DrawnTurfOpacity(change.OldTile) is not { } opaque)
+                MarkTurfOpacity(change.GridIndices, byPlace);
+            else
+                CompareTurfOpacity(change.GridIndices, (uint)change.NewTile.TypeId, opaque, byPlace);
+        }
+    }
 
+    /// <summary>
+    /// Most turf changes only add or remove an overlay or vis_contents. The old look is drawn until the new one has
+    /// loaded.
+    /// </summary>
+    private void CompareTurfOpacity(Vector2i tile, uint appearanceId, bool wasOpaque, bool byPlace) {
+        _appearanceSystem.LoadAppearance(appearanceId, appearance => {
+            if (appearance.Opacity != wasOpaque)
+                MarkTurfOpacity(tile, byPlace);
+        });
+    }
+
+    private void MarkTurfOpacity(Vector2i tile, bool byPlace) {
+        if (byPlace) {
+            OpacityMarks.Add(tile);
             return;
         }
 

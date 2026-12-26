@@ -1079,6 +1079,8 @@ internal static partial class TestProbeHook {
                                 SetSwitch("DreamViewOverlay.MarksByReachOff", DreamViewOverlay.MarksByReachOff, v => DreamViewOverlay.MarksByReachOff = v, parts[i + 1] == "off");
                             else if (parts[i] == "tiles")
                                 SetSwitch("OpacityMarks.TilesOff", OpacityMarks.TilesOff, v => OpacityMarks.TilesOff = v, parts[i + 1] == "off");
+                            else if (parts[i] == "looks")
+                                SetSwitch("OpacityMarks.LooksOff", OpacityMarks.LooksOff, v => OpacityMarks.LooksOff = v, parts[i + 1] == "off");
                             else if (parts[i] == "look")
                                 SetSwitch("DMISpriteSystem.LookToMarks", DMISpriteSystem.LookToMarks, v => DMISpriteSystem.LookToMarks = v, parts[i + 1] == "on");
                             else if (parts[i] == "stale")

@@ -20,6 +20,9 @@ internal static class OpacityMarks {
     /// <summary>Test probe "opmarks tiles off": tile changes mark everything (as before)</summary>
     public static bool TilesOff;
 
+    /// <summary>Test probe "opmarks looks off": changing a turf's look marks it even if its opacity is the same</summary>
+    public static bool LooksOff;
+
     /// <summary>Test probe "opmarks break on": marks are dropped (shows the cases find a stale picture)</summary>
     public static bool Break;
 
