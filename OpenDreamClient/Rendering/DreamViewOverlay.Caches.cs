@@ -46,6 +46,11 @@ internal sealed partial class DreamViewOverlay {
 
     private sealed class GroupTexture {
         public IRenderTexture? Target;
+        /// <summary>For nested groups. The texture with the group's filters and color matrix applied.</summary>
+        public IRenderTexture? Filtered;
+        public Vector2 FilteredOffset;
+        public ImmutableAppearance? FilteredLook;
+        public ColorMatrix FilteredMatrix;
         /// <summary>The members' keys now; the texture is of them when <see cref="Same"/></summary>
         public SpriteKey[] Keys = new SpriteKey[32];
         public int Count;
@@ -65,7 +70,7 @@ internal sealed partial class DreamViewOverlay {
     /// Keys are compared in place: a key is large, and copies of 2600 a frame were 5% of /tg/'s main thread.
     /// </summary>
     private GroupTexture? GetGroupTexture(RendererMetaData main, List<RendererMetaData> items) {
-        if (_keepTogetherDepth > 0 || main.MainIcon is not { } mainIcon)
+        if ((_keepTogetherDepth > 0 && !main.IsNestedGroup) || main.MainIcon is not { } mainIcon)
             return null;
 
         if (!_groupCache.TryGetValue(mainIcon, out var cache)) {
@@ -100,6 +105,27 @@ internal sealed partial class DreamViewOverlay {
         cache.Valid = true;
         cache.Same = same;
         return cache;
+    }
+
+    /// <summary>Keeps a nested group's filtered texture as long as the group exists, since clothes rarely change</summary>
+    private Texture? GetNestedTexture(DrawingHandleWorld handle, RendererMetaData main) {
+        if (main.MainIcon is not { Appearance: { } look } icon || !icon.CanKeepFiltered(main) ||
+            !_groupCache.TryGetValue(icon, out var cache) || !ReferenceEquals(cache.Target?.Texture, main.TextureOverride))
+            return main.GetTexture(this, handle);
+
+        if (cache.Filtered == null || !ReferenceEquals(cache.FilteredLook, look) ||
+            !cache.FilteredMatrix.Equals(in main.ColorMatrixToApply)) {
+            if (cache.Filtered != null)
+                _renderTargetPool.ReturnAtEndOfFrame(cache.Filtered);
+            cache.Filtered = icon.FilterGroup(this, handle, main);
+            cache.FilteredOffset = icon.TextureRenderOffset;
+            cache.FilteredLook = look;
+            cache.FilteredMatrix = main.ColorMatrixToApply;
+        }
+
+        icon.TextureRenderOffset = cache.FilteredOffset;
+        main.RenderedTexture = cache.Filtered.Texture;
+        return cache.Filtered.Texture;
     }
 
     private bool TryAddKey(List<SpriteKey> keys, RendererMetaData item, RendererMetaData origin, bool bare, bool byLook) {
@@ -277,6 +303,8 @@ internal sealed partial class DreamViewOverlay {
             _groupCache.Remove(icon, out var entry);
             if (entry!.Target != null)
                 _renderTargetPool.Return(entry.Target);
+            if (entry.Filtered != null)
+                _renderTargetPool.Return(entry.Filtered);
         }
 
         _oldGroups.Clear();

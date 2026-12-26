@@ -2034,7 +2034,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var sharedOffset = iconMetaData.MainIcon?.TextureRenderOffset;
         // A plane image (plane master, relay) of a map drawn at screen resolution: more texels a map pixel
         iconMetaData.TexelScale = TexelScaleOf(iconMetaData.TextureOverride);
-        var frame = iconMetaData.GetTexture(this, handle);
+        var frame = keepTogether && iconMetaData.IsNestedGroup
+            ? GetNestedTexture(handle, iconMetaData)
+            : iconMetaData.GetTexture(this, handle);
         if (iconMetaData.HasRenderSource && sharedOffset != null && _drawnTargetOrigins.ContainsKey(iconMetaData.RenderSource!))
             iconMetaData.MainIcon!.TextureRenderOffset = sharedOffset.Value;
         var pixelPosition = (iconMetaData.Position + positionOffset) * IconSize;
@@ -4825,6 +4827,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             // A new target each time: the old one can still be read in this frame (mouse map, another view)
             if (cache.Target != null)
                 _renderTargetPool.ReturnAtEndOfFrame(cache.Target);
+            if (cache.Filtered != null)
+                _renderTargetPool.ReturnAtEndOfFrame(cache.Filtered);
+            cache.Filtered = null;
             cache.Target = ktTexture;
             cache.Offset = ktOffset;
             cache.Epoch = _redrawEpoch;

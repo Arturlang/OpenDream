@@ -566,6 +566,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private AtomDirection _framesMemoDirection;
     private AtlasTexture[]? _framesMemo;
 
+    /// <summary>Whether the group's filtered texture only changes when its appearance does</summary>
+    internal bool CanKeepFiltered(RendererMetaData group) =>
+        (Appearance?.Filters.Length > 0 || !group.ColorMatrixToApply.Equals(ColorMatrix.Identity)) && !FiltersReadRenderSource();
+
+    /// <summary>Applies this icon's filters to the group's texture. The caller returns it to the pool.</summary>
+    internal IRenderTexture FilterGroup(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData group) =>
+        FullRenderTexture(viewOverlay, handle, group, group.TextureOverride!)!;
+
     private bool FiltersReadRenderSource() {
         if (Appearance?.Filters is not { Length: > 0 } filters)
             return false;
