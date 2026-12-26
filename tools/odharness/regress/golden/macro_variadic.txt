@@ -1,0 +1,55 @@
+t0	
+t0s	
+t1	a
+t1s	a 
+t2	a,b
+t2s	a, b
+t2ss	a ,  b  
+t3	a, b, c
+tcall	foo(a, b), c
+tstr	"x, y", 'z', "q[a]"
+tquote	"say \"hi\"", 1
+tlist	list(1,2),3
+tempty	,
+tempty2	a,
+tempty3	,a
+top	a+b, a  +  b
+tmacro	TWO
+tmacro2	a, TWO
+tline	a,  b
+tcom	a , b
+ta0	
+ta0c	
+ta1	b
+ta1n	b
+ta2	b, c
+ta2n	b,c
+tb2	a|b, c
+u0	
+u1	a
+u2	a, b
+ua0	
+ua1	b
+ua2	b,c
+v0	0:
+v1	1: <1>
+v2	2: <1> <2>
+va0	1: <1>
+va1	2: <1> <2>
+va2	3: <1> <2> <3>
+vu0	1: <1>
+vu2	3: <1> <2> <3>
+sp	a, b
+in1	a, b
+in1c	a,b , c
+in2	"a, b"
+in3	b, c
+one	a
+in4	a
+pre	aa, b
+str	a, b
+emb	x #OP y
+twice	a, ba, b
+through	a, b
+through2	a,b , c
+br	a

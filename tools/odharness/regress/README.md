@@ -70,6 +70,7 @@ seconds per case.
 | `del_refused` | OD deleted an object whose `Del()` doesn't call the parent. BYOND keeps it, even if `Del()` sleeps or crashes. `del(x)` clears `x` first, nothing runs after `del(src)`, and `Del()` is only called once for losing the last ref. |
 | `del_turf` | `del()` of a turf only ran its `Del()`. BYOND replaces it with a new `world.turf` and keeps its contents, tag and vis_contents. `new /turf(T)` calls the old turf's `Del()` too. `del()` of an area moves its turfs to `world.area`. |
 | `animate_look` | `animate(O, appearance = x)` threw an error. It accepts the same values as `O.appearance = x`, or a list of vars. |
+| `macro_variadic` | `#ARG` of a variadic macro argument wasn't turned into a string, and `__VA_ARGS__` wasn't supported. |
 
 A case folder may hold its own `scene.dme` (when the include order matters) and more `.dm` files.
 

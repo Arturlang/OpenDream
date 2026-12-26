@@ -479,7 +479,7 @@ public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) :
             return false;
         }
 
-        List<List<Token>>? parameters = null;
+        List<MacroParameter>? parameters = null;
         if (macro.HasParameters() && !TryGetMacroParameters(out parameters)) {
             return false;
         }
@@ -767,14 +767,14 @@ public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) :
         compiler.Emit(WarningCode.BadDirective, Location.Unknown, "Missing #endif directive");
     }
 
-    private bool TryGetMacroParameters(out List<List<Token>>? parameters) {
+    private bool TryGetMacroParameters(out List<MacroParameter>? parameters) {
         if (!CheckForTokenIgnoringWhitespace(TokenType.DM_Preproc_Punctuator_LeftParenthesis, out var leftParenToken)) {
             parameters = null;
             return false;
         }
 
         parameters = new();
-        List<Token> currentParameter = new();
+        MacroParameter currentParameter = new();
 
         Token parameterToken = GetNextToken(true);
         while (parameterToken.Type == TokenType.Newline) { // Skip newlines after the left parenthesis
@@ -786,8 +786,13 @@ public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) :
             switch (parameterToken.Type) {
                 case TokenType.DM_Preproc_Punctuator_Comma when parenthesisNesting == 1:
                     parameters.Add(currentParameter);
-                    currentParameter = new List<Token>();
-                    parameterToken = GetNextToken(true);
+                    currentParameter = new MacroParameter();
+                    parameterToken = GetNextToken();
+                    if (parameterToken.Type == TokenType.DM_Preproc_Whitespace) {
+                        currentParameter.Leading = parameterToken;
+                        parameterToken = GetNextToken(true);
+                    }
+
                     while(parameterToken.Type == TokenType.Newline) {
                         currentParameter.Add(new Token(TokenType.DM_Preproc_LineSplice, "", parameterToken.Location, null));
                         parameterToken = GetNextToken(true);
