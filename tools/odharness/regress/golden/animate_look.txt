@@ -1,0 +1,112 @@
+ma t	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+app t	is  dir 2 col #0000ff a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm obj ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+obj t	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+list t	is a dir 2 col  a 30 lay 3 pl 0 px 4 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+list pos	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+ma pos	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+ma pos3	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+ma only	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+list only	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+num ma	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+chain list	is a dir 2 col  a 30 lay 3 pl 0 px 4 py 3 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+chain ma	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+chain app	is a dir 2 col  a 30 lay 3 pl 0 px 4 py 3 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+list alpha	is a dir 2 col  a 70 lay 3 pl 0 px 4 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+alpha list	is a dir 2 col  a 30 lay 3 pl 0 px 4 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+list rel	is a dir 2 col  a 255 lay 3 pl 0 px 14 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+name list error	bad arg name 'name' is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+bogus list error	bad arg name 'bogus' is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+time list	is a dir 2 col  a 9 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+list empty	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+text t	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+null t	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+type t	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+list state	is q dir 8 col  a 255 lay 3 pl 0 px 0 py 0 tr 3,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+name	bad arg name 'name'
+desc	bad arg name 'desc'
+suffix	ok
+gender	bad arg name 'gender'
+density	bad arg name 'density'
+opacity	bad arg name 'opacity'
+icon	ok
+icon_state	ok
+dir	ok
+color	ok
+alpha	ok
+layer	ok
+plane	bad arg name 'plane'
+pixel_x	ok
+pixel_y	ok
+pixel_z	ok
+pixel_w	ok
+icon_z	bad arg name 'icon_z'
+icon_w	bad arg name 'icon_w'
+transform	ok
+invisibility	ok
+luminosity	ok
+infra_luminosity	ok
+maptext	ok
+maptext_x	ok
+maptext_width	ok
+glide_size	bad arg name 'glide_size'
+blend_mode	bad arg name 'blend_mode'
+appearance_flags	bad arg name 'appearance_flags'
+mouse_opacity	bad arg name 'mouse_opacity'
+render_source	bad arg name 'render_source'
+render_target	bad arg name 'render_target'
+overlays	bad arg name 'overlays'
+underlays	bad arg name 'underlays'
+filters	bad arg name 'filters'
+vis_contents	bad arg name 'vis_contents'
+vis_flags	bad arg name 'vis_flags'
+screen_loc	bad arg name 'screen_loc'
+mouse_over_pointer	bad arg name 'mouse_over_pointer'
+mouse_drag_pointer	bad arg name 'mouse_drag_pointer'
+mouse_drop_pointer	bad arg name 'mouse_drop_pointer'
+mouse_drop_zone	bad arg name 'mouse_drop_zone'
+override	bad arg name 'override'
+verbs	bad arg name 'verbs'
+space	ok
+appearance	ok
+loop	ok
+easing	ok
+flags	ok
+delay	ok
+tag	ok
+command	ok
+bound_x	bad arg name 'bound_x'
+text	bad arg name 'text'
+animate_movement	bad arg name 'animate_movement'
+loc	bad arg name 'loc'
+x	bad arg name 'x'
+vars	bad arg name 'vars'
+type	bad arg name 'type'
+start	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+no time	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+time 0	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+time 10	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+time 10 later	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+alpha before	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+alpha after	is m dir 4 col #ff0000 a 50 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+chain	is z dir 4 col #ff0000 a 100 lay 7 pl 3 px 9 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+parallel	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+relative	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+end now	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+tag	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+loop	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+obj	is  dir 2 col #0000ff a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm bb ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+obj.appearance	is  dir 2 col #0000ff a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm bb ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+image	is im dir 2 col  a 255 lay -1 pl -32767 px 4 py 0 tr 1,0 nm  ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic x.dmi bl 0 rt 
+bad 1	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+bad 2	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+bad 3	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm a ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+bad 4	is  dir 2 col  a 255 lay -1 pl -32767 px 0 py 0 tr 1,0 nm  ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+bad 5	is a dir 2 col  a 30 lay 3 pl 0 px 3 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+bad 6	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+bad 7	is a dir 2 col  a 255 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+bad 8	is  dir 2 col  a 255 lay 2 pl 0 px 0 py 0 tr 1,0 nm turf ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 
+bad 9	is  dir 2 col  a 255 lay -1 pl -32767 px 0 py 0 tr 1,0 nm  ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic x.dmi bl 0 rt 
+turf	is m dir 4 col #ff0000 a 100 lay 7 pl 3 px 5 py 6 tr 2,1 nm new ds dd inv 10 op 1 mo 2 mt mt ov 1 un 1 fi 1 vb 0 ic  bl 2 rt rt
+img	m 100 5 1 1 new
+filter	5
+list	is a dir 2 col  a 30 lay 3 pl 0 px 0 py 0 tr 1,0 nm old ds  inv 0 op 0 mo 1 mt  ov 0 un 0 fi 0 vb 1 ic  bl 0 rt 

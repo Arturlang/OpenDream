@@ -136,7 +136,7 @@ CASE_CATS = {
     "windowgap": "sight light", "turfbake": "render perf", "turfbakecount": "render perf", "xenoclick": "input",
     "lyingclick": "input", "stateguard": "net", "memtools": "perf net browser", "tooltip": "input window", "walkhitch": "movement",
     "diagwalk": "movement", "restpush": "movement", "filepick": "browser input", "moveonly": "anim",
-    "rtanim": "anim render", "statusmarquee": "anim text window",
+    "rtanim": "anim render", "animlook": "anim", "statusmarquee": "anim text window",
 }
 
 # Changed path (fnmatch: * also crosses "/") -> categories: the first entry that matches, so the narrow ones come

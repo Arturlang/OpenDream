@@ -1667,6 +1667,13 @@ namespace OpenDreamRuntime.Procs {
         */
         private static readonly string[] AnimatePositionalParams = ["time", "loop", "easing", "flags", "delay", "tag", "command"];
 
+        // BYOND 516 takes only these from a list
+        private static readonly HashSet<string> AnimateListVars = [
+            "alpha", "appearance", "color", "dir", "icon", "icon_state", "infra_luminosity", "invisibility", "layer",
+            "luminosity", "maptext", "maptext_height", "maptext_width", "maptext_x", "maptext_y", "pixel_w", "pixel_x",
+            "pixel_y", "pixel_z", "space", "suffix", "transform"
+        ];
+
         public static ProcStatus Animate(DMProcState state) {
             var argumentInfo = state.ReadProcArguments();
             using var callArguments = new DMProcState.DMStackArguments(state, argumentInfo);
@@ -1679,16 +1686,16 @@ namespace OpenDreamRuntime.Procs {
 
             try {
                 var argumentsArray = callArguments.ToArray();
+                List<string>? listNames = null; // Vars named by a list given as the appearance
                 foreach (var (name, value) in argumentsArray) {
-                    if (!name.TryGetValueAsString(out var argName))
-                        continue;
-
-                    value.IncRef();
-                    arguments[argName] = value;
+                    if (name.TryGetValueAsString(out var argName))
+                        AddAnimateArgument(arguments, ref listNames, argName, value);
                 }
 
+                // An unnamed appearance or list of vars is the appearance argument, but only if there's also a named one
+                var takesUnnamedLook = arguments.Count > 0 && !arguments.ContainsKey("appearance");
                 var hasObjectArg = arguments.TryGetValue("Object", out var objArg);
-                if (!hasObjectArg && argumentsArray[0].Key == DreamValue.Null) {
+                if (!hasObjectArg && argumentsArray[0].Key == DreamValue.Null && !IsAnimateLook(argumentsArray[0].Value)) {
                     objArg = argumentsArray[0].Value;
                     hasObjectArg = true;
                 }
@@ -1700,6 +1707,12 @@ namespace OpenDreamRuntime.Procs {
                 for (var i = hasObjectArg && argumentsArray[0].Key == DreamValue.Null ? 1 : 0; i < argumentsArray.Length; i++) {
                     if (argumentsArray[i].Key != DreamValue.Null)
                         continue;
+
+                    if (IsAnimateLook(argumentsArray[i].Value)) {
+                        if (takesUnnamedLook)
+                            AddAnimateArgument(arguments, ref listNames, "appearance", argumentsArray[i].Value);
+                        continue;
+                    }
 
                     while (positionalParam < AnimatePositionalParams.Length && arguments.ContainsKey(AnimatePositionalParams[positionalParam]))
                         positionalParam++;
@@ -1743,6 +1756,13 @@ namespace OpenDreamRuntime.Procs {
 
                     state.Push(DreamValue.Null);
                     return ProcStatus.Continue;
+                }
+
+                if (listNames != null && obj is not DreamObjectFilter) {
+                    foreach (var name in listNames) {
+                        if (!AnimateListVars.Contains(name) && Array.IndexOf(AnimatePositionalParams, name) < 0)
+                            throw new DMException($"bad arg name '{name}'"); // BYOND's message
+                    }
                 }
 
                 var chainStep = chainAnim;
@@ -1804,6 +1824,15 @@ namespace OpenDreamRuntime.Procs {
                             continue;
 
                         var animateValue = arg.Value;
+
+                        if (arg.Key == "appearance") {
+                            if (obj is not DreamObjectClient && atomManager.TryCreateAppearanceFor(obj, animateValue, out var look)) {
+                                appearance.CopyFrom(look);
+                                look.Dispose();
+                            }
+
+                            continue;
+                        }
 
                         if (isRelative) {
                             switch (arg.Key) {
@@ -1882,6 +1911,33 @@ namespace OpenDreamRuntime.Procs {
         /// <summary>The client animation tag of one filter of an atom: its steps run beside the atom's own</summary>
         private static string FilterAnimationTag(DreamFilterList list, DreamObjectFilter filter) {
             return "\u0001filter " + (filter.Filter.FilterName ?? list.GetIndexOfFilter(filter.Filter).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>Whether animate() accepts the value as an unnamed appearance argument</summary>
+        private static bool IsAnimateLook(DreamValue value) {
+            return value.TryGetValueAsAppearance(out _) || value.TryGetValueAsDreamList(out _) ||
+                   (value.TryGetValueAsDreamObject<DreamObjectImage>(out var image) && image.IsMutableAppearance);
+        }
+
+        private static void AddAnimateArgument(Dictionary<string, DreamValue> arguments, ref List<string>? listNames, string name, DreamValue value) {
+            if (name == "appearance" && value.TryGetValueAsDreamList(out var list)) {
+                // A list of vars and their values
+                foreach (var key in list.EnumerateValues().ToArray()) {
+                    if (!key.TryGetValueAsString(out var varName))
+                        continue;
+
+                    using var varValue = list.GetValue(key);
+                    (listNames ??= new()).Add(varName);
+                    AddAnimateArgument(arguments, ref listNames, varName, varValue);
+                }
+
+                return;
+            }
+
+            value.IncRef();
+            if (arguments.TryGetValue(name, out var old))
+                old.DecRef();
+            arguments[name] = value;
         }
 
         /// <summary>

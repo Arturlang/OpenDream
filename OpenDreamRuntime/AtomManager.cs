@@ -976,6 +976,32 @@ public sealed partial class AtomManager {
         return false;
     }
 
+    /// <summary>Creates the appearance the atom or image has after setting its appearance to this value</summary>
+    public bool TryCreateAppearanceFor(DreamObject atom, DreamValue value, [NotNullWhen(true)] out MutableAppearance? appearance) {
+        if (!TryCreateAppearanceFrom(value, out appearance))
+            return false;
+
+        appearance.VisContents.Clear();
+        if (atom is DreamObjectImage { IsMutableAppearance: true }) // The dir is copied too
+            return true;
+
+        // It keeps its own vis_contents
+        var old = MustGetAppearance(atom);
+        appearance.VisContents.AddRange(old.VisContents);
+
+        // BYOND 516: the dir and an atom's verbs are kept, except from a /mutable_appearance object
+        if (value.TryGetValueAsDreamObject<DreamObjectImage>(out var source) && source.IsMutableAppearance)
+            return true;
+
+        appearance.Direction = old.Direction;
+        if (atom is not DreamObjectImage) {
+            appearance.Verbs.Clear();
+            appearance.Verbs.AddRange(old.Verbs);
+        }
+
+        return true;
+    }
+
     // TODO: This should probably return an ImmutableAppearance so they don't have to be sent through ServerAppearanceSystem.AddAppearance()
     public MutableAppearance GetAppearanceFromDefinition(DreamObjectDefinition def) {
         if (_definitionAppearanceCache.TryGetValue(def, out var appearance))

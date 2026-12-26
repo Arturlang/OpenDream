@@ -180,20 +180,8 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 base.SetVar(varName, value.IsTruthy() ? DreamValue.True : DreamValue.False);
                 break;
             case "appearance":
-                if (!AtomManager.TryCreateAppearanceFrom(value, out var newAppearance))
+                if (!AtomManager.TryCreateAppearanceFor(this, value, out var newAppearance))
                     return; // Ignore attempts to set an invalid appearance
-
-                // BYOND 516: the dir and the verbs are kept, except from a /mutable_appearance object
-                if (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var sourceImage) || !sourceImage.IsMutableAppearance) {
-                    var oldAppearance = AtomManager.MustGetAppearance(this);
-                    newAppearance.Direction = oldAppearance.Direction;
-                    newAppearance.Verbs.Clear();
-                    newAppearance.Verbs.AddRange(oldAppearance.Verbs);
-                }
-
-                // The atom keeps its own vis_contents
-                newAppearance.VisContents.Clear();
-                newAppearance.VisContents.AddRange(AtomManager.MustGetAppearance(this).VisContents);
 
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();

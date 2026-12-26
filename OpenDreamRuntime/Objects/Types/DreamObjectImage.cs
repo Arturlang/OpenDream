@@ -193,20 +193,8 @@ public sealed class DreamObjectImage : DreamObject {
     protected override void SetVar(string varName, DreamValue value) {
         switch (varName) {
             case "appearance": // Appearance var is mutable, don't use AtomManager.SetAppearanceVar()
-                if (!AtomManager.TryCreateAppearanceFrom(value, out var newAppearance))
+                if (!AtomManager.TryCreateAppearanceFor(this, value, out var newAppearance))
                     return; // Ignore attempts to set an invalid appearance
-
-                // The image keeps its own vis_contents
-                newAppearance.VisContents.Clear();
-                if (!IsMutableAppearance)
-                    newAppearance.VisContents.AddRange(AtomManager.MustGetAppearance(this).VisContents);
-
-                // BYOND 516: a /mutable_appearance takes the dir; an /image keeps it, except from a /mutable_appearance
-                if (!IsMutableAppearance &&
-                    (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var sourceImage) || !sourceImage.IsMutableAppearance)) {
-                    var originalAppearance = AtomManager.MustGetAppearance(this);
-                    newAppearance.Direction = originalAppearance.Direction;
-                }
 
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();

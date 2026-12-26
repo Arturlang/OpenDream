@@ -114,3 +114,25 @@ def run_rtanim(case, golden, odh, Probe, ProbeError):
     if set(turned) - {"B", "Y", "M"} or not set(turned) & {"Y", "M"}:
         fails.append(f"{case}: the turned eyes showed {turned}, want blue and the east or west lid (Y, M) only")
     return fails
+
+
+def run_animlook(case, golden, odh, Probe, ProbeError):
+    """scenes/animlook: animate(O, appearance = look). According to the DM reference the icon state changes when the step
+    starts, and the colour and pixel_x blend over it."""
+    measure = scene_module("animlook", "measure")
+    p = Probe("odprobe")
+    odh("scene", "animlook", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    try:
+        p.wait_ready()
+        p.framedump(200, 100)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    pairs = measure.pairs(p.dir / "framedump")
+    middle = [q for q in pairs if 0.1 < q[0] < 0.9]
+    print(f"  {case}: seen in {len(pairs)} frames, {len(middle)} on the way")
+    if len(middle) < 5:
+        return [f"{case}: the obj was seen on its way in {len(middle)} frames, want 5 or more"]
+    off = [q for q in middle if abs(q[0] + q[1] - 1) > 0.08]
+    if off:
+        return [f"{case}: place and red do not blend together: {off[:5]}"]
+    return []
