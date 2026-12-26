@@ -2069,10 +2069,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (!(iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource || iconMetaData.TextureOverridePremultiplied))
             colorToApply.A *= iconMetaData.AlphaToApply;
 
-        var turnedGrid = pixelArt is { On: false, Free: true };
+        var turnedGrid = gridPixels != null && pixelArt is { On: false, Free: true };
         // Sprites that blend would show the overlap
         var opaque = iconMetaData.BlendMode is BlendMode.Default or BlendMode.Overlay && colorToApply.A >= 1;
-        var overlap = pixelArt.Free && opaque ? TurnedOverlap : 0;
+        var overlap = gridPixels != null && pixelArt.Free && opaque ? TurnedOverlap : 0;
         if (pixelArt.Size != Vector2i.Zero && pixelArt.Sides != PixelArt.All)
             pixelArt = pixelArt with { Overlap = overlap };
         handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true, pixelArt: pixelArt));
@@ -2097,9 +2097,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
             pivot = frameSize / 2;
         }
 
+        // The corners aren't snapped, so snap the position to keep gliding sprites on whole pixels
+        var framePosition = pixelPosition;
+        if (pixelArt.Free && gridPixels == null) {
+            framePosition = new Vector2(MathF.Floor(pixelPosition.X * _drawScale + 0.5f),
+                MathF.Ceiling(pixelPosition.Y * _drawScale - 0.5f)) / _drawScale;
+        }
+
         for (int tileX = 0; tileX < iconMetaData.RepeatX; tileX++) {
             for (int tileY = 0; tileY < iconMetaData.RepeatY; tileY++) {
-                var tilePosition = pixelPosition + new Vector2(tileStep.X * tileX, tileStep.Y * tileY);
+                var tilePosition = framePosition + new Vector2(tileStep.X * tileX, tileStep.Y * tileY);
 
                 handle.SetTransform(ToTarget(CalculateDrawingMatrix(iconMetaData.TransformToApply, tilePosition, frame.Size, renderTargetSize, pivot, gridPixels)));
                 if (turnedGrid)

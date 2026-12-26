@@ -22,7 +22,8 @@ internal sealed partial class DreamViewOverlay {
     /// How a sprite is read: On, the pixel-art filter. Sides (bits Left, Right, Bottom, Top of the frame): those
     /// texture borders fade out over one pixel, and the quad is one texel larger there. A ship's floor and wall tiles
     /// fade only where no ship tile is next to them: the hull is smooth, and there are no seams between tiles.
-    /// Free is for sprites on a turned grid, their corners aren't snapped to whole pixels (freevertex.swsl).
+    /// Free is for transformed sprites and sprites on a turned grid. Their corners aren't snapped to whole pixels
+    /// (freevertex.swsl).
     /// Size is the frame's, when it is a part of a larger texture. Overlap is how far the sides that don't fade grow.
     /// </summary>
     internal readonly record struct PixelArt(bool On, byte Sides, bool Free, Vector2i Size = default, float Overlap = 0) {
@@ -98,10 +99,15 @@ internal sealed partial class DreamViewOverlay {
     }
 
     private PixelArt PixelArtFor(RendererMetaData sprite, Matrix3x2? gridPixels) {
-        var free = gridPixels is { } grid && !IsUpright(grid);
-        // A ship that climbs passes through all sizes: with plain sampling its pixels would crawl, so the filter is
-        // on without the option too
-        var resized = free && ScaleOf(gridPixels!.Value) != 1;
+        bool free, resized = false;
+        if (gridPixels is { } grid) {
+            free = !IsUpright(grid);
+            // Filter a climbing ship even with the option off, its pixels would crawl otherwise
+            resized = free && ScaleOf(grid) != 1;
+        } else {
+            free = IsScalingOrRotating(sprite.TransformToApply) || HasSubPixelTranslation(sprite.TransformToApply);
+        }
+
         if (!resized && (!SmoothRotate || !NeedsPixelArt(sprite, gridPixels)))
             return new PixelArt(false, 0, free);
         return new PixelArt(true, gridPixels == null ? PixelArt.All : GridSpriteSides(sprite), free);
