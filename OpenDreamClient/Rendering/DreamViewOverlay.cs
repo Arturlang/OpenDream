@@ -1409,8 +1409,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (parentIcon != null) {
             current.ClickUid = parentIcon.ClickUid;
             current.MouseOpacity = parentIcon.MouseOpacity;
-            // A group's look goes on its texture. An overlay of an overlay in the group still takes its parent's.
-            var groupPart = keepTogether && (parentIcon.AppearanceFlags & AppearanceFlags.KeepTogether) != 0;
+            // The group's color and alpha are applied to its texture. Overlays of overlays still inherit from their
+            // parent. Children drawn to a "*" render target don't, what displays the target does (tg's eyelids).
+            var groupPart = (keepTogether || current.RenderTarget is { Length: > 0 } target && target[0] == '*') &&
+                            (parentIcon.AppearanceFlags & AppearanceFlags.KeepTogether) != 0;
             if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetColor) != 0 || groupPart) { //RESET_COLOR
                 current.ColorToApply = icon.Appearance.Color;
                 current.ColorMatrixToApply = icon.Appearance.ColorMatrix;
