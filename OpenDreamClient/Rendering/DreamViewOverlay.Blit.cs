@@ -87,6 +87,11 @@ internal sealed partial class DreamViewOverlay {
 
             //draw relative to the main icon, which sits ktOffset tiles into the KT render target
             DrawIcon(handle, tempTexture.Size, ktItem, -iconMetaData.Position + ktOffset);
+            if (ktItem.IsNestedGroup && ktItem != iconMetaData) {
+                RendererMetaData.ReturnGroup(ktItem.KeepTogetherGroup);
+                ktItem.KeepTogetherGroup = null;
+                ktItem.ClearDrawn();
+            }
         }
     }
 

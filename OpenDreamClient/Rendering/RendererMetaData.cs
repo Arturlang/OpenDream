@@ -37,6 +37,10 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public string? RenderSource;
     public string? RenderTarget;
     public List<RendererMetaData>? KeepTogetherGroup;
+    /// <summary>Whether this is the main icon of a KEEP_TOGETHER group inside another one</summary>
+    public bool IsNestedGroup;
+    /// <summary>The TieBreaker of the nested group's main icon, or 0 for the outer group's own members</summary>
+    public int NestedIn;
     public AppearanceFlags AppearanceFlags;
     public BlendMode BlendMode;
     public MouseOpacity MouseOpacity;
@@ -182,6 +186,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         RenderTarget = "";
         ReturnGroup(KeepTogetherGroup);
         KeepTogetherGroup = null; //don't actually need to allocate this 90% of the time
+        IsNestedGroup = false;
+        NestedIn = 0;
         AppearanceFlags = AppearanceFlags.None;
         BlendMode = BlendMode.Default;
         MouseOpacity = MouseOpacity.Transparent;
@@ -236,6 +242,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         RenderSource = o.RenderSource;
         RenderTarget = o.RenderTarget;
         AppearanceFlags = o.AppearanceFlags;
+        IsNestedGroup = o.IsNestedGroup;
+        NestedIn = o.NestedIn;
         BlendMode = o.BlendMode;
         MouseOpacity = o.MouseOpacity;
         BakedLayer = o.BakedLayer;

@@ -1157,6 +1157,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             return;
         }
 
+        var inGroup = keepTogether;
+
         // BYOND 516: an override client image in the atom's vis_contents that draws the atom's own "*" render target
         // (TGMC seethrough) ends KEEP_TOGETHER: the target holds the icon only, overlays and vis_contents are drawn
         // on the map (T81, scenes/seethrough tgmc.dme)
@@ -1336,6 +1338,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
                 RendererMetaData.ReturnGroup(current.KeepTogetherGroup);
                 current.KeepTogetherGroup = flatKeepTogetherGroup;
+            }
+
+            // SplitNestedGroups() moves its members out of the outer group's list later
+            if (inGroup && (current.AppearanceFlags & AppearanceFlags.KeepTogether) != 0) {
+                current.IsNestedGroup = true;
+                foreach (var member in current.KeepTogetherGroup) {
+                    if (member.NestedIn == 0)
+                        member.NestedIn = current.TieBreaker;
+                }
             }
         }
 
@@ -4632,7 +4643,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private (Vector2 Min, Vector2i Size) GetKeepTogetherBounds(RendererMetaData iconMetaData, Vector2i renderTargetSize, Vector2 positionOffset,
         out Vector2 contentMin, out Vector2 contentMax, bool clampToTarget = true) {
         // Room for filters and transforms on members that the rects below don't account for
-        const float margin = 128;
+        // Nested groups are usually single items without any of those, and displacement filters double the size again
+        var margin = iconMetaData.IsNestedGroup && !iconMetaData.KeepTogetherGroup!.Exists(ChangesLook) ? 2f : 128f;
         const int maxSize = 8192;
 
         static int RoundUp(int value) => (value + 127) / 128 * 128;
@@ -4683,6 +4695,55 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return (min, size);
     }
 
+    /// <summary>Whether the sprite needs more than drawing its icon at its position</summary>
+    private static bool ChangesLook(RendererMetaData sprite) =>
+        sprite.MainIcon?.Appearance?.Filters.Length > 0 || !sprite.TransformToApply.IsIdentity ||
+        sprite.ColorToApply != Color.White || sprite.AlphaToApply != 1f ||
+        !sprite.ColorMatrixToApply.Equals(ColorMatrix.Identity) ||
+        sprite.BlendMode is not (BlendMode.Default or BlendMode.Overlay);
+
+    /// <summary>
+    /// Moves the members of nested groups to the nested group's main icon, which then draws them as one texture.
+    /// Nested groups that don't change how their members look are left in the outer group.
+    /// </summary>
+    private static void SplitNestedGroups(List<RendererMetaData> items, RendererMetaData main) {
+        static RendererMetaData? FindGroup(List<RendererMetaData> items, int nestedIn) {
+            while (nestedIn != 0) {
+                var id = nestedIn;
+                var group = items.Find(item => item.IsNestedGroup && item.TieBreaker == id);
+                if (group == null || ChangesLook(group))
+                    return group;
+                nestedIn = group.NestedIn;
+            }
+
+            return null;
+        }
+
+        var nested = false;
+        foreach (var item in items) {
+            nested |= item.NestedIn != 0;
+            if (item.IsNestedGroup) {
+                RendererMetaData.ReturnGroup(item.KeepTogetherGroup);
+                item.KeepTogetherGroup = null;
+            }
+        }
+
+        if (!nested)
+            return;
+
+        var own = RendererMetaData.RentGroup();
+        foreach (var item in items) {
+            if (item != main && FindGroup(items, item.NestedIn) is { } group)
+                (group.KeepTogetherGroup ??= RendererMetaData.RentGroup()).Add(item);
+            else
+                own.Add(item);
+        }
+
+        items.Clear();
+        items.AddRange(own);
+        RendererMetaData.ReturnGroup(own);
+    }
+
     private Texture ProcessKeepTogether(DrawingHandleWorld handle, RendererMetaData iconMetaData, Vector2i size, Vector2 ktOffset) {
         var ktStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var ktItems = RendererMetaData.RentGroup();
@@ -4703,6 +4764,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             return kept.Texture;
         }
 
+        if (!iconMetaData.IsNestedGroup)
+            SplitNestedGroups(ktItems, iconMetaData);
         KtPrepTicks += System.Diagnostics.Stopwatch.GetTimestamp() - ktStart;
 
         //store the parent's transform, color, blend, and alpha - then clear them for drawing to the render target
