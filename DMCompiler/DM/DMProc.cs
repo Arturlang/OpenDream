@@ -114,7 +114,7 @@ internal sealed class DMProc {
     /// Yogstation (at time of writing) actually errors on OD if we don't implement this.
     /// </summary>
     // Starts null; marks that we've never seen one before and should just error like normal people.
-    private static Constant? _previousSetStatementValue;
+    private Constant? _previousSetStatementValue;
 
     public DMProc(DMCompiler compiler, int id, DMObject dmObject, DMASTProcDefinition? astDefinition) {
         AnnotatedBytecode = new(compiler);
@@ -368,9 +368,14 @@ internal sealed class DMProc {
 
         var exprBuilder = new DMExpressionBuilder(new ExpressionContext(_compiler, _dmObject, this));
         if (!exprBuilder.TryConstant(statementSet.Value, out var constant)) { // If this set statement's rhs is not constant
-            bool didError = _compiler.Emit(WarningCode.InvalidSetStatement, statementSet.Location, $"'{attribute}' attribute should be a constant");
-            if (didError) // if this is an error
-                return; // don't do the cursed thing
+            if (statementSet.Value is DMASTStringFormat && _previousSetStatementValue is Expressions.String) {
+                // BYOND allows this and NSV13 uses it
+                _compiler.ForcedWarning(statementSet.Location, $"'{attribute}' attribute should be a constant, it gets the value of the set before it");
+            } else {
+                bool didError = _compiler.Emit(WarningCode.InvalidSetStatement, statementSet.Location, $"'{attribute}' attribute should be a constant");
+                if (didError) // if this is an error
+                    return; // don't do the cursed thing
+            }
 
             constant = _previousSetStatementValue;
         } else {
