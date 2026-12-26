@@ -3812,33 +3812,76 @@ internal static class DreamProcNativeRoot {
 
     [DreamProc("shell")]
     [DreamProcParameter("command", Type = DreamValueTypeFlag.String)]
-    public static DreamValue NativeProc_shell(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        string command = bundle.GetArgument(0, "command").Stringify();
-        if (string.IsNullOrWhiteSpace(command))
-            return DreamValue.False;
+    public static async Task<DreamValue> NativeProc_shell(AsyncNativeProc.AsyncNativeProcState state) {
+        // Without arguments, shell() returns whether commands are allowed
+        if (state.ArgumentCount == 0)
+            return DreamValue.True;
 
-        var startInfo = OperatingSystem.IsWindows()
-            ? new ProcessStartInfo("cmd.exe")
-            : new ProcessStartInfo("/bin/sh");
+        if (!state.GetArgument(0, "command").TryGetValueAsString(out var command))
+            return DreamValue.Null;
 
-        if (OperatingSystem.IsWindows()) {
-            startInfo.ArgumentList.Add("/C");
-        } else {
+        using var process = StartShellCommand(command);
+        if (process is null)
+            return DreamValue.Null;
+
+        // Only the calling proc waits. The command could be a server that runs as long as the world.
+        await process.WaitForExitAsync();
+
+        // BYOND can't tell this exit code apart from a failed start
+        if (OperatingSystem.IsWindows() && process.ExitCode == -1)
+            return DreamValue.Null;
+
+        return new DreamValue(process.ExitCode);
+    }
+
+    private static Process? StartShellCommand(string command) {
+        if (command.Length == 0 || char.IsWhiteSpace(command[0]))
+            return null;
+
+        if (!OperatingSystem.IsWindows()) {
+            var startInfo = new ProcessStartInfo("/bin/sh") { UseShellExecute = false };
             startInfo.ArgumentList.Add("-c");
+            startInfo.ArgumentList.Add(command);
+            return Process.Start(startInfo);
         }
 
-        startInfo.ArgumentList.Add(command);
+        // On Windows BYOND starts the program directly instead of through cmd.exe
+        if (command[0] == '"') {
+            var quote = command.IndexOf('"', 1);
+            if (quote == -1)
+                quote = command.Length;
 
-        startInfo.UseShellExecute = false;
-        // A server with no console (started detached): cmd.exe got a console of its own, shown as a window on the
-        // desktop. BYOND runs it with none. With a console, cmd shares it, as before.
-        startInfo.CreateNoWindow = OperatingSystem.IsWindows() && GetConsoleProcessList(new uint[1], 1) == 0;
-        using var process = Process.Start(startInfo);
-        if (process is null)
-            return DreamValue.False;
+            return StartProgram(command[1..quote], command[Math.Min(quote + 1, command.Length)..]);
+        }
 
-        process.WaitForExit();
-        return new DreamValue(process.ExitCode);
+        // An unquoted path can contain spaces. Windows tries the shortest one first.
+        for (var i = 1; i <= command.Length; i++) {
+            if (i < command.Length && !char.IsWhiteSpace(command[i]))
+                continue;
+
+            if (StartProgram(command[..i], command[i..]) is { } process)
+                return process;
+        }
+
+        return null;
+    }
+
+    private static Process? StartProgram(string program, string arguments) {
+        if (string.IsNullOrWhiteSpace(program))
+            return null;
+
+        // Don't use ArgumentList, cmd.exe doesn't understand how it escapes quotes
+        var startInfo = new ProcessStartInfo(program, arguments.TrimStart()) {
+            UseShellExecute = false,
+            // If the server has no console, cmd.exe would open its own window
+            CreateNoWindow = GetConsoleProcessList(new uint[1], 1) == 0
+        };
+
+        try {
+            return Process.Start(startInfo);
+        } catch (System.ComponentModel.Win32Exception) {
+            return null; // Doesn't exist or we aren't allowed to run it
+        }
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll")]
