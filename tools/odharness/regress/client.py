@@ -10323,6 +10323,8 @@ SOLO.add("shuttlecam")
 SOLO.add("podmenu")
 import walk_cases  # noqa: E402
 CASES["shuttlewalk"] = lambda case, golden: walk_cases.run_shuttlewalk(case, golden, odh, Probe, ProbeError)
+import heightturn_cases  # noqa: E402
+CASES["heightturn"] = lambda case, golden: heightturn_cases.run_heightturn(case, golden, odh, Probe, ProbeError)
 import smooth_cases  # noqa: E402
 CASES["smoothrot"] = lambda case, golden: smooth_cases.run_smoothrot(case, golden, odh, Probe, ProbeError)
 CASES["smoothturns"] = lambda case, golden: smooth_cases.run_smoothturns(case, golden, odh, Probe, ProbeError)

@@ -1,0 +1,6 @@
+// /tg/ human heights (scenes/heightfx) on a mob that also has a transform, as update_transform() sets it.
+// The rows from the top are medium, short, tall, tallest and dwarf. See /mob/eye/Login() for the columns. Map zoom 2.
+// Mobs are KEEP_TOGETHER|PIXEL_SCALE like /tg/ humans. -D PLAIN uses no flags and -D SMOOTH only KEEP_TOGETHER.
+// byond.png, byond_PLAIN.png and byond_SMOOTH.png are from DreamSeeker 516 with a 1104x743 window.
+#include "skin.dmf"
+#include "scene.dm"
