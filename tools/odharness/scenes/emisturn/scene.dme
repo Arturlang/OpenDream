@@ -1,0 +1,5 @@
+// Mobs that wear clothes with an emissive, as /tg/ builds them. Rows: lying, 1.5x, lying by animate(), turned 30, moved
+// by transform, coloured and half clear. Columns: see wear(). Plane 10 has a plane master that draws through a relay, -D NOMASTER: none. Map zoom 1.
+// byond.png: DreamSeeker 516, window 688x455.
+#include "skin.dmf"
+#include "scene.dm"

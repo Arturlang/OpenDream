@@ -139,3 +139,31 @@
 			add_displace(appearance, lenghten_arms_mask, 1)
 			add_displace(appearance, lenghten_legs_mask, 1)
 	return appearance
+
+/obj/blink
+	icon = 'tiles.dmi'
+	icon_state = "floor"
+	transform = matrix(0.1, 0, 0, 0, 0.1, 0)
+
+// For measuring frame time. 30 mobs turn, wear a suit with a KEEP_APART overlay and change their look every frame.
+/mob/verb/busymobs()
+	var/count = 0
+	for(var/mob/human/H in world)
+		if(++count > 30)
+			del(H)
+			continue
+		var/mutable_appearance/suit = mutable_appearance()
+		suit.appearance_flags = KEEP_TOGETHER
+		suit.overlays += mutable_appearance('color.dmi', "jumpsuit")
+		var/mutable_appearance/apart = mutable_appearance('hats.dmi', "tophat")
+		apart.appearance_flags = KEEP_APART
+		suit.overlays += apart
+		H.overlays += H.apply_height_filter(suit)
+		var/obj/blink/B = new()
+		H.vis_contents += B
+		animate(B, alpha = 0, time = 20, loop = -1)
+		animate(alpha = 255, time = 20)
+		var/matrix/M = H.transform
+		animate(H, transform = turn(M, 120), time = 10, loop = -1)
+		animate(transform = turn(M, 240), time = 10)
+		animate(transform = M, time = 10)

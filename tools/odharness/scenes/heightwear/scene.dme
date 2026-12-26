@@ -1,0 +1,6 @@
+// Each kind of worn overlay from /tg/ on short and tallest humans that are also resized, lying or turned.
+// The columns are plain, 1.25x, 0.8x, lying and turned 30, first for short and then for tallest. See
+// /mob/human/proc/wear() for the rows. The emissives are red and on plane 10, without a plane master. Map zoom 1.
+// byond.png is from DreamSeeker 516 with a 688x903 window.
+#include "skin.dmf"
+#include "scene.dm"
