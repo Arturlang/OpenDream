@@ -1,0 +1,3 @@
+// Clicks and right-click menus on maptext, like /tg/ runechat
+#include "skin.dmf"
+#include "scene.dm"

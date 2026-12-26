@@ -134,6 +134,8 @@ CASE_CATS = {
     "losblack": "sight render", "loshides": "sight render", "lospops": "sight render",
     "losshape": "sight render", "loswindows": "sight", "losround": "sight", "losslivers": "sight", "losedge": "sight render",
     "windowgap": "sight light", "turfbake": "render perf", "turfbakecount": "render perf", "xenoclick": "input",
+    "chatclick": "input text", "menuplace": "input", "menuparts": "input render", "menugroups": "input render",
+    "humanclick": "input render", "chatlook": "text anim",
     "lyingclick": "input", "stateguard": "net", "memtools": "perf net browser", "tooltip": "input window", "walkhitch": "movement",
     "diagwalk": "movement", "restpush": "movement", "filepick": "browser input", "moveonly": "anim",
     "rtanim": "anim render", "animlook": "anim", "statusmarquee": "anim text window",

@@ -10523,6 +10523,12 @@ CASES["turfbakecount"] = lambda case, golden: bake_cases.run_turfbakecount(case,
 import click_cases  # noqa: E402
 CASES["xenoclick"] = lambda case, golden: click_cases.run_xenoclick(case, golden, odh, Probe, ProbeError)
 CASES["lyingclick"] = lambda case, golden: click_cases.run_lyingclick(case, golden, odh, Probe, ProbeError)
+CASES["menuparts"] = lambda case, golden: click_cases.run_grid(case, golden, odh, Probe, ProbeError)
+CASES["menugroups"] = CASES["menuparts"]
+CASES["chatclick"] = CASES["menuparts"]
+CASES["menuplace"] = CASES["menuparts"]
+CASES["chatlook"] = lambda case, golden: click_cases.run_chatlook(case, golden, odh, Probe, ProbeError)
+CASES["humanclick"] = lambda case, golden: click_cases.run_grid(case, golden, odh, Probe, ProbeError, (544, 352))
 import memory_cases  # noqa: E402
 CASES["memtools"] = lambda case, golden: memory_cases.run_memtools(case, golden, odh, Probe, ProbeError, server_log)
 import state_cases  # noqa: E402

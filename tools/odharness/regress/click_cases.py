@@ -4,9 +4,12 @@ KEEP_TOGETHER, D as a TGMC carbon (render_target = ref(src), an emissive blocker
 (probe "pick", every 8 px) over each sprite: each must take at least MIN_HITS points (the drone's body covers 7-8 of
 64), the rest the floor; D's points must be B's (the same icon at the same place in its tile). Before the fix D took
 none: the copy of its drawn render target had its click area a group margin (128 px) off."""
+import json
 import os
 import time
+from pathlib import Path
 
+SCENES = Path(__file__).resolve().parent.parent / "scenes"
 GRID = 8
 # Sprite top-left on screen: tile centre - 16 + pixel_x (-12); bottom at the tile's bottom (view 5, player at 5,8)
 XENOS = {"xenoA": (272 - 28, 192 - 64), "xenoB": (240 - 28, 288 - 64), "xenoC": (304 - 28, 288 - 64),
@@ -127,3 +130,101 @@ def run_lyingclick(case, golden, odh, Probe, ProbeError):
             fails.append(f"{case}: {who}: {len(missed)} of {body} body points do not take it (e.g. {missed[:3]}), "
                          f"{len(stray)} points off it take it (e.g. {stray[:3]}; px from its tile's corner)")
     return fails
+
+
+# Known differences from BYOND and how many grid points each can have at most: (kind, BYOND, ours)
+KNOWN = {
+    "menuparts": {
+        # One edge pixel of a turned icon
+        ("left", "floor", "lyingbody"): 1},
+    "chatclick": {
+        # In a KEEP_TOGETHER atom an overlay's text is part of the group's picture
+        ("left", "floor", "overlay_group"): 14,
+        # BYOND also lists the turf under an image without an icon
+        ("menu", "['floor', 'floor']", "['floor']"): 16,
+        # BYOND lists screen-only objects if a verb can reach them, but "in view()" can't
+        ("menu", "['floor']", "['screen1', 'floor']"): 1, ("menu", "['floor']", "['screen2', 'floor']"): 48,
+        ("menu", "['floor']", "['screen_noicon2', 'floor']"): 48},
+    "menuplace": {
+        ("menu", "['floor']", "['button', 'floor']"): 16, ("menu", "['heldover', 'floor']", "['heldover', 'backdrop', 'floor']"): 15,
+        # Same for objects on the level below, seen through a hole
+        ("menu", "['hole']", "['below', 'hole']"): 16},
+}
+
+
+# How many points of a mob can differ. Humans turned by 30 degrees have different edge pixels, and BYOND ignores
+# displacement filters on the parts of tall and short ones (we use what's drawn)
+SLACK = {"humanclick": {"left": 30, "menu": 5}}
+
+
+def grid_differences(p, golden, case):
+    """Compares the probe's clicks and right-click menus with a BYOND grid (golden/client_<case>.json). Returns each pair
+    of different answers with its number of points"""
+    fails = []
+    slack = SLACK.get(case, {})
+    for kind, want in golden.items():
+        step, rows, names = want["step"], want["rows"], want["names"]
+        names = {**names, ".": "floor" if kind == "left" else ["floor"]}
+        width, height = len(rows[0]) * step, len(rows) * step
+        ask = p.pickgrid if kind == "left" else p.contextgrid
+        got = ask(step // 2, step // 2, width, height, step)
+        if len(got) != len(rows) * len(rows[0]):
+            fails.append(f"{case}: {kind}: {len(got)} answers for {len(rows) * len(rows[0])} points")
+            continue
+        pairs = {}
+        for n, answer in enumerate(got):
+            y, x = divmod(n, len(rows[0]))
+            wanted = names[rows[y][x]]
+            if answer != wanted:
+                pairs.setdefault((str(wanted), str(answer)), []).append((x * step + step // 2, y * step + step // 2))
+        print(f"  {case}: {kind}: {sum(map(len, pairs.values()))} of {len(got)} points differ")
+        fails += [f"{case}: {kind}: {len(at)} points give {g}, BYOND {w}, e.g. {at[0]} to {at[-1]}"
+                  for (w, g), at in sorted(pairs.items()) if len(at) > KNOWN.get(case, {}).get((kind, w, g), slack.get(kind, 0))]
+    return fails
+
+
+def run_grid(case, golden, odh, Probe, ProbeError, size=(608, 480)):
+    """scenes/<case>: left clicks and right-click menus on a grid of points, compared with a BYOND recording"""
+    p = Probe("odprobe")
+    odh("scene", case, *size, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    want = json.loads((Path(__file__).parent / "golden" / f"client_{case}.json").read_text("utf-8"))
+    try:
+        p.wait_ready()
+        time.sleep(1.0)  # wait for the icons and appearances to load
+        return grid_differences(p, want, case)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+
+
+def run_chatlook(case, golden, odh, Probe, ProbeError):
+    """scenes/chatlook: stacked runechat on a map stretched 1.74 times, compared with byond.png after the messages have
+    moved up. A pixel is wrong if BYOND has no similar one within a pixel of it"""
+    import numpy as np
+    from PIL import Image
+    want = np.asarray(Image.open(SCENES / case / "byond.png").convert("RGB")).astype(int)
+    p = Probe("odprobe")
+    odh("scene", case, 616, 539, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def alone(a, b):
+        pad = np.pad(b, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        near = [np.abs(pad[y:y + a.shape[0], x:x + a.shape[1]] - a).max(axis=2) for y in range(3) for x in range(3)]
+        return int((np.min(near, axis=0) > 60).sum())
+
+    try:
+        p.wait_ready()
+        p.command("talk")
+        time.sleep(2.2)  # the third message appears at 1.8 s and the first one disappears at 6 s
+        end, wrong = time.time() + 2.5, None
+        while time.time() < end:
+            p.framedump(1, 1)
+            files = sorted((p.dir / "framedump").glob("*.png"))
+            got = np.asarray(Image.open(files[-1]).convert("RGB")).astype(int) if files else want[:1]
+            if got.shape != want.shape:
+                return [f"{case}: frame {got.shape[1]}x{got.shape[0]}, want {want.shape[1]}x{want.shape[0]}"]
+            wrong = alone(got, want) + alone(want, got)
+            if wrong <= 40:
+                break
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    print(f"  {case}: {wrong} pixels with nothing like them on BYOND")
+    return [f"{case}: {wrong} pixels unlike BYOND's text"] if wrong > 40 else []

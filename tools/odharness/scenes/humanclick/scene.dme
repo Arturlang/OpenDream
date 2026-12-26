@@ -1,0 +1,5 @@
+// Clicks and right-click menus on the /tg/ humans of scenes/heightturn, at map zoom 1
+#include "skin.dmf"
+#define FILE_DIR "../heightturn"
+#include "../heightturn/scene.dm"
+#include "scene.dm"
