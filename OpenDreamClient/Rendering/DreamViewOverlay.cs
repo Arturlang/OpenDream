@@ -2050,7 +2050,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             pixelArt = pixelArt with { Size = frame.Size };
         } else if (pixelArt.On ||
             ((IsScalingOrRotating(iconMetaData.TransformToApply) || HasSubPixelTranslation(iconMetaData.TransformToApply)) &&
-            (iconMetaData.AppearanceFlags & AppearanceFlags.PixelScale) == 0)) {
+            (iconMetaData.AppearanceFlags & AppearanceFlags.PixelScale) == 0 && !SharpAtScale(iconMetaData.TransformToApply))) {
             if (shared)
                 frame = DreamIcon.SharedSmoothFrames.Get(this, _renderTargetPool, handle, frame);
             else if (ShipCuts && !keepTogether && iconMetaData.HasRenderSource && !_renderTargetPlanes.ContainsKey(iconMetaData.RenderSource!))

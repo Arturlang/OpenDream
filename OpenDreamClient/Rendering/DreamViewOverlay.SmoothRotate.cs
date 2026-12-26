@@ -208,6 +208,15 @@ internal sealed partial class DreamViewOverlay {
         return 0;
     }
 
+    /// <summary>
+    /// Flips and quarter turns are already sharp on a scaled up map, the bilinear copy would only blur them
+    /// </summary>
+    private bool SharpAtScale(in Matrix3x2 m) {
+        const float epsilon = 0.001f;
+        return _drawScale != 1 && KeepsPixelGrid(m) && !HasSubPixelTranslation(m) &&
+               MathF.Abs(MathF.Abs(m.M11 * m.M22 - m.M12 * m.M21) - 1) < epsilon;
+    }
+
     /// <summary>A whole-number scale, a flip or a quarter turn: each texel stays on whole pixels</summary>
     private static bool KeepsPixelGrid(in Matrix3x2 m) {
         const float epsilon = 0.001f;
