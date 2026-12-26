@@ -9,9 +9,8 @@ uniform highp vec4 map_rect; // The map's frame in displacement_map: left, top, 
 uniform highp vec2 map_size; // The map's size in pixels
 uniform bool map_premultiplied; // The map is a render target
 
-// BYOND: red and green move the image by (value - 0.5) * 2 * size pixels (scenes/screech: red 255 moves it 10 px
-// with size 10, red 192 5 px). The old clamp made each value off 0.5 a move of nearly the full size: the smooth edge
-// of TGMC's screech shockwave became steps, and its faint noise showed everywhere (T71).
+// BYOND: red and green move the image by (byte - 128) / 127 * size pixels, at most size (scenes/screech: red 255
+// moves it 10 px with size 10, red 192 5 px). 128 is exactly no move: with 0.5 it blended in a bit of the next pixel.
 void fragment() {
     highp vec2 texSize = vec2(textureSize(TEXTURE, 0));
     highp vec2 iResolution = texSize / 2.0; //input texture is doubled in size, but we need the original size
@@ -20,7 +19,7 @@ void fragment() {
     highp vec2 offset = vec2(x,y)/iResolution.xy;
 
     highp vec2 subcoord = ((UV * texSize/dResolution) + (0.5 - (texSize/dResolution)/2.0)) + offset;
-    // Alpha scales the move. A render target holds premultiplied colour (0.5 * alpha is no move); an icon does not,
+    // Alpha scales the move. A render target holds premultiplied colour (128 * alpha is no move); an icon does not,
     // and its clear pixels can hold any colour (tg's cut.dmi: c0c0c0), which must not move.
     // Outside the map: no move (an icon's frame is part of an atlas)
     highp vec4 dis = vec4(0.0);
@@ -28,7 +27,7 @@ void fragment() {
         dis = texture(displacement_map, vec2(mix(map_rect.x, map_rect.z, subcoord.x), mix(map_rect.y, map_rect.w, subcoord.y)));
     if (!map_premultiplied)
         dis.rg *= dis.a;
-    highp vec2 move = (dis.rg - 0.5 * dis.a) * 2.0 * size;
+    highp vec2 move = clamp((dis.rg * 255.0 - 128.0 * dis.a) / 127.0, -dis.a, dis.a) * size;
 
     // Bilinear read of the input (a nearest-sampled render target): a move of part of a pixel blends two pixels, as
     // BYOND (a 0.5 px move splits a line evenly over two pixels). Nearest cut lines moved by about 1 px (MISC-31).
