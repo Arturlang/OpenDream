@@ -147,6 +147,7 @@
 
 // For measuring frame time. 30 mobs turn, wear a suit with a KEEP_APART overlay and change their look every frame.
 /mob/verb/busymobs()
+	usr.client.fps = 240
 	var/count = 0
 	for(var/mob/human/H in world)
 		if(++count > 30)
