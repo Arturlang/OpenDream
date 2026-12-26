@@ -18,7 +18,8 @@ import perf  # noqa: E402
 import procs  # noqa: E402
 
 OUT = HERE.parent / "out" / "regress"
-TIMEOUT = 30
+TIMEOUT = 30  # s without a new log line. Cases on a busy PC are slow but keep logging
+MAX_RUN = 300  # s in total
 LONG = {"od_board": 60, "od_drift_board": 120}  # Cases that walk many ticks
 
 
@@ -74,12 +75,16 @@ def run(engine, d):
     else:
         perf.compile_byond(d, "scene.dme")
     target = d / ("scene.json" if engine == "od" else "scene.dmb")
-    t0 = time.time()
+    t0 = last = time.time()
+    size = 0
     try:
         perf.spawn_server(engine, d, target, d / f"server_{engine}.log")
-        while time.time() - t0 < LONG.get(d.name, TIMEOUT):
-            if res.exists() and "#DONE" in res.read_text("utf-8", "replace"):
+        while time.time() - last < LONG.get(d.name, TIMEOUT) and time.time() - t0 < MAX_RUN:
+            text = res.read_text("utf-8", "replace") if res.exists() else ""
+            if "#DONE" in text:
                 break
+            if len(text) != size:
+                size, last = len(text), time.time()
             time.sleep(0.1)
     finally:
         procs.stop()
