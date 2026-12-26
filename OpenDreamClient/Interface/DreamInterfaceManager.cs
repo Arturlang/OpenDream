@@ -419,6 +419,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             if (outputBrowser == null) {
                 if (referencedElement is ControlWindow window) {
                     outputBrowser = null;
+                    // These options apply to skin windows too, like in BYOND. tgui's say box relies on it.
+                    if (!titlebar && window.WindowDescriptor is { IsPane.Value: false, IsDefault.Value: false })
+                        window.WindowDescriptor.TitleBar = new DMFPropertyBool(false);
 
                     // Find a browser within this window
                     foreach (var childControl in window.ChildControls) {

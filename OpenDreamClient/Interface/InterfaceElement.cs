@@ -54,6 +54,9 @@ public partial class InterfaceElement {
 
             var descriptor = serializationManager.Read(ElementDescriptor.GetType(), newNode);
             if(descriptor is null) throw new NullReferenceException(); // We're in a try/catch anyway, just play it safe
+            // A window's controls aren't written, so keep the old ones
+            if (ElementDescriptor is WindowDescriptor oldWindow && descriptor is WindowDescriptor newWindow)
+                newWindow.ControlDescriptors.AddRange(oldWindow.ControlDescriptors);
             ElementDescriptor = (ElementDescriptor)descriptor;
             UpdateElementDescriptor();
         } catch (Exception e) {
