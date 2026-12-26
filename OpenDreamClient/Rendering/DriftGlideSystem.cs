@@ -174,8 +174,12 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         // A gap still open from a faster motion (a walk behind a burst of late steps, then a slow drift) keeps that
         // motion's speed till it is closed: else it closed at a quarter of the slow speed, grew in the next hitch and
         // was dropped (a 2 tile jump)
-        var gapOpen = !fresh && glide.Gap != Vector2.Zero &&
-                      GapLeft(glide, glide.Gap.Length(), (float)((Now - glide.Start).TotalSeconds / TickLength)) > 0.05f;
+        var gapOpen = false;
+        if (!fresh && glide.Gap != Vector2.Zero) {
+            var gap = glide.Gap.Length();
+            var age = (float)((Now - glide.Start).TotalSeconds / TickLength);
+            gapOpen = (glide.Trail ? gap * TrailLeft(glide, age) : GapLeft(glide, gap, age)) > 0.05f;
+        }
         if (gapOpen)
             speedBefore = MathF.Max(speedBefore, glide.GapSpeed);
         // The gap closes on top of the new motion: drawn at most CloseFactor times the speed it had or has now
@@ -309,7 +313,29 @@ public sealed partial class DriftGlideSystem : EntitySystem {
     private float GapLeft(Glide glide, float gap, float age) {
         if (glide.CloseSpeed <= 0 || gap <= 0)
             return gap * (1 - Math.Clamp(age, 0, 1));
-        return MathF.Max(0, gap - glide.CloseSpeed * age * (float)TickLength);
+        var closed = glide.CloseSpeed * age * (float)TickLength;
+        // When it's behind the server, use the distance lost to Pace and Ahead to close the gap
+        if (Vector2.Dot(glide.Gap, glide.Vel) < 0) {
+            var moved = glide.Vel.Length() * (float)((Ahead(glide.Lead + age * glide.Pace) - Ahead(glide.Lead)) * TickLength);
+            closed = MathF.Max(closed, CatchUp(glide, age) - moved);
+        }
+
+        return MathF.Max(0, gap - closed);
+    }
+
+    /// <summary>How far a body can catch up to the server in this many ticks</summary>
+    private float CatchUp(Glide glide, float age) => CloseFactor * glide.GapSpeed * MathF.Max(0, age) * (float)TickLength;
+
+    /// <summary>How much of a Trail body's gap is left, from 0 to 1. It catches up at CloseFactor times its speed, like walk
+    /// glides.</summary>
+    private float TrailLeft(Glide glide, float age) {
+        var gap = glide.Gap.Length();
+        if (gap <= 0)
+            return 0;
+        var closed = Math.Clamp(age * glide.Pace / TrailTicks, 0, 1);
+        if (glide.GapSpeed > 0)
+            closed = MathF.Min(closed, CatchUp(glide, age) / gap);
+        return 1 - closed;
     }
 
     /// <summary>The state, plus the velocity for the server ticks since it (to Bend, then at Then; not past the goal),
@@ -322,7 +348,7 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         // before it gets there: then the speed stays even (over exactly a tick it stood still a few frames at 240 fps
         // when a state came a few ms late)
         if (glide.Trail && glide.EndedAt == null)
-            return glide.ToPos + glide.Gap * (1 - Math.Clamp(serverAge / TrailTicks, 0, 1));
+            return glide.ToPos + glide.Gap * TrailLeft(glide, age);
         var gapLength = glide.Gap.Length();
         var close = gapLength > 0 ? GapLeft(glide, gapLength, age) / gapLength : 0;
         var pos = glide.ToPos + glide.Gap * close;
