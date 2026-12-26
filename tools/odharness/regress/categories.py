@@ -107,6 +107,7 @@ CASE_CATS = {
     "glideburst": "movement perf", "noconsole": "net window", "reboot": "net window", "rebootstop": "net window",
     "watchdogstop": "net window", "sleepoffline": "net",
     "dragclick": "input", "rwhudgap": "window input", "cursorhot": "window input", "viewvalue": "window sight",
+    "caminvis": "render sight",
     "sendbuf": "net", "pvschurn": "net perf", "lossyenter": "net", "zup": "net render",
     # sight_cases.py, lines, remote, beam, area, cefthread, windpi, paint
     "shuttlesight": "sight shuttle", "raysight": "sight shuttle", "driftsight": "sight movement",

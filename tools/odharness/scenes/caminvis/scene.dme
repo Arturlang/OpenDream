@@ -1,0 +1,3 @@
+// Which turfs in a screen object's vis_contents are hidden on a second map control, like a camera console
+#include "skin.dmf"
+#include "scene.dm"
