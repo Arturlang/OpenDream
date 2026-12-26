@@ -1249,7 +1249,24 @@ def run_lampsize(case, golden, odh, Probe, ProbeError):
             if jump > EDGE_JUMP_MAX:
                 fails.append(f"{case}: the edge has steps: {line}")
 
+        # Feathering must go gradually from hard to soft shadows, for a medium lamp and a big one
+        p.set_cvar("opendream.light_size", "0.1")
+        for reach, row in ((8, 5), (14, 3)):
+            widths = {}
+            for feather in ("0", "0.05", "0.25", "0.5", "1"):
+                p.set_cvar("opendream.light_feather", feather)
+                full = shot(f"feather_open_{reach}_{feather}", (3, 10, reach, 1.5, 0, 0), [])
+                img = shot(f"feather_{reach}_{feather}", (3, 10, reach, 1.5, 0, 0), corner)
+                widths[feather] = ramp_width(img, full, row, 5, 13)
+            line = f"range {reach}: edge width by light_feather {widths}"
+            lines.append(line)
+            print(f"  {case}: {line}")
+            if widths["0"] > 2 or widths["0.05"] > 0.25 * widths["0.5"] or not 0.35 < widths["0.25"] / widths["0.5"] < 0.7 or \
+                    widths["1"] < 1.4 * widths["0.5"]:
+                fails.append(f"{case}: the soft edge doesn't follow light_feather: {line}")
+
         # The biggest lamp, right at walls it could reach past
+        p.set_cvar("opendream.light_feather", "1")
         p.set_cvar("opendream.light_size", "1")
         whole = [(8, y) for y in range(1, 16)]
         diagonal = [(8, y) for y in range(8, 16)] + [(9, y) for y in range(1, 8)]
