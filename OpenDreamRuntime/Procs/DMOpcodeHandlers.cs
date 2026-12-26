@@ -2342,16 +2342,24 @@ namespace OpenDreamRuntime.Procs {
         }
 
         public static ProcStatus DeleteObject(DMProcState state) {
-            using var dreamObjectStack = state.Pop();
+            using var value = state.Pop();
+            if (value.IsNull)
+                return ProcStatus.Continue;
 
-            if (dreamObjectStack.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
-                dreamObject.Delete();
+            if (!value.TryGetValueAsDreamObject<DreamObject>(out var dreamObject))
+                throw new DMException("bad del");
 
-                if (dreamObject == state.Instance) // We just deleted our src, end the proc TODO: Is the entire thread cancelled?
-                    return ProcStatus.Returned;
+            if (dreamObject is DreamList list && list.GetType() != typeof(DreamList)) {
+                if (list is DreamFilterList)
+                    return ProcStatus.Continue;
+
+                throw new DMException("bad del"); // Built-in lists like contents, overlays and vars
             }
 
-            return ProcStatus.Continue;
+            dreamObject.Delete();
+
+            // We just deleted our src, end the proc
+            return state.Instance is { Deleted: true } ? ProcStatus.Returned : ProcStatus.Continue;
         }
 
         public static ProcStatus OutputControl(DMProcState state) {

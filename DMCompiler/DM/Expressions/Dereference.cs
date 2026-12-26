@@ -151,6 +151,8 @@ internal class Dereference : LValue {
         ctx.Proc.AddLabel(endLabel);
     }
 
+    public override bool IsClearedByDel => _operations[^1] is not CallOperation;
+
     public override bool CanReferenceShortCircuit() {
         return _operations.Any(operation => operation.Safe);
     }

@@ -60,6 +60,8 @@ public sealed class DMProc : DreamProc {
     public readonly DreamList.AssocSizeHint ListSizeHint = new();
 
     public readonly bool IsNullProc;
+    /// <summary>Whether this is DMStandard's Del(), which does the actual deleting</summary>
+    public bool IsDefaultDel;
     public IReadOnlyList<LocalVariableJson> LocalNames { get; }
     public readonly List<SourceInfoJson> SourceInfo;
     public readonly int LocalCount;
@@ -159,6 +161,9 @@ public sealed class DMProc : DreamProc {
 
     public override ProcState CreateState(DreamThread thread, DreamObject? src, DreamObject? usr, [HandlesResourceDisposal] DreamProcArguments arguments) {
         if (IsNullProc) {
+            if (IsDefaultDel)
+                src?.DefaultDel();
+
             if (!NullProcState.Pool.TryPop(out var nullState)) {
                 nullState = new NullProcState();
             }

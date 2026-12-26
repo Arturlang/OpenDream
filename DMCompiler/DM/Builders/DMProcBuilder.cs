@@ -138,8 +138,26 @@ internal sealed class DMProcBuilder(DMCompiler compiler, DMObject dmObject, DMPr
     }
 
     private void ProcessStatementDel(DMASTProcStatementDel statementDel) {
-        _exprBuilder.Emit(statementDel.Value);
+        var expr = _exprBuilder.Create(statementDel.Value);
+
+        expr.EmitPushValue(ExprContext);
+        if (expr is LValue { IsClearedByDel: true } lValue && !expr.TryAsConstant(compiler, out _)) {
+            // The var is null before Del() runs, and stays null if the object survives its Del()
+            string endLabel = proc.NewLabelName();
+            DMReference reference = lValue.EmitReference(ExprContext, endLabel, DMExpression.ShortCircuitMode.PopNull);
+
+            proc.PushNull();
+            proc.Assign(reference);
+            proc.Pop();
+            proc.AddLabel(endLabel);
+        }
+
         proc.DeleteObject();
+
+        if (expr is Src) { // Nothing after del(src) runs, even if src survives
+            proc.PushReferenceValue(DMReference.Self);
+            proc.Return();
+        }
     }
 
     private void ProcessStatementSpawn(DMASTProcStatementSpawn statementSpawn) {

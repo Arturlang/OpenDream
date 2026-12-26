@@ -30,6 +30,9 @@ internal abstract class LValue(Location location, DreamPath? path) : DMExpressio
     }
 
     public abstract void EmitPushInitial(ExpressionContext ctx);
+
+    /// <summary>del() on this also sets it to null</summary>
+    public virtual bool IsClearedByDel => false;
 }
 
 /// <summary>
@@ -66,6 +69,7 @@ internal class Global(Location location) : LValue(location, null) {
 
 // src
 internal sealed class Src(Location location, DreamPath? path) : LValue(location, path) {
+    public override bool IsClearedByDel => true;
     public override DMComplexValueType ValType => DMValueType.Anything;
     public override bool ReadsOnlyLocals => true;
 
@@ -84,6 +88,7 @@ internal sealed class Src(Location location, DreamPath? path) : LValue(location,
 
 // usr
 internal sealed class Usr(Location location) : LValue(location, DreamPath.Mob) {
+    public override bool IsClearedByDel => true;
     //According to the docs, Usr is a mob. But it will get set to null by coders to clear refs.
     public override DMComplexValueType ValType => (DMValueType.Mob | DMValueType.Null);
 
@@ -165,6 +170,7 @@ internal sealed class World(Location location) : LValue(location, DreamPath.Worl
 
 // Identifier of local variable
 internal sealed class Local(Location location, DMProc.LocalVariable localVar, bool staticContext) : LValue(location, localVar.Type) {
+    public override bool IsClearedByDel => true;
     public DMProc.LocalVariable LocalVar { get; } = localVar;
     public override bool ReadsOnlyLocals => true;
 
@@ -213,6 +219,7 @@ internal sealed class Local(Location location, DMProc.LocalVariable localVar, bo
 
 // Identifier of field
 internal sealed class Field(Location location, DMVariable variable, DMComplexValueType valType) : LValue(location, variable.Type) {
+    public override bool IsClearedByDel => !IsConst;
     public bool IsConst { get; } = variable.IsConst;
     public override DMComplexValueType ValType => valType;
 
@@ -251,6 +258,7 @@ internal sealed class Field(Location location, DMVariable variable, DMComplexVal
 
 // Id of global field
 internal sealed class GlobalField(Location location, DreamPath? path, int id,  DMComplexValueType valType) : LValue(location, path) {
+    public override bool IsClearedByDel => true;
     private int Id { get; } = id;
 
     public override DMComplexValueType ValType => valType;

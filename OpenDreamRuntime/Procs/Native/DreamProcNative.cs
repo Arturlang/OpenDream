@@ -4,6 +4,10 @@ namespace OpenDreamRuntime.Procs.Native;
 
 internal static class DreamProcNative {
     public static void SetupNativeProcs(DreamObjectTree objectTree) {
+        SetDefaultDel(objectTree.Datum);
+        SetDefaultDel(objectTree.Client);
+        SetDefaultDel(objectTree.World);
+
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_alert);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_ascii2text);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_block);
@@ -357,5 +361,14 @@ internal static class DreamProcNative {
             if (proc.SuperProc == original)
                 proc.SuperProc = nativeProc;
         }
+    }
+
+    private static void SetDefaultDel(TreeEntry type) {
+        var proc = type.ObjectDefinition.GetProc("Del");
+        while (proc.SuperProc != null) // The game can override it on this type
+            proc = proc.SuperProc;
+
+        if (proc is DMProc defaultDel)
+            defaultDel.IsDefaultDel = true;
     }
 }

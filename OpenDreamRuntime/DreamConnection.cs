@@ -53,7 +53,7 @@ public sealed partial class DreamConnection {
             SetClientMob(value);
 
             if(oldConnection is not null) {
-                oldConnection.Client?.Delete(); // TODO: This should tell you why you disconnected
+                oldConnection.Client?.HardDelete(); // TODO: This should tell you why you disconnected
                 _mob!.SpawnProc("Logout").Dispose();
             }
 
@@ -184,8 +184,7 @@ public sealed partial class DreamConnection {
         Session = null;
 
         // The client still has a reference to the mob when deleted, so we do this first
-        Client.DecRef();
-        Client.Delete();
+        Client.HardDelete();
         Client = null;
 
         if(Mob is not null) {

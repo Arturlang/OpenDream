@@ -1,6 +1,7 @@
 // NOBYOND
 /proc/RunTest()
 	var/datum/thing = new()
+	var/datum/other = thing
 	del(thing)
 
-	ASSERT(isnull(thing.type))
+	ASSERT(isnull(other.type))

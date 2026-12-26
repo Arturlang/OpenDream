@@ -151,7 +151,15 @@ public sealed partial class DreamObjectWorld : DreamObject {
             new DreamValue(ObjectTree.CreateList());
     }
 
-    // TODO: Respect /world/Delete() not calling parent and aborting shutdown
+    /// <summary>del(world) only requests a shutdown. Del() runs during it and can't cancel it.</summary>
+    public override void Delete() {
+        if (!Deleting && !Deleted)
+            _server.Shutdown(ServerRebooter.EndReason("world was deleted"));
+    }
+
+    public override void DefaultDel() {
+    }
+
     protected override void HandleDeletion() {
         // TODO: Delete every atom
 

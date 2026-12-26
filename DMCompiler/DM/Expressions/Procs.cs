@@ -61,6 +61,7 @@ internal sealed class GlobalProc(Location location, DMProc globalProc) : DMExpre
 /// This is an LValue _and_ a proc!
 /// </summary>
 internal sealed class ProcSelf(Location location, DMComplexValueType valType) : LValue(location, null) {
+    public override bool IsClearedByDel => true;
     public override DMComplexValueType ValType => valType;
     public override bool ReadsOnlyLocals => true;
 

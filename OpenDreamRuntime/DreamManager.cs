@@ -132,8 +132,7 @@ public sealed partial class DreamManager {
 
     public void Shutdown() {
         if (WorldInstance != null) { // null if the json did not load
-            WorldInstance.DecRef();
-            WorldInstance.Delete();
+            WorldInstance.HardDelete();
             WorldInstance = null!;
         }
 

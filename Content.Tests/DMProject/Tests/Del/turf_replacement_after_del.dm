@@ -13,6 +13,8 @@
 	var/turf/original = locate(1, 1, 1)
 	del(original)
 
+	ASSERT(isnull(original))
+	original = locate(1, 1, 1)
 	ASSERT(!isnull(original))
 	ASSERT(original.x == 1)
 	ASSERT(original.y == 1)

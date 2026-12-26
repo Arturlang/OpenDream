@@ -58,8 +58,18 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
         Initialize(new());
     }
 
+    // Turfs exist without any refs
+    public override bool ShouldGarbageCollect => false;
+
     protected override bool ShouldDelete() {
         return false;
+    }
+
+    public override void Delete() {
+        RunDelOverride();
+    }
+
+    public override void DefaultDel() {
     }
 
     public void OnAreaChange(DreamObjectArea oldArea) {

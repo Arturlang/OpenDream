@@ -1,0 +1,286 @@
+  del	datum
+/datum none	1 0 0 0
+/datum none later	0
+  del	datum
+  del	datum
+/datum parent	1 1 1 0
+/datum parent later	1
+  del	datum
+/datum sleep	1 0 0 0
+/datum sleep later	1
+  del	datum
+error	runtime
+/datum crash	1 0 0 0
+/datum crash later	0
+  del	datum
+  del	obj
+/obj none	1 0 0 1
+/obj none later	0
+  del	obj
+  del	obj
+/obj parent	1 1 1 0
+/obj parent later	1
+  del	obj
+/obj sleep	1 0 0 1
+/obj sleep later	1
+  del	obj
+error	runtime
+/obj crash	1 0 0 1
+/obj crash later	0
+  del	obj
+  del	mob
+/mob none	1 0 0 1
+/mob none later	0
+  del	mob
+  del	mob
+/mob parent	1 1 1 0
+/mob parent later	1
+  del	mob
+/mob sleep	1 0 0 1
+/mob sleep later	1
+  del	mob
+error	runtime
+/mob crash	1 0 0 1
+/mob crash later	0
+  del	mob
+  del	area
+/area none	1 0 0 0
+/area none later	0
+  del	area
+  del	area
+/area parent	1 1 1 0
+/area parent later	1
+  del	area
+/area sleep	1 0 0 0
+/area sleep later	1
+  del	area
+error	runtime
+/area crash	1 0 0 0
+/area crash later	0
+  del	area
+  del	image
+/image none	1 0 0 0
+/image none later	0
+  del	image
+  del	image
+/image parent	1 1 1 0
+/image parent later	1
+  del	image
+/image sleep	1 0 0 0
+/image sleep later	1
+  del	image
+error	runtime
+/image crash	1 0 0 0
+/image crash later	0
+  del	image
+  del	mutable_appearance
+/mutable_appearance none	1 0 0 0
+/mutable_appearance none later	0
+  del	mutable_appearance
+  del	mutable_appearance
+/mutable_appearance parent	1 1 1 0
+/mutable_appearance parent later	1
+  del	mutable_appearance
+/mutable_appearance sleep	1 0 0 0
+/mutable_appearance sleep later	1
+  del	mutable_appearance
+error	runtime
+/mutable_appearance crash	1 0 0 0
+/mutable_appearance crash later	0
+  del	mutable_appearance
+  del	sound
+/sound none	1 0 0 0
+/sound none later	0
+  del	sound
+  del	sound
+/sound parent	1 1 1 0
+/sound parent later	1
+  del	sound
+/sound sleep	1 0 0 0
+/sound sleep later	1
+  del	sound
+error	runtime
+/sound crash	1 0 0 0
+/sound crash later	0
+  del	sound
+  del	icon
+/icon none	1 0 0 0
+/icon none later	0
+  del	icon
+  del	icon
+/icon parent	1 1 1 0
+/icon parent later	1
+  del	icon
+/icon sleep	1 0 0 0
+/icon sleep later	1
+  del	icon
+error	runtime
+/icon crash	1 0 0 0
+/icon crash later	0
+  del	icon
+  del	matrix
+/matrix none	1 0 0 0
+/matrix none later	0
+  del	matrix
+  del	matrix
+/matrix parent	1 1 1 0
+/matrix parent later	1
+  del	matrix
+/matrix sleep	1 0 0 0
+/matrix sleep later	1
+  del	matrix
+error	runtime
+/matrix crash	1 0 0 0
+/matrix crash later	0
+  del	matrix
+  del	exception
+/exception none	1 0 0 0
+/exception none later	0
+  del	exception
+  del	exception
+/exception parent	1 1 1 0
+/exception parent later	1
+  del	exception
+/exception sleep	1 0 0 0
+/exception sleep later	1
+  del	exception
+error	runtime
+/exception crash	1 0 0 0
+/exception crash later	0
+  del	exception
+  del	orderk glob 1 src 0
+  del	survivor 1
+  del	survivor 2
+survivor	gone
+  del	survivor 1
+back	0
+  del	survivor 2
+back del	0
+back gone	x
+  del	survivor 1
+locate gone	0
+  del	guard
+  del	guard nested
+/datum/guard	1
+  del	guardb
+  del	guardb nested
+killer	after 1
+/datum/guardb	1
+killer	after 1
+killer	
+killer	after 1
+outer	
+outer2	
+viavar	
+dot	9
+napnosrc	after 1
+srcnull	goes on
+  del	stay
+stay viavar	after 0 1
+stay	8
+  del	stay
+stay	4 0
+  del	argdel 0
+  del	child2
+  del	child1
+  del	callglob
+  del	helper
+  del	callglob after
+tryit	1
+  del	child2
+  del	child1
+direct	
+direct	1
+directplain	
+directplain	1
+list	1 1
+  del	stay
+==	0
+  del	redo 1
+one	there
+  del	redo 1
+gc	there
+  del	redo 1
+  del	redo 2
+  del	redo 3
+  del	redo 4
+  stop	x
+two	0
+  stop	x
+two	there
+==	1
+  del	redo 1
+  del	redo 2
+  del	redo 3
+  del	redo 4
+  stop	x
+one	there
+other	0
+  del	redo 1
+  del	redo 2
+  del	redo 3
+  del	redo 4
+  stop	x
+gc	there
+other	0
+  del	redo 1
+  del	redo 2
+  del	redo 3
+  del	redo 4
+  stop	x
+two	0
+two	there
+  stop	x
+==	2
+  del	redo 1
+  del	redo 2
+  del	redo 3
+  del	redo 4
+  stop	x
+  after	0
+  after	0
+  after	0
+  after	0
+one	there
+  del	redo 1
+  del	redo 2
+  del	redo 3
+  del	redo 4
+  stop	x
+  after	0
+  after	0
+  after	0
+  after	0
+gc	there
+  del	redo 1
+  del	redo 2
+  del	redo 3
+  del	redo 4
+  stop	x
+  after	0
+  after	0
+  after	0
+  after	0
+two	0
+  stop	x
+two	there
+  del	slowk 1
+slow	there
+  slept	0
+slow	there
+  del	box 1
+box	0 1 0
+  del	goes 1
+  del	obj
+goes	0 loc 1
+  del	obj
+bad	bad del
+bad	bad del
+bad	bad del
+bad	bad del
+bad	bad del
+bad	bad del
+bad	bad del
+bad	bad del
+overlays	1
+transform	0

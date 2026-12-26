@@ -43,7 +43,8 @@ public class DreamObject {
         RunningDel = 1,
         SharesStorage = 2,
         RefTaken = 4,
-        SharesSlots = 8
+        SharesSlots = 8,
+        DelRan = 16 // Del() already ran for losing the last ref
     }
 
     // A byte for all, as the bools above leave room for one
@@ -295,9 +296,15 @@ public class DreamObject {
 
             Deleting = true;
             HandleDeletion();
-        } else if (ShouldGarbageCollect) {
+        } else if (ShouldGarbageCollect && (_state & State.DelRan) == 0) {
             // Areas opt out of collection entirely (upstream #2679).
-            Delete();
+            if (!TryGetDelOverride(out var delProc)) {
+                DefaultDel();
+                return;
+            }
+
+            _state |= State.DelRan;
+            RunDel(delProc);
         }
     }
 
@@ -348,40 +355,82 @@ public class DreamObject {
 
     /// <summary>
     ///     Del() the object, cleaning up its variables and refs to allow the .NET GC to collect it.
+    ///     The object survives if its Del() doesn't call the parent.
     /// </summary>
-    public void Delete() {
-        Delete(force: false);
+    public virtual void Delete() {
+        if (Deleting || Deleted)
+            return;
+
+        if (!TryGetDelOverride(out var delProc)) {
+            DefaultDel();
+            return;
+        }
+
+        if (RefCount > 1 || !ShouldGarbageCollect) {
+            RunDel(delProc);
+            return;
+        }
+
+        // Only del() itself still has a ref. BYOND drops it here, like when the last ref is lost.
+        if ((_state & State.DelRan) != 0)
+            return;
+
+        _state |= State.DelRan;
+        RefCount--;
+        try {
+            RunDel(delProc);
+        } finally {
+            RefCount++;
+        }
     }
 
+    /// <summary>Deletes the object even if its Del() doesn't call the parent</summary>
     public void HardDelete() {
-        Delete(force: true);
+        if (Deleting || Deleted)
+            return;
+
+        RefCount++; // Del() might drop every other ref
+        RunDelOverride();
+        RefCount--;
+        FinishDelete();
     }
 
-    private void Delete(bool force) {
+    /// <summary>Run the game's Del() if there is one</summary>
+    public void RunDelOverride() {
+        if (TryGetDelOverride(out var delProc))
+            RunDel(delProc);
+    }
+
+    private bool TryGetDelOverride([NotNullWhen(true)] out DreamProc? delProc) {
+        return TryGetProc("Del", out delProc) && delProc is not DMProc { IsDefaultDel: true };
+    }
+
+    private const int MaxDelDepth = 200;
+    [ThreadStatic] private static int _delDepth;
+
+    private void RunDel(DreamProc delProc) {
+        // Each Del() runs on its own DreamThread, which can't see the depth of the others
+        if (_delDepth >= MaxDelDepth)
+            throw new DMError("stack depth limit reached");
+
+        _delDepth++;
+        try {
+            DreamThread.Run(delProc, this, null).Dispose();
+        } finally {
+            _delDepth--;
+        }
+    }
+
+    /// <summary>The default Del(), for types that don't override it or call the parent</summary>
+    public virtual void DefaultDel() {
+        FinishDelete();
+    }
+
+    private void FinishDelete() {
         if (Deleting || Deleted)
             return;
 
         Deleting = true;
-        if (TryGetProc("Del", out var delProc)) {
-            // Don't bother running Del() if there's no code in it
-            var datumBaseProc = delProc is DMProc {Bytecode.Length: 0};
-            if (!datumBaseProc) {
-                _state |= State.RunningDel;
-                try {
-                    DreamThread.Run(delProc, this, null).Dispose();
-                } finally {
-                    _state &= ~State.RunningDel;
-                }
-            }
-        }
-
-        if (Deleted)
-            return;
-
-        if (!force && !ShouldDelete()) {
-            Deleting = false;
-            return;
-        }
 
         // Things that leave it let go of it. It must not go before the last one has.
         _state |= State.RunningDel;
