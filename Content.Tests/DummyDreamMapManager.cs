@@ -62,6 +62,8 @@ public sealed partial class DummyDreamMapManager : IDreamMapManager {
         turf.SetTurfType(type);
     }
 
+    public void ResetTurf(DreamObjectTurf turf) { }
+
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance) { }
 
     public void SetTurfAppearance(DreamObjectTurf turf, MutableAppearance appearance) { }

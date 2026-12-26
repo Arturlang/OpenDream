@@ -1,3 +1,4 @@
+using System.Linq;
 using OpenDreamShared.Dream;
 
 namespace OpenDreamRuntime.Objects.Types;
@@ -43,6 +44,15 @@ public sealed class DreamObjectArea : DreamObjectAtom {
         Turfs = new();
         _contents = new(ObjectTree.List.ObjectDefinition, this);
         AtomManager.SetAtomAppearance(this, AtomManager.GetAppearanceFromDefinition(ObjectDefinition));
+    }
+
+    protected override void DeleteContents() {
+        var defaultArea = DreamMapManager.DefaultArea;
+        if (defaultArea == this)
+            return;
+
+        foreach (var turf in Turfs.ToArray())
+            turf.Cell.Area = defaultArea;
     }
 
     protected override void HandleDeletion() {

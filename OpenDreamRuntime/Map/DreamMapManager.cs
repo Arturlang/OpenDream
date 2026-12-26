@@ -231,7 +231,18 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     }
 
     public void SetTurf(DreamObjectTurf turf, DreamObjectDefinition type, DreamProcArguments creationArguments) {
+        turf.RunDelOverride(); // Runs the old turf's Del()
+        if (turf.Deleted) {
+            creationArguments.Dispose();
+            return;
+        }
+
         SetTurf((turf.X, turf.Y), turf.Z, type, creationArguments);
+    }
+
+    public void ResetTurf(DreamObjectTurf turf) {
+        var type = _objectTree.GetTreeEntry(_defaultTurf.Type).ObjectDefinition;
+        SetTurf(turf, type, new DreamProcArguments(new DreamValue(turf)));
     }
 
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance) {
@@ -705,6 +716,8 @@ public interface IDreamMapManager {
     public void UpdateTiles();
 
     public void SetTurf(DreamObjectTurf turf, DreamObjectDefinition type, DreamProcArguments creationArguments);
+    /// <summary>Replaces the turf with a new world.turf</summary>
+    public void ResetTurf(DreamObjectTurf turf);
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance);
     public void SetTurfAppearance(DreamObjectTurf turf, MutableAppearance appearance);
     public void SetAreaAppearance(DreamObjectArea area, MutableAppearance appearance);

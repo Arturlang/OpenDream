@@ -1,0 +1,151 @@
+start	/turf/base 5,5 con 0 ov 0 un 0 vis 0 loc /area/outside name base tag  dir 2 is b lum 0 dens 0 op 0 col  px 0 lay 2 desc  tr /matrix verbs 0 mo 
+==	/turf/t
+  del	base
+  new	/turf/t
+before	/turf/t 5,5 con 3 ov 1 un 1 vis 1 loc /area/outside name nm tag tt dir 4 is zz lum 2 dens 1 op 1 col #ff0000 px 3 lay 3 desc ds tr /matrix verbs 1 mo mm
+  del	t con 3 loc /area/outside v 9
+  after	0
+  del	h
+  new	/turf/base args 1 loc /area/outside con 3 v 
+var	1
+list	1: /turf/base, | 1: /turf/base,
+ref same	1 1 tag 0
+now	/turf/base 5,5 con 3 ov 0 un 0 vis 1 loc /area/outside name base tag tt dir 2 is b lum 0 dens 0 op 0 col  px 0 lay 2 desc  tr /matrix verbs 0 mo 
+v	
+O loc	0 /turf/base /turf/base vislocs 1
+  del	o
+  del	o
+==	/turf/plain
+  del	base
+before	/turf/plain 5,5 con 3 ov 1 un 1 vis 1 loc /area/outside name nm tag tt dir 4 is zz lum 2 dens 1 op 1 col #ff0000 px 3 lay 3 desc ds tr /matrix verbs 1 mo mm
+  new	/turf/base args 1 loc /area/outside con 3 v 
+var	1
+list	1: /turf/base, | 1: /turf/base,
+ref same	1 1 tag 0
+now	/turf/base 5,5 con 3 ov 0 un 0 vis 1 loc /area/outside name base tag tt dir 2 is b lum 0 dens 0 op 0 col  px 0 lay 2 desc  tr /matrix verbs 0 mo 
+v	
+O loc	0 /turf/base /turf/base vislocs 1
+  del	o
+  del	o
+==	/turf/base
+  del	base
+  new	/turf/base args 1 loc /area/outside con 0 v 
+before	/turf/base 5,5 con 3 ov 1 un 1 vis 1 loc /area/outside name nm tag tt dir 4 is zz lum 2 dens 1 op 1 col #ff0000 px 3 lay 3 desc ds tr /matrix verbs 1 mo mm
+  del	base
+  new	/turf/base args 1 loc /area/outside con 3 v 
+var	1
+list	1: /turf/base, | 1: /turf/base,
+ref same	1 1 tag 0
+now	/turf/base 5,5 con 3 ov 0 un 0 vis 1 loc /area/outside name base tag tt dir 2 is b lum 0 dens 0 op 0 col  px 0 lay 2 desc  tr /matrix verbs 0 mo 
+v	
+O loc	0 /turf/base /turf/base vislocs 1
+  del	o
+  del	o
+==	area base
+  del	base
+  new	/turf/t
+  del	t con 1 loc /area/k v 5
+  after	0
+  new	/turf/base args 1 loc /area/k con 1 v 
+call del	/turf/base 5,5 con 1 ov 0 un 0 vis 0 loc /area/k name base tag tt dir 2 is b lum 0 dens 0 op 0 col  px 0 lay 2 desc  tr /matrix verbs 0 mo 
+  del	base
+  new	/turf/t
+  del	t con 1 loc /area/k v 5
+  after	0
+  new	/turf/base args 1 loc /area/k con 1 v 
+in area	/turf/base 5,5 con 1 ov 0 un 0 vis 0 loc /area/k name base tag tt dir 2 is b lum 0 dens 0 op 0 col  px 0 lay 2 desc  tr /matrix verbs 0 mo  1: /turf/base,
+  del	area con 2
+area del	1
+turf	/turf/base 5,5 con 1 ov 0 un 0 vis 0 loc /area/outside name base tag tt dir 2 is b lum 0 dens 0 op 0 col  px 0 lay 2 desc  tr /matrix verbs 0 mo 
+obj	0 /turf/base
+  del	area con 3
+area go	3
+turfs	/turf/base 5,5 con 1 ov 0 un 0 vis 0 loc /area/outside name base tag tt dir 2 is b lum 0 dens 0 op 0 col  px 0 lay 2 desc  tr /matrix verbs 0 mo 
+turfs	/turf/base 6,5 con 0 ov 0 un 0 vis 0 loc /area/outside name base tag  dir 2 is b lum 0 dens 0 op 0 col  px 0 lay 2 desc  tr /matrix verbs 0 mo 
+  del	stay
+stay area	1: /area/stay, /turf/base 7,7 con 0 ov 0 un 0 vis 0 loc /area/stay name base tag  dir 2 is b lum 0 dens 0 op 0 col  px 0 lay 2 desc  tr /matrix verbs 0 mo 
+  del	base
+  new	/turf/t
+  del	t con 1 loc /area/outside v 5
+  new	/turf/base args 1 loc /area/outside con 1 v 
+stay turf	1 1: /turf/base, /turf/base 5,5 con 1 ov 0 un 0 vis 0 loc /area/outside name base tag tt dir 2 is b lum 0 dens 0 op 0 col  px 0 lay 2 desc  tr /matrix verbs 0 mo 
+  del	h
+  new	base arg /turf/base
+go	3
+  new	base arg /turf/base
+go2	after 0 /turf/base 1
+go2	4
+  new	base arg /turf/base
+nap	after 0 /turf/base
+  new	base arg /turf/base
+sp	after 0 /turf/base
+  new	base arg /turf/base
+nap	after 0 /turf/base
+==	/turf/slow
+  del	slow
+  new	base arg /turf/base
+turf	1 /turf/base
+  del	slow later /turf/base
+  del	slow after /turf/base
+later	/turf/base
+==	/turf/crash
+  del	crash
+error	runtime
+  new	base arg /turf/base
+turf	1 /turf/base
+later	/turf/base
+==	/turf/direct
+  del	direct
+  del	direct after /turf/direct
+  new	base arg /turf/base
+turf	1 /turf/base
+later	/turf/base
+==	/turf/repl
+  del	repl
+  del	repl
+  del	repl after /turf/repl
+  new	/turf/t
+  del	repl after /turf/t
+  new	base arg /turf/base
+turf	1 /turf/base
+later	/turf/base
+==	/turf/again2
+  del	again2
+  del	again2
+  del	again2 after /turf/again2
+  new	base arg /turf/base
+  del	again2 after /turf/base
+  new	base arg /turf/base
+turf	1 /turf/base
+later	/turf/base
+==	/turf/again
+  del	again
+  del	again
+  del	again after /turf/again
+  new	base arg /turf/base
+  new	base arg /turf/base
+turf	1 /turf/base
+later	/turf/base
+==	direct call
+  del	direct
+  del	direct after /turf/direct
+ret	
+turf	/turf/direct
+  del	direct
+  del	direct after /turf/direct
+ret	
+turf	/turf/tt
+==	areas
+area	null 
+loc	/area/outside
+loc later	/area/outside
+  del	slow area
+area	null /area/slow
+loc	/area/slow
+loc later	/area/outside
+  del	direct area
+area	null 
+loc	/area/outside
+loc later	/area/outside
+  del	direct area
+loc	/area/outside

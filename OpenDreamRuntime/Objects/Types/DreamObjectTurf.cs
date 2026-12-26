@@ -65,8 +65,10 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
         return false;
     }
 
+    /// <summary>del() replaces it with a new world.turf, no matter what its Del() does</summary>
     public override void Delete() {
-        RunDelOverride();
+        if (!Deleting && !Deleted)
+            DreamMapManager.ResetTurf(this);
     }
 
     public override void DefaultDel() {

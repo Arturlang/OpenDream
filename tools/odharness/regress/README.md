@@ -68,6 +68,7 @@ seconds per case.
 | `override_before_decl` | space2003: `/turf/updatecell()` comes before the body-less `/turf/proc/updatecell()`. BYOND: with a proc/ declared on the type before the override, the declaration is the base and the override stays on top; else the declaration wins. OD took the declaration in both cases (the air did not move). |
 | `vis_locs_ops` | Goonstation: `vis_locs \|= x` and `+= x` threw, so burning barrels had no particles, and `vis_locs = null` threw after the holder's `appearance` was set. Every operator and list proc on `vis_locs` and `vis_contents`, with atoms, turfs, images, mutable appearances, lists and other values, and what both lists read after it. The order in `vis_locs` is not compared: BYOND sorts it by its own ids. |
 | `del_refused` | OD deleted an object whose `Del()` doesn't call the parent. BYOND keeps it, even if `Del()` sleeps or crashes. `del(x)` clears `x` first, nothing runs after `del(src)`, and `Del()` is only called once for losing the last ref. |
+| `del_turf` | `del()` of a turf only ran its `Del()`. BYOND replaces it with a new `world.turf` and keeps its contents, tag and vis_contents. `new /turf(T)` calls the old turf's `Del()` too. `del()` of an area moves its turfs to `world.area`. |
 
 A case folder may hold its own `scene.dme` (when the include order matters) and more `.dm` files.
 
