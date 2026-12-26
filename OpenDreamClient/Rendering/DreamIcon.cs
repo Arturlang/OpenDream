@@ -156,9 +156,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (_appearance?.Equals(value) is true)
                 return;
 
+            var wasOpaque = _appearance?.Opacity is true;
             _appearance = value;
             _lookVersion++;
             UpdateIcon();
+            if (_clockParent == null && SizeOwner.IsValid() && (value?.Opacity is true) != wasOpaque)
+                OwnerOpacityChanged?.Invoke(SizeOwner);
         }
     }
 
@@ -1215,6 +1218,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if ((vars & PixelVars) != AnimatedVars.None && SizeOwner.IsValid())
             OwnerBoxAnimates?.Invoke(SizeOwner);
     }
+
+    /// <summary>The opacity of the <see cref="SizeOwner"/> atom's appearance changed</summary>
+    public static Action<EntityUid>? OwnerOpacityChanged;
 
     /// <summary>The atom of <see cref="SizeOwner"/> runs an animate() of its pixel offsets</summary>
     public static Action<EntityUid>? OwnerBoxAnimates;

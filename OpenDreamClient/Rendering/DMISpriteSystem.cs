@@ -58,6 +58,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         Subs.CVar(_cfg, OpenDreamCVars.StepAnimationsRate, _ => UpdateAnimationStep());
         DreamIcon.OwnerSizeChanged = OnIconSizeChanged;
         DreamIcon.OwnerBoxAnimates = uid => _boxAnimating.Add(uid);
+        DreamIcon.OwnerOpacityChanged = uid => DirtyOpacityAt(uid, 0);
         RenderTargetPool = new(_clyde);
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
         _mapOverlay = new DreamViewOverlay(RenderTargetPool);
@@ -72,6 +73,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     public override void Shutdown() {
         DreamIcon.OwnerSizeChanged = null;
         DreamIcon.OwnerBoxAnimates = null;
+        DreamIcon.OwnerOpacityChanged = null;
         _boxAnimating.Clear();
         _boxInTree.Clear();
         RenderTargetPool = default!;
@@ -235,8 +237,10 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         component.Icon.SetAppearance(state.AppearanceId);
         // PERF-11: the engine's light scans tiles again only when an opacity can have changed
         // An atom with no look yet blocks nothing (sight and light skip it): only its new look can matter
-        var wasBlocking = NoLookOld ? wasOpaque is not false : wasOpaque is true;
-        if (!sameLook && (wasBlocking || component.Icon.Appearance?.Opacity is not false)) {
+        // If the new look isn't loaded yet, OwnerOpacityChanged marks it later
+        var opaque = component.Icon.Appearance?.Opacity;
+        var blocks = NoLookOld ? wasOpaque is not false || opaque is not false : wasOpaque is true || opaque is true;
+        if (!sameLook && blocks) {
             DirtyOpacityAt(uid, 0);
             if (LoopStats.DipOn) {
                 LoopStats.DipAdd("light_dirty_state", 1);
