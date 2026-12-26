@@ -266,34 +266,43 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         // The atoms with a box under the mouse in the last mouse map, as drawn: the click areas. A part on a plane
         // the mouse does not see is not one (TGMC's flashlight puts an image of up to 11 tiles under its holder).
         // A box on a turned grid has the grid's matrix in it.
-        var entities = new HashSet<EntityUid>();
+        var entities = new Dictionary<EntityUid, int>(); // Entity to draw order
         var drawBox = viewport.GetDrawBox();
         var mousePos = (relativePos - drawBox.TopLeft) / drawBox.Size * viewport.ViewportSize;
+        var pixel = new Vector2(MathF.Floor(mousePos.X), MathF.Floor(mousePos.Y)) + new Vector2(0.5f);
         // A shuttle over the host hides the host's atoms there
         var hostHidden = overlay.HostHiddenAt(overlay.EngineToView(viewport.ScreenToMap(pointerLocation.Position).Position),
             new Vector2i((int)mousePos.X, (int)mousePos.Y), out _, out _, out _);
+        var mob = _verbSystem.GetMob();
+        var order = 0;
         foreach (var box in overlay.MouseMapBoxes) {
-            if (box.IsScreen || !box.ClickUid.IsValid() || entities.Contains(box.ClickUid))
+            order++;
+            if (!box.ClickUid.IsValid() || entities.ContainsKey(box.ClickUid))
+                continue;
+            // Only list screen objects that the mob is holding
+            if (box.IsScreen && (mob == null || !_xformQuery.TryGetComponent(box.ClickUid, out var held) || held.ParentUid != mob))
                 continue;
             if (hostHidden && box.Sprite?.GridRank == 0)
                 continue;
 
-            var local = Vector2.Transform(mousePos, box.FromMouseMap);
-            if (local.X >= box.Area.Left && local.Y >= box.Area.Bottom && local.X < box.Area.Right && local.Y < box.Area.Top)
-                entities.Add(box.ClickUid);
+            var local = Vector2.Transform(pixel, box.FromMouseMap);
+            if (local.X >= box.Menu.Left && local.Y >= box.Menu.Bottom && local.X < box.Menu.Right && local.Y < box.Menu.Top) {
+                entities.Add(box.ClickUid, order);
+            }
         }
 
-        var found = new List<(float Plane, float Layer, ContextMenuItem Item)>();
-        foreach (var uid in entities) {
+        var found = new List<(bool Held, float Plane, float Layer, int Order, ContextMenuItem Item)>();
+        foreach (var (uid, drawn) in entities) {
             if (!_xformQuery.TryGetComponent(uid, out var transform)) // Has a transform
                 continue;
-            if (!_entityManager.HasComponent<MapGridComponent>(transform.ParentUid)) // Not a child of another entity
+            var held = transform.ParentUid == mob;
+            if (!held && !_entityManager.HasComponent<MapGridComponent>(transform.ParentUid)) // Not a child of another entity
                 continue;
             if (!_spriteQuery.TryGetComponent(uid, out var sprite)) // Has a sprite
                 continue;
             if (sprite.Icon.Appearance?.MouseOpacity == MouseOpacity.Transparent) // Not transparent to mouse clicks
                 continue;
-            if (!_spriteSystem.IsVisible(sprite, transform, GetSeeInvisible(), null)) // Not invisible
+            if (!_spriteSystem.IsVisible(sprite, held ? null : transform, GetSeeInvisible(), null)) // Not invisible
                 continue;
 
             var reference = new ClientObjectReference(_entityManager.GetNetEntity(uid));
@@ -301,12 +310,12 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
             if (string.IsNullOrEmpty(name)) // BYOND does not list an atom with no name
                 continue;
             var appearance = sprite.Icon.Appearance;
-            found.Add((appearance?.Plane ?? 0, appearance?.Layer ?? 0, new ContextMenuItem(this, reference, name, sprite.Icon)));
+            found.Add((held, appearance?.Plane ?? 0, appearance?.Layer ?? 0, drawn, new ContextMenuItem(this, reference, name, sprite.Icon)));
         }
 
         // As BYOND: the atom drawn on top first (the mob over the items on its tile)
-        found.Sort((a, b) => a.Plane != b.Plane ? b.Plane.CompareTo(a.Plane) : b.Layer.CompareTo(a.Layer));
-        foreach (var (_, _, item) in found)
+        found.Sort((a, b) => (b.Held, b.Plane, b.Layer, b.Order).CompareTo((a.Held, a.Plane, a.Layer, a.Order)));
+        foreach (var (_, _, _, _, item) in found)
             ContextMenu.AddChild(item);
 
         // Add the screen object directly under the mouse, if any
@@ -314,7 +323,7 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
         if (atomUnderMouse is { IsScreen: true }) {
             var uid = _entityManager.GetEntity(atomUnderMouse.Value.Atom.Entity);
 
-            if (_spriteQuery.TryGetComponent(uid, out var sprite) &&
+            if (!entities.ContainsKey(uid) && _spriteQuery.TryGetComponent(uid, out var sprite) &&
                 sprite.Icon.Appearance?.MouseOpacity != MouseOpacity.Transparent) {
                 var reference = new ClientObjectReference(_entityManager.GetNetEntity(uid));
                 var name = _appearanceSystem.GetNameUnformatted(reference);

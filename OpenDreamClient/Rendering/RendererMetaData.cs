@@ -51,7 +51,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         public bool TextureOverridePremultiplied, FrameIsShared, Culled, KeepTogetherDrawn;
         public float TexelScale;
         public Vector2 KeepTogetherPixelOffset;
-        public Box2 KeepTogetherContent;
+        public Box2 KeepTogetherContent, KeepTogetherMenu;
     }
 
     public DrawRecord Drawn = new() { TexelScale = 1 };
@@ -107,6 +107,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
 
     /// <summary>The part of the keep-together texture that holds the group, without the empty margin (texture pixels)</summary>
     public Box2 KeepTogetherContent { get => Drawn.KeepTogetherContent; set => Drawn.KeepTogetherContent = value; }
+
+    /// <summary>The part of the keep-together texture where the right-click menu lists the atom, in texture pixels</summary>
+    public Box2 KeepTogetherMenu { get => Drawn.KeepTogetherMenu; set => Drawn.KeepTogetherMenu = value; }
     public string? Maptext;
     public Vector2i? MaptextSize;
     public ParticleSystem? Particles;

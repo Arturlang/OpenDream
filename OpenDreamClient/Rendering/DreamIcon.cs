@@ -2263,6 +2263,18 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         return frames[i >= 0 && i < frames.Length ? i : 0];
     }
 
+    /// <summary>
+    /// The bounds of the icon's visible pixels, or null if it's fully transparent. A missing icon or state counts as a
+    /// whole tile, like in BYOND's right-click menu.
+    /// </summary>
+    public Box2? DrawnPart(Vector2 size) {
+        if (DMI?.GetState(_iconState)?.GetFrames(_direction) is not { Length: > 0 } frames)
+            return Box2.FromDimensions(Vector2.Zero, size);
+
+        var part = DMIResource.DrawnPart(frames[0]);
+        return part.Width > 0 ? part : null;
+    }
+
     /// <summary>Each frame the icon can show now (its state and dir, no flick, no movement state) has no clear texel</summary>
     public bool AllFramesOpaque() => AllFramesIn(DMIResource.OpaqueFrames);
 

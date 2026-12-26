@@ -79,9 +79,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public void AddMouseMapBox(MouseMapBox box) => _mouseMapBoxes.Add(box);
 
     /// <summary>A box drawn into the last mouse map: the atom, and the matrix from the box to mouse map pixels.
-    /// Frame: the main icon in the box (icon-x/icon-y count from it).</summary>
+    /// Frame is the main icon's part, used for icon-x/icon-y. Menu is where the right-click menu lists the atom.</summary>
     public readonly record struct MouseMapBox(EntityUid ClickUid, bool IsScreen, Matrix3x2 ToMouseMap, Box2 Area,
-        RendererMetaData? Sprite = null, Box2 Frame = default) {
+        RendererMetaData? Sprite, Box2 Frame, Box2 Menu) {
         // Inverted on demand, since only clicks and the context menu need it
         public Matrix3x2 FromMouseMap => Matrix3x2.Invert(ToMouseMap, out var inverse) ? inverse : default;
     }
@@ -569,6 +569,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (!_mouseMapWaits) {
             RenderSourceLookup.Clear();
             _drawnTargetOrigins.Clear();
+            _drawnTargetContents.Clear();
         }
 
         _filledRenderTargets.Clear();
@@ -962,6 +963,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>Drawn render targets of KEEP_TOGETHER groups: the main icon's corner in the target is at -origin (px)</summary>
     private readonly Dictionary<string, Vector2> _drawnTargetOrigins = new();
 
+    /// <summary>The parts of those targets that hold the group and that the right-click menu lists it for</summary>
+    private readonly Dictionary<string, (Box2 Content, Box2 Menu)> _drawnTargetContents = new();
+
+    public bool TryDrawnTargetContent(RendererMetaData sprite, out (Box2 Content, Box2 Menu) content) {
+        content = default;
+        return sprite.HasRenderSource && _drawnTargetContents.TryGetValue(sprite.RenderSource!, out content);
+    }
+
     /// <summary>Where a drawn render target's texture goes from its atom's place (px), as DrawIcon puts it</summary>
     public bool TryDrawnTargetOrigin(RendererMetaData sprite, out Vector2 origin) {
         origin = default;
@@ -971,6 +980,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void ClearRenderTargetNames() {
         RenderSourceLookup.Clear();
         _drawnTargetOrigins.Clear();
+        _drawnTargetContents.Clear();
         _renderTargetPlanes.Clear();
         _filledRenderTargets.Clear();
         _clearRenderTargets.Clear();
@@ -2008,10 +2018,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (keepTogether) {
             var (ktMin, ktSize) = GetKeepTogetherBounds(iconMetaData, renderTargetSize, positionOffset, out var contentMin, out var contentMax);
             var ktOffset = -ktMin / IconSize;
-            // The right-click menu lists the atom only over the group, not over the empty margin (T68)
             iconMetaData.KeepTogetherContent = new Box2(Vector2.Max(contentMin - ktMin, Vector2.Zero),
                 Vector2.Min(contentMax - ktMin, new Vector2(ktSize.X, ktSize.Y)));
-            iconMetaData.TextureOverride = ProcessKeepTogether(handle, iconMetaData, ktSize, ktOffset);
+            iconMetaData.TextureOverride = ProcessKeepTogether(handle, iconMetaData, ktSize, ktOffset, out var drawnPart);
+            iconMetaData.KeepTogetherMenu = MenuPart(iconMetaData, drawnPart).Translated(-ktMin);
             iconMetaData.TextureOverridePremultiplied = true;
             positionOffset -= ktOffset; //correct for KT group texture offset
             // The mouse map draws from the same texture and must shift identically.
@@ -2431,9 +2441,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     // vis_contents was cut to its 64x64 icon)
                     if (!sprite.IsPlaneMaster && sprite.RenderTarget[0] != '*') {
                         if (sprite.KeepTogetherGroup?.Count > 0) {
-                            var (ktMin, ktSize) = GetKeepTogetherBounds(sprite, viewportSize, -sprite.Position, out Vector2 _, out Vector2 _, clampToTarget: false);
+                            var (ktMin, ktSize) = GetKeepTogetherBounds(sprite, viewportSize, -sprite.Position, out var contentMin, out var contentMax, clampToTarget: false);
                             size = ktSize;
                             _drawnTargetOrigins[sprite.RenderTarget] = ktMin;
+                            // The target already includes the group's transform
+                            Vector2 center = (sprite.MainIcon?.DMI?.IconSize ?? new Vector2i(IconSize, IconSize)) / 2f;
+                            var menuPart = MenuPart(sprite, GroupDrawnPart(sprite, sprite.KeepTogetherGroup));
+                            _drawnTargetContents[sprite.RenderTarget] = (
+                                sprite.TransformToApply.TransformBox(new Box2(contentMin - center, contentMax - center)).Translated(center - ktMin),
+                                sprite.TransformToApply.TransformBox(menuPart.Translated(-center)).Translated(center - ktMin));
                         } else if (!sprite.NoFilters && sprite.MainIcon?.Appearance?.Filters.Length > 0) {
                             // Room for the filters (an outline, a drop shadow) around the icon
                             const int filterMargin = 128;
@@ -4769,7 +4785,52 @@ internal sealed partial class DreamViewOverlay : Overlay {
         RendererMetaData.ReturnGroup(own);
     }
 
-    private Texture ProcessKeepTogether(DrawingHandleWorld handle, RendererMetaData iconMetaData, Vector2i size, Vector2 ktOffset) {
+    /// <summary>
+    /// Bounds of what a group draws, in pixels from the main icon's corner. For BYOND's right-click menu an empty main
+    /// icon counts as a point in its corner, and members with filters count as their whole icon.
+    /// </summary>
+    private Box2 GroupDrawnPart(RendererMetaData main, List<RendererMetaData> members) {
+        var all = new Box2();
+        if (main.MainIcon is { DMI: { } mainDmi } mainIcon)
+            all = mainIcon.DrawnPart(mainDmi.IconSize) ?? all;
+        foreach (var item in members) {
+            if (item == main)
+                continue;
+
+            Box2 part;
+            Vector2 size = item.MainIcon?.DMI?.IconSize ?? new Vector2i(IconSize, IconSize);
+            if (item.HasRenderSource) {
+                if (!RenderSourceLookup.TryGetValue(item.RenderSource!, out var source))
+                    continue;
+                size = source.Size / TexelScaleOf(source.Texture);
+                part = Box2.FromDimensions(Vector2.Zero, size);
+            } else if (item.Maptext == null && item.MainIcon?.DrawnPart(size) is { } drawn) {
+                part = item.MainIcon.Appearance?.Filters.Length > 0 ? Box2.FromDimensions(Vector2.Zero, size) : drawn;
+            } else {
+                continue;
+            }
+
+            if (!item.TransformToApply.IsIdentity)
+                part = item.TransformToApply.TransformBox(part.Translated(-size / 2)).Translated(size / 2);
+
+            part = part.Translated((item.Position - main.Position) * IconSize);
+            all = all.Union(part);
+        }
+
+        return all;
+    }
+
+    /// <summary>
+    /// Where the right-click menu lists a group, in pixels from the main icon's corner. Like in BYOND that's everything
+    /// it draws, plus the main icon's whole tile if the group has no transform.
+    /// </summary>
+    private Box2 MenuPart(RendererMetaData main, Box2 drawnPart) {
+        if (!main.TransformToApply.IsIdentity)
+            return drawnPart;
+        return drawnPart.Union(Box2.FromDimensions(Vector2.Zero, main.MainIcon?.DMI?.IconSize ?? new Vector2i(IconSize, IconSize)));
+    }
+
+    private Texture ProcessKeepTogether(DrawingHandleWorld handle, RendererMetaData iconMetaData, Vector2i size, Vector2 ktOffset, out Box2 drawnPart) {
         var ktStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var ktItems = RendererMetaData.RentGroup();
         ktItems.Add(iconMetaData);
@@ -4786,9 +4847,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
             cache.Epoch == _redrawEpoch) {
             RendererMetaData.ReturnGroup(ktItems);
             KtPrepTicks += System.Diagnostics.Stopwatch.GetTimestamp() - ktStart;
+            drawnPart = cache.DrawnPart;
             return kept.Texture;
         }
 
+        drawnPart = GroupDrawnPart(iconMetaData, ktItems);
         if (!iconMetaData.IsNestedGroup)
             SplitNestedGroups(ktItems, iconMetaData);
         KtPrepTicks += System.Diagnostics.Stopwatch.GetTimestamp() - ktStart;
@@ -4850,6 +4913,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             cache.Filtered = null;
             cache.Target = ktTexture;
             cache.Offset = ktOffset;
+            cache.DrawnPart = drawnPart;
             cache.Epoch = _redrawEpoch;
             cache.Same = true; // Its keys are those of this texture now
         } else {

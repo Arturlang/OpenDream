@@ -646,6 +646,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             if (texture == null) {
                 if (stats != null)
                     stats.SpriteNoTexture++;
+                if (!shipOnly)
+                    AddEmptyBox(handle, overlay, renderTargetSize, worldAABB, sprite);
                 continue;
             }
 
@@ -659,19 +661,46 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             // Map pixels (smooth rotations: a plane image holds more texels for each)
             var texturePixels = texture.Size;
             var textureSize = (Vector2)texturePixels / sprite.TexelScale;
+            var (pos, pivot, drawnTarget, targetOrigin) = PlaceOfDrawn(overlay, sprite, -worldAABB.BottomLeft, textureSize);
+            var filterOffset = drawnTarget ? Vector2.Zero : (sprite.MainIcon?.TextureRenderOffset ?? Vector2.Zero) / sprite.TexelScale;
+            var inGroupTarget = overlay.TryDrawnTargetContent(sprite, out var content);
+            if ((!drawnTarget || !inGroupTarget) && WithoutFilters(sprite, drawnTarget) is { } unfiltered) {
+                texture = unfiltered;
+                texturePixels = texture.Size;
+                textureSize = texturePixels;
+                pos -= filterOffset + targetOrigin;
+                filterOffset = targetOrigin = Vector2.Zero;
+            }
+
             if (sprite.MouseOpacity == MouseOpacity.Opaque) {
                 texture = Texture.White;
             }
-
-            var (pos, pivot, drawnTarget, targetOrigin) = PlaceOfDrawn(overlay, sprite, -worldAABB.BottomLeft, textureSize);
-            var area = sprite.KeepTogetherDrawn ? sprite.KeepTogetherContent : new Box2(Vector2.Zero, textureSize);
 
             var targetColor = overlay.AddToMouseMap(sprite);
             var frameSize = sprite.MainIcon?.DMI?.IconSize ?? new Vector2i(overlay.IconSize, overlay.IconSize);
             var frameStart = drawnTarget
                 ? -targetOrigin
-                : sprite.KeepTogetherPixelOffset - (sprite.MainIcon?.TextureRenderOffset ?? Vector2.Zero) / sprite.TexelScale;
+                : sprite.KeepTogetherPixelOffset - filterOffset;
             var frame = Box2.FromDimensions(frameStart, frameSize);
+
+            Box2 area, menu;
+            if (sprite.Maptext != null) {
+                area = new Box2(Vector2.Zero, textureSize);
+                menu = default;
+            } else if (sprite.KeepTogetherDrawn) {
+                // The filtered texture has padding around the group's texture
+                area = sprite.KeepTogetherContent.Translated(-filterOffset);
+                menu = sprite.KeepTogetherMenu.Translated(-filterOffset);
+            } else if (inGroupTarget) {
+                (area, menu) = content;
+            } else if (drawnTarget || filterOffset != Vector2.Zero) {
+                area = menu = frame;
+            } else {
+                area = menu = new Box2(Vector2.Zero, textureSize);
+            }
+
+            if (sprite.MouseOpacity == MouseOpacity.Opaque && sprite.Maptext == null)
+                menu = area;
             Matrix3x2? gridPixels = sprite.GridToView is { } toView
                 ? DreamViewOverlay.GridPixelMatrix(toView, -worldAABB.BottomLeft, overlay.IconSize)
                 : null;
@@ -683,13 +712,54 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     var drawMatrix = DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, tilePos, texturePixels, renderTargetSize, pivot, gridPixels);
                     handle.SetTransform(drawMatrix);
                     if (!shipOnly && drawMatrix.GetDeterminant() != 0)
-                        overlay.AddMouseMapBox(new(sprite.ClickUid, sprite.IsScreen, drawMatrix, area, sprite, frame));
+                        overlay.AddMouseMapBox(new(sprite.ClickUid, sprite.IsScreen, drawMatrix, area, sprite, frame, menu));
                     // Pre-encode: the readback compares raw bytes against MouseMapLookup keys
                     // mouse_opacity 2 fills the group's box, not the empty margin of a keep-together texture (TG-33)
                     var rect = sprite.MouseOpacity == MouseOpacity.Opaque ? area : new Box2(Vector2.Zero, textureSize);
                     handle.DrawTextureRect(texture, rect, MouseMapColor.Encode(targetColor));
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// The texture used for clicks instead of the filtered one. In BYOND only alpha masks change where an icon can be
+    /// clicked, not outlines, shadows or displacement.
+    /// </summary>
+    private static Texture? WithoutFilters(RendererMetaData sprite, bool drawnTarget) {
+        if (!drawnTarget && (sprite.NoFilters || sprite.HasRenderSource) || sprite.Maptext != null || sprite.Flick != null ||
+            sprite.MainIcon?.Appearance?.Filters is not { Length: > 0 } filters)
+            return null;
+
+        foreach (var filter in filters) {
+            if (filter is DreamFilterAlpha)
+                return null;
+        }
+
+        return sprite.KeepTogetherDrawn ? sprite.TextureOverride : sprite.MainIcon.CurrentFrame();
+    }
+
+    /// <summary>
+    /// Invisible atoms are still in their tile's right-click menu. With mouse_opacity 2 they can also be clicked.
+    /// </summary>
+    private static void AddEmptyBox(DrawingHandleWorld handle, DreamViewOverlay overlay, Vector2i renderTargetSize, Box2 worldAABB, RendererMetaData sprite) {
+        if (!sprite.ClickUid.IsValid() || sprite.Maptext != null || sprite.HasRenderSource)
+            return;
+
+        var size = sprite.MainIcon?.DMI?.IconSize ?? new Vector2i(overlay.IconSize, overlay.IconSize);
+        var box = Box2.FromDimensions(Vector2.Zero, size);
+        var pos = (sprite.Position - worldAABB.BottomLeft) * overlay.IconSize;
+        Matrix3x2? gridPixels = sprite.GridToView is { } toView
+            ? DreamViewOverlay.GridPixelMatrix(toView, -worldAABB.BottomLeft, overlay.IconSize)
+            : null;
+        var matrix = DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, pos, size, renderTargetSize, null, gridPixels);
+        if (matrix.GetDeterminant() == 0)
+            return;
+
+        overlay.AddMouseMapBox(new(sprite.ClickUid, sprite.IsScreen, matrix, box, sprite, box, box));
+        if (sprite.MouseOpacity == MouseOpacity.Opaque) {
+            handle.SetTransform(matrix);
+            handle.DrawTextureRect(Texture.White, box, MouseMapColor.Encode(overlay.AddToMouseMap(sprite)));
         }
     }
 

@@ -53,10 +53,12 @@ public sealed class DMIResource : DreamResource {
     /// <param name="Opaque">Frames with no texel under full alpha, by state, dir and index (NoteFrames)</param>
     /// <param name="Hard">Frames with no texel between clear and opaque, the same way</param>
     /// <param name="Filled">Frames with something drawn nearly everywhere, the same way</param>
+    /// <param name="Drawn">Bounds of the visible pixels in first frames that have transparent edges</param>
     public sealed record Decoded(DMIParser.ParsedDMIDescription Description, Image<Rgba32> Image,
         HashSet<(string State, AtomDirection Dir, int Index)> Opaque,
         HashSet<(string State, AtomDirection Dir, int Index)> Hard,
-        HashSet<(string State, AtomDirection Dir, int Index)> Filled);
+        HashSet<(string State, AtomDirection Dir, int Index)> Filled,
+        Dictionary<(string State, AtomDirection Dir), uint> Drawn);
 
     /// <summary>Icon files parsed and decoded on the main thread, and on workers (test probe)</summary>
     public static long DecodesMain, DecodesWorker, DecodeMainTicks;
@@ -69,7 +71,47 @@ public sealed class DMIResource : DreamResource {
         dmiStream.Seek(0, SeekOrigin.Begin);
         var image = Image.Load<Rgba32>(dmiStream);
         var (opaque, hard, filled) = FindAlphaFrames(image, description);
-        return new Decoded(description, image, opaque, hard, filled);
+        return new Decoded(description, image, opaque, hard, filled, FindDrawnParts(image, description));
+    }
+
+    private static Dictionary<(string, AtomDirection), uint> FindDrawnParts(Image<Rgba32> image, DMIParser.ParsedDMIDescription description) {
+        var found = new Dictionary<(string, AtomDirection), uint>();
+        int w = description.Width, h = description.Height;
+        if (w > byte.MaxValue || h > byte.MaxValue)
+            return found;
+
+        var pixels = image.GetPixelSpan();
+        foreach (var state in description.States.Values) {
+            foreach (var (dir, frames) in state.Directions) {
+                if (frames.Length == 0 || frames[0].X + w > image.Width || frames[0].Y + h > image.Height)
+                    continue;
+
+                int left = w, right = 0, top = h, bottom = 0;
+                for (var y = 0; y < h; y++) {
+                    var row = pixels.Slice((frames[0].Y + y) * image.Width + frames[0].X, w);
+                    var first = 0;
+                    while (first < w && row[first].A == 0)
+                        first++;
+                    if (first == w)
+                        continue;
+
+                    var last = w;
+                    while (row[last - 1].A == 0)
+                        last--;
+                    left = Math.Min(left, first);
+                    right = Math.Max(right, last);
+                    top = Math.Min(top, y);
+                    bottom = y + 1;
+                }
+
+                if (right == 0)
+                    found.Add((state.Name, dir), 0);
+                else if (left > 0 || top > 0 || right < w || bottom < h)
+                    found.Add((state.Name, dir), (uint)(left | h - bottom << 8 | right << 16 | h - top << 24));
+            }
+        }
+
+        return found;
     }
 
     // A scan of all texels: on the decode worker, not in the frame of the load (PERF-44)
@@ -152,6 +194,11 @@ public sealed class DMIResource : DreamResource {
         NoteFrames(decoded.Opaque, states, OpaqueFrames);
         NoteFrames(decoded.Hard, states, HardFrames);
         NoteFrames(decoded.Filled, states, FilledFrames);
+        foreach (var ((name, dir), part) in decoded.Drawn) {
+            if (states.TryGetValue(name, out var state) && state.Frames.TryGetValue(dir, out var frames))
+                DrawnParts[frames[0]] = part;
+        }
+
         return new ProcessedDMIData(texture, iconSize, description, states, movementStates);
     }
 
@@ -166,6 +213,14 @@ public sealed class DMIResource : DreamResource {
 
     /// <summary>First frames with something drawn on at least 4/5 of them, like a window or a closed door</summary>
     public static readonly HashSet<AtlasTexture> FilledFrames = new();
+
+    /// <summary>Left, bottom, right and top of the visible pixels, for first frames with transparent edges</summary>
+    private static readonly Dictionary<AtlasTexture, uint> DrawnParts = new();
+
+    /// <summary>Bounds of the visible pixels in a state's first frame, from its bottom left</summary>
+    public static Box2 DrawnPart(AtlasTexture frame) => DrawnParts.TryGetValue(frame, out var part)
+        ? new Box2(part & 255, part >> 8 & 255, part >> 16 & 255, part >> 24)
+        : new Box2(0, 0, frame.Width, frame.Height);
 
     private static void NoteFrames(HashSet<(string State, AtomDirection Dir, int Index)> found,
         Dictionary<string, State> states, HashSet<AtlasTexture> into) {

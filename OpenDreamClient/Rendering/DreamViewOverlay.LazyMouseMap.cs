@@ -119,6 +119,7 @@ internal sealed partial class DreamViewOverlay {
         _mouseMapWaits = false;
         RenderSourceLookup.Clear();
         _drawnTargetOrigins.Clear();
+        _drawnTargetContents.Clear();
     }
 
     private void CheckMouseMap() {

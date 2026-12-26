@@ -56,6 +56,8 @@ internal sealed partial class DreamViewOverlay {
         public int Count;
         public bool Valid, Same;
         public Vector2 Offset;
+        /// <summary>Bounds of what the members draw, in pixels from the main icon's corner</summary>
+        public Box2 DrawnPart;
         public int Epoch;
         public uint LastUsed;
     }
