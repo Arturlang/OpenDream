@@ -338,9 +338,13 @@ internal sealed partial class DreamViewOverlay {
                 continue;
             if (!sprite.Icon.TreeReadIsPure())
                 _watchUnsure = "atom below animates";
+            if (_imagesSystem.TryGetClientImages(entity, null, out _)) {
+                SpriteCacheSkips[2]++;
+                return false;
+            }
             if (!_spriteSystem.IsVisible(sprite, null, seeVis, null))
                 continue;
-            if (_imagesSystem.TryGetClientImages(entity, null, out _) || _particlesManager.TryGetParticleSystem(entity, out _)) {
+            if (_particlesManager.TryGetParticleSystem(entity, out _)) {
                 SpriteCacheSkips[2]++;
                 return false;
             }

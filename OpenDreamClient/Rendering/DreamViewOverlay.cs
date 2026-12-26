@@ -619,20 +619,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (!_xformQuery.TryGetComponent(eye, out var eyeTransform))
             return;
 
-        // sight and see_invisible are client.mob's, also when client.eye is another atom (TG-36: in tg's chameleon
-        // dummy the eye is an obj with neither, and tg's lighting objects, invisibility 20, were hidden)
-        _sightMob = eye;
-        if (_interfaceManager.Mob.IsValid() && _entityManager.TryGetEntity(_interfaceManager.Mob, out var sightUid) &&
-            _mobSightQuery.TryGetComponent(sightUid.Value, out var mobSight))
-            _sightMob = sightUid.Value;
-        else
-            _mobSightQuery.TryGetComponent(eye, out mobSight);
-        // BYOND's default see_invisible is 0. Falling back to 127 meant "see
-        // everything invisible" whenever the eye had no sight component - which is
-        // what happens while inside a closet or other container - and gave the player
-        // free t-ray vision through floors plus a view of abstract landmarks.
-        // Invisibility 101 is never visible, not even with see_invisible 101
-        var seeVis = Math.Min(mobSight?.SeeInvisibility ?? 0, (sbyte)100);
+        var mobSight = GetMobSight(eye, out _sightMob);
+        var seeVis = SeeInvisible(mobSight);
         _lightSeeVis = seeVis;
         var sight = mobSight?.Sight ?? 0;
         _viewSight = sight;
@@ -775,6 +763,28 @@ internal sealed partial class DreamViewOverlay : Overlay {
         DrawMapImage(worldHandle, args.WorldAABB.BottomLeft);
         SplitMark(10);
     }
+
+    /// <summary>
+    /// sight and see_invisible always come from client.mob, even when client.eye is another atom
+    /// </summary>
+    private DreamMobSightComponent? GetMobSight(EntityUid eye, out EntityUid sightMob) {
+        sightMob = eye;
+        if (_interfaceManager.Mob.IsValid() && _entityManager.TryGetEntity(_interfaceManager.Mob, out var mob) &&
+            _mobSightQuery.TryGetComponent(mob.Value, out var mobSight)) {
+            sightMob = mob.Value;
+            return mobSight;
+        }
+
+        return _mobSightQuery.CompOrNull(eye);
+    }
+
+    // BYOND's default see_invisible is 0. Falling back to 127 meant "see
+    // everything invisible" whenever the eye had no sight component - which is
+    // what happens while inside a closet or other container - and gave the player
+    // free t-ray vision through floors plus a view of abstract landmarks.
+    // Invisibility 101 is never visible, not even with see_invisible 101
+    private static sbyte SeeInvisible(DreamMobSightComponent? mobSight) =>
+        Math.Min(mobSight?.SeeInvisibility ?? 0, (sbyte)100);
 
     /// <summary>
     /// The base target holds raw sRGB bytes; decode so the viewport's sRGB encode reproduces them exactly on screen.
@@ -978,7 +988,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _sortIndex = 0;
         ClearDrawnTargetOwners();
 
-        CollectScreenObjects(127, Vector2.Zero, mapControlId);
+        CollectScreenObjects(SeeInvisible(GetMobSight(_currentEye, out _)), Vector2.Zero, mapControlId);
         var viewportSize = MoveMapControlSpritesToBounds() ?? controlSize;
         var sameSize = renderState.BaseRenderTarget?.Size == viewportSize;
         RefreshRenderTargets(handle, viewportSize, renderState.Planes, ref renderState.BaseRenderTarget);
@@ -1632,13 +1642,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var visFlags = sprite.Icon.Appearance?.VisFlags ?? VisFlags.None;
             if ((visFlags & VisFlags.Hide) != 0 || ((visFlags & VisFlags.Underlay) != 0) != underlays)
                 continue;
-            if (!_spriteSystem.IsVisible(sprite, null, seeVis, null))
+            if (!ShowsInVis(visContentEntity, sprite, seeVis, out var imagesOnly))
                 continue;
 
             tieBreaker++;
             var visIcon = GetVisIcon(sprite.Icon, icon, visFlags);
             if (!keepTogether) {
-                ProcessIconComponents(visIcon, current.Position, visContentEntity, isScreen, ref tieBreaker, result, seeVis, current, isVisContent: true);
+                ProcessIconComponents(visIcon, current.Position, visContentEntity, isScreen, ref tieBreaker, result, seeVis, current, isVisContent: true, imagesOnly: imagesOnly);
                 continue;
             }
 
@@ -1651,12 +1661,18 @@ internal sealed partial class DreamViewOverlay : Overlay {
                             (sprite.Icon.Appearance!.AppearanceFlags & AppearanceFlags.KeepApart) != 0 ||
                             RendersElsewhere(sprite.Icon);
             if (keepApart) {
-                ProcessIconComponents(visIcon, current.Position, visContentEntity, isScreen, ref tieBreaker, apartTarget, seeVis, current, isVisContent: true);
+                ProcessIconComponents(visIcon, current.Position, visContentEntity, isScreen, ref tieBreaker, apartTarget, seeVis, current, isVisContent: true, imagesOnly: imagesOnly);
             } else {
                 current.KeepTogetherGroup ??= RendererMetaData.RentGroup();
-                ProcessIconComponents(visIcon, current.Position, visContentEntity, isScreen, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether, keepApartTarget: apartTarget, isVisContent: true);
+                ProcessIconComponents(visIcon, current.Position, visContentEntity, isScreen, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether, keepApartTarget: apartTarget, isVisContent: true, imagesOnly: imagesOnly);
             }
         }
+    }
+
+    /// <summary>Whether to draw an atom in vis_contents. If see_invisible is too low, only its client images are drawn.</summary>
+    private bool ShowsInVis(EntityUid uid, DMISpriteComponent sprite, sbyte seeVis, out bool imagesOnly) {
+        imagesOnly = !_spriteSystem.IsVisible(sprite, null, seeVis, null);
+        return !imagesOnly || _imagesSystem.TryGetClientImages(uid, null, out _);
     }
 
     /// <summary>
@@ -1699,12 +1715,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (HidesContents)
             return;
         foreach (var entity in VisTurfContents(gridUid, tile)) {
-            if (!_spriteQuery.TryGetComponent(entity, out var sprite) || !_spriteSystem.IsVisible(sprite, null, seeVis, null))
+            if (!_spriteQuery.TryGetComponent(entity, out var sprite) || !ShowsInVis(entity, sprite, seeVis, out var imagesOnly))
                 continue;
 
             var offset = _xformQuery.GetComponent(entity).LocalPosition - (Vector2)tile; // In the grid's tiles (a ship may be turned)
             tieBreaker++;
-            ProcessIconComponents(sprite.Icon, current.Position + place + offset, entity, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true, footprintRows: BoundRows(sprite.BoundSize));
+            ProcessIconComponents(sprite.Icon, current.Position + place + offset, entity, isScreen, ref tieBreaker, result, seeVis, current, keepTogether, isVisContent: true, footprintRows: BoundRows(sprite.BoundSize), imagesOnly: imagesOnly);
         }
     }
 
