@@ -1406,7 +1406,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (parentIcon != null) {
             current.ClickUid = parentIcon.ClickUid;
             current.MouseOpacity = parentIcon.MouseOpacity;
-            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetColor) != 0 || keepTogether) { //RESET_COLOR
+            // A group's look goes on its texture. An overlay of an overlay in the group still takes its parent's.
+            var groupPart = keepTogether && (parentIcon.AppearanceFlags & AppearanceFlags.KeepTogether) != 0;
+            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetColor) != 0 || groupPart) { //RESET_COLOR
                 current.ColorToApply = icon.Appearance.Color;
                 current.ColorMatrixToApply = icon.Appearance.ColorMatrix;
             } else {
@@ -1414,12 +1416,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 ColorMatrix.Multiply(in parentIcon.ColorMatrixToApply, in icon.Appearance.ColorMatrix, out current.ColorMatrixToApply);
             }
 
-            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetAlpha) != 0 || keepTogether) //RESET_ALPHA
+            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetAlpha) != 0 || groupPart) //RESET_ALPHA
                 current.AlphaToApply = icon.Appearance.Alpha / 255.0f;
             else
                 current.AlphaToApply = parentIcon.AlphaToApply * (icon.Appearance.Alpha / 255.0f);
 
-            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetTransform) != 0 || keepTogether) //RESET_TRANSFORM
+            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetTransform) != 0 || groupPart) //RESET_TRANSFORM
                 current.TransformToApply = iconAppearanceTransformMatrix;
             else
                 current.TransformToApply = iconAppearanceTransformMatrix * parentIcon.TransformToApply;
@@ -1455,7 +1457,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             current.Layer = (icon.Appearance.Layer < 0 || (visFlags & VisFlags.InheritLayer) != 0) ? parentIcon.Layer : icon.Appearance.Layer;
 
             // In a KEEP_TOGETHER group the parent's blend mode applies to the whole group, not to each part
-            if (current.BlendMode == BlendMode.Default && !keepTogether)
+            if (current.BlendMode == BlendMode.Default && !groupPart)
                 current.BlendMode = parentIcon.BlendMode;
         } else {
             current.ColorToApply = icon.Appearance.Color;
