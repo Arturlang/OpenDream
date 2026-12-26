@@ -617,7 +617,9 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
         handle.UseShader(overlay.BlockColorInstance);
         foreach (var sprite in Sprites) {
+            // Maptext isn't clickable unless mouse_opacity is 2, same as BYOND
             if (sprite.MouseOpacity == MouseOpacity.Transparent || sprite.ShouldPassMouse ||
+                sprite.Maptext != null && sprite.MouseOpacity != MouseOpacity.Opaque ||
                 (sprite.HasRenderSource && !overlay.RenderSourceLookup.ContainsKey(sprite.RenderSource!))) {
                 if (stats != null) {
                     if (sprite.ShouldPassMouse)
