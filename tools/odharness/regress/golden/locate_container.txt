@@ -1,0 +1,164 @@
+locate(/obj) in T ? 1 : 0	null
+  text	ab1cd
+  call	x,null,y
+(locate(/obj) in T) ? 1 : 0	1
+  text	a1b1c1d
+  call	x,1,y
+  if	yes
+locate(/obj) in (T ? 1 : 0)	null
+  text	ab1cd
+  call	x,null,y
+(locate(/obj) in T ? 1 : 0)	null
+  text	ab1cd
+  call	x,null,y
+!locate(/obj) in T	0
+  text	a0b1c0d
+  call	x,0,y
+!(locate(/obj) in T)	0
+  text	a0b1c0d
+  call	x,0,y
+locate(/obj) in T || 5	The obj
+  text	athe objb1cthe objd
+  call	x,The obj,y
+  if	yes
+locate(/obj) in E || 5	null
+  text	ab1cd
+  call	x,null,y
+(locate(/obj) in E) || 5	5
+  text	a5b1c5d
+  call	x,5,y
+  if	yes
+locate(/obj) in T && 5	null
+  text	ab1cd
+  call	x,null,y
+locate(/obj) in E && 5	null
+  text	ab1cd
+  call	x,null,y
+(locate(/obj) in T) && 5	5
+  text	a5b1c5d
+  call	x,5,y
+  if	yes
+locate(/obj) in E == null	null
+  text	ab1cd
+  call	x,null,y
+locate(/obj) in T != null	null
+  text	ab1cd
+  call	x,null,y
+locate(/obj) in T == O	null
+  text	ab1cd
+  call	x,null,y
+(locate(/obj) in T) == O	1
+  text	a1b1c1d
+  call	x,1,y
+  if	yes
+O == locate(/obj) in T	1
+  text	a1b1c1d
+  call	x,1,y
+  if	yes
+1 && locate(/obj) in T	The obj
+  text	athe objb1cthe objd
+  call	x,The obj,y
+  if	yes
+0 || locate(/obj) in E	null
+  text	ab1cd
+  call	x,null,y
+z ? locate(/obj) in T : 7	The obj
+  text	athe objb1cthe objd
+  call	x,The obj,y
+  if	yes
+0 ? 1 : locate(/obj) in T	The obj
+  text	athe objb1cthe objd
+  call	x,The obj,y
+  if	yes
+locate(/obj) in T ? L : E	The obj
+  text	athe objb1cthe objd
+  call	x,The obj,y
+  if	yes
+locate(/obj) in z ? L : E	The obj
+  text	athe objb1cthe objd
+  call	x,The obj,y
+  if	yes
+locate(/obj) in L | E	The obj
+  text	athe objb1cthe objd
+  call	x,The obj,y
+  if	yes
+locate(/obj) in L + E	The obj
+  text	athe objb1cthe objd
+  call	x,The obj,y
+  if	yes
+locate(/obj) in 5	null
+  text	ab1cd
+  call	x,null,y
+locate(/obj) in 'text'	null
+  call	x,null,y
+locate(/obj) in /obj	null
+  text	ab1cd
+  call	x,null,y
+locate(/obj) in null	null
+  text	ab1cd
+  call	x,null,y
+locate(/obj) in 'x.dmi'	null
+  text	ab1cd
+  call	x,null,y
+locate(/obj)	The obj
+  text	athe objb1cthe objd
+  call	x,The obj,y
+  if	yes
+locate(/obj) ? 1 : 0	1
+  text	a1b1c1d
+  call	x,1,y
+  if	yes
+locate(/obj) || 5	The obj
+  text	athe objb1cthe objd
+  call	x,The obj,y
+  if	yes
+locate(O) in T	The obj
+  text	athe objb1cthe objd
+  call	x,The obj,y
+  if	yes
+locate(O) in 5	null
+  text	ab1cd
+  call	x,null,y
+locate(O) in L ? 1 : 0	null
+  text	ab1cd
+  call	x,null,y
+locate('tagged') in T	The obj
+  call	x,The obj,y
+  if	yes
+locate('tagged') in 5	null
+  call	x,null,y
+locate('tagged') in T ? 1 : 0	null
+  call	x,null,y
+locate(/obj) in T in L	The obj
+  text	a1b1c1d
+  call	x,1,y
+  if	yes
+O in T ? 1 : 0	The obj
+  text	a0b1c0d
+  call	x,0,y
+O in L ? 1 : 0	The obj
+  text	a0b1c0d
+  call	x,0,y
+O in L || 5	The obj
+  text	a1b1c1d
+  call	x,1,y
+  if	yes
+O in E || 5	The obj
+  text	a0b1c0d
+  call	x,0,y
+O in L && 0	The obj
+  text	a0b1c0d
+  call	x,0,y
+O in L == 1	The obj
+  text	a0b1c0d
+  call	x,0,y
+(O in L) ? 1 : 0	1
+  text	a1b1c1d
+  call	x,1,y
+  if	yes
+!O in L	0
+  text	a0b1c0d
+  call	x,0,y
+5 in list(5) ? 7 : 8	5
+  text	a0b1c0d
+  call	x,0,y

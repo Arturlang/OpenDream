@@ -71,6 +71,7 @@ seconds per case.
 | `del_turf` | `del()` of a turf only ran its `Del()`. BYOND replaces it with a new `world.turf` and keeps its contents, tag and vis_contents. `new /turf(T)` calls the old turf's `Del()` too. `del()` of an area moves its turfs to `world.area`. |
 | `animate_look` | `animate(O, appearance = x)` threw an error. It accepts the same values as `O.appearance = x`, or a list of vars. |
 | `macro_variadic` | `#ARG` of a variadic macro argument wasn't turned into a string, and `__VA_ARGS__` wasn't supported. |
+| `locate_container` | `locate(x) in c` with a number, text or path as `c` left an extra value on the stack, which shifted the other values of a string or call. `locate(x) in T ? 1 : 0` hits this because everything after `in` is the container. |
 
 A case folder may hold its own `scene.dme` (when the include order matters) and more `.dm` files.
 

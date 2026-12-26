@@ -2757,7 +2757,7 @@ namespace DMCompiler.Compiler.DM {
                             if (Check(TokenType.DM_In)) {
                                 Whitespace();
 
-                                container = Expression();
+                                container = ExpressionAssign(); // Any other "in" is part of the container
                                 RequireExpression(ref container, "Expected a container for locate()");
                             }
 

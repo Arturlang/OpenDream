@@ -2011,12 +2011,11 @@ namespace OpenDreamRuntime.Procs {
 
         public static ProcStatus Locate(DMProcState state) {
             using var containerStack = state.Pop();
+            using var value = state.Pop();
             if (!containerStack.TryGetValueAsDreamObject(out var container)) {
                 state.Push(DreamValue.Null);
                 return ProcStatus.Continue;
             }
-
-            using var value = state.Pop();
 
             // Enumerate atoms rather than creating a list of every /atom using WorldContentsList.GetValues()
             if (container is DreamObjectWorld && value.Type != DreamValue.DreamValueType.String) {
