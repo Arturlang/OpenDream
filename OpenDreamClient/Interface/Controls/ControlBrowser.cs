@@ -107,7 +107,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         </script>
         """;
 
-    // Reports the page's load event, so a popup whose page never sets its own visibility can be shown
+    // Reports page loads, so popups whose page never sets its own visibility can be shown, and later title changes
     private const string BrowserLoadShim = """
         <script>
         (function() {
@@ -115,7 +115,16 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 return;
             window.__opendreamLoadShim = true;
             window.addEventListener("load", function() {
-                (new Image()).src = "byond://odloaded?title=" + encodeURIComponent(document.title || "");
+                var title = document.title || "";
+                (new Image()).src = "byond://odloaded?title=" + encodeURIComponent(title);
+                if (!document.head)
+                    return;
+                new MutationObserver(function() {
+                    if (document.title === title)
+                        return;
+                    title = document.title;
+                    (new Image()).src = "byond://odtitle?title=" + encodeURIComponent(title);
+                }).observe(document.head, {childList: true, characterData: true, subtree: true});
             });
         })();
         </script>
@@ -1108,6 +1117,11 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     /// </summary>
     public event Action? PageLoaded;
 
+    /// <summary>
+    /// Raised when a script changes the title of a loaded page.
+    /// </summary>
+    public event Action? PageTitleChanged;
+
     /// <summary>The loaded page's title text (empty when it has none). Set before PageLoaded.</summary>
     public string? PageTitle { get; private set; }
 
@@ -1342,6 +1356,14 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                         _taskManager.RunOnMainThread(() => {
                             PageTitle = pageTitle;
                             PageLoaded?.Invoke();
+                        });
+                        context.DoCancel();
+                        return;
+                    case "odtitle":
+                        var newTitle = HttpUtility.ParseQueryString(newUri.Query).Get("title");
+                        _taskManager.RunOnMainThread(() => {
+                            PageTitle = newTitle;
+                            PageTitleChanged?.Invoke();
                         });
                         context.DoCancel();
                         return;

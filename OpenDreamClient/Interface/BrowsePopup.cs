@@ -58,6 +58,7 @@ internal sealed class BrowsePopup {
         Browser.NativeDragStarted += StartNativeDrag;
         Browser.NativeDragEnded += EndNativeDrag;
         Browser.PageLoaded += OnPageLoaded;
+        Browser.PageTitleChanged += UsePageTitle;
     }
 
     /// <summary>Call before sending a new page to this popup.</summary>
@@ -84,9 +85,15 @@ internal sealed class BrowsePopup {
 
     private void OnPageLoaded() {
         Logger.GetSawmill("opendream.popup").Debug($"loaded [{_window.Name}] {Browser.PageMs}ms");
-        _window.SetTitle(string.IsNullOrWhiteSpace(Browser.PageTitle) ? _window.Name ?? string.Empty : Browser.PageTitle);
+        UsePageTitle();
         if (!_visibilitySet && !_closed)
             SetVisible(true);
+    }
+
+    /// <summary>Shows the page's title, even if it's empty. Like in BYOND, it overrides a title set by winset.</summary>
+    private void UsePageTitle() {
+        WindowElement.WindowDescriptor.Title = new DMFPropertyString(Browser.PageTitle ?? string.Empty);
+        _window.SetTitle(WindowElement.Title);
     }
 
     /// <summary>The title bar's text (test probe)</summary>
@@ -370,6 +377,10 @@ internal sealed class BrowsePopup {
             case "can-resize":
                 _window.Resizable = new DMFPropertyBool(value).Value;
                 break;
+            case "title":
+                WindowElement.SetProperty(property, value, manualWinset: true);
+                _window.SetTitle(WindowElement.Title);
+                break;
             case "can-close":
             case "titlebar":
                 // TGUI owns the visible chrome for browse popups.
@@ -587,9 +598,7 @@ internal sealed class BrowsePopup {
             closeButton.OnPressed += _ => Close();
             _close = closeButton;
 
-            // BYOND shows the page's title in the bar, and the window's name when the page has none
             _title = new EllipsisLabel {
-                FullText = name,
                 FontColorOverride = Color.White,
                 Margin = new Thickness(8, 0, 8, 0),
                 VerticalAlignment = VAlignment.Center,
