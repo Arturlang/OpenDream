@@ -9,6 +9,7 @@ driftfilm: the user: "ensure that stepping off non-drift surfaces is smooth and 
     DRIFTFILM_BEFORE=1: cvar opendream.drift_glide false (drifts drawn by glide_size as other moves) by hand.
     WALKLATE_OFF=1: cvar opendream.walk_late_glide false (walk glides catch late steps up as before). The hitch
     film holds the plain walks to PLAIN_HITCH_SPIKE.
+    Frames around a gap in the client's own frames (a busy PC) are ignored, see judged().
 Numbers: out/driftfilm/metrics.txt.
 """
 import json
@@ -22,14 +23,30 @@ ROWS = {3: ("walk f1", 4, 1, 16), 5: ("run f1", 2, 1, 16), 7: ("walk f5", 4, 5, 
         11: ("plain walk", 4, 0, 27), 13: ("plain run", 2, 0, 27), 15: ("trail walk", 2, 0, 19)}
 FPS = (20, 60, 240)
 FILM_MS = 5000
+FAR_FILM_MS = 9000   # covers a full cycle of the long drift
 MAX_BACK = 1.0       # px
 MAX_SPIKE = 1.6      # frame speed / top speed
 MAX_EXTRA_STALLS = 2
 PLAIN_HITCH_SPIKE = 1.35  # plain walks in the server hitch film
+FRAME_GAP = 100      # ms: the PC held the client's frames up, not the drawing
+SETTLE = 200         # ms after such a gap that aren't judged
+FILMS = 6            # films at most until every drift row has a step-off away from the gaps
 
 
 def tg_speed(force):
     return 10 / (5 / (0.625 + 0.375 * force))
+
+
+def judged(times):
+    """For each frame: False from the last frame before a gap in the client's frames until SETTLE after it"""
+    ok, until = [True] * len(times), None
+    for i in range(1, len(times)):
+        if times[i] - times[i - 1] > FRAME_GAP:
+            ok[i - 1] = False
+            until = times[i] + SETTLE
+        if until is not None and times[i] < until:
+            ok[i] = False
+    return ok
 
 
 def measure(rows):
@@ -50,7 +67,10 @@ def measure(rows):
         # The frame time: the median (the probe's per-frame times are coarse)
         gaps = sorted(b[0] - a[0] for a, b in zip(pts, pts[1:]) if b[0] > a[0])
         frame = gaps[len(gaps) // 2] / 1000 if gaps else 0
-        for (t0, x0), (t1, x1), (_t2, x2) in zip(pts, pts[1:], pts[2:]):
+        ok = judged([p[0] for p in pts])
+        for i, ((t0, x0), (t1, x1), (_t2, x2)) in enumerate(zip(pts, pts[1:], pts[2:])):
+            if not (ok[i] and ok[i + 1] and ok[i + 2]):
+                continue
             dx = x1 - x0
             if dx < -3 or x2 - x1 < -3:  # put back at the start
                 continue
@@ -76,6 +96,12 @@ def measure(rows):
 
 
 WHERE, PATHS = {}, {}
+HELD = {}  # delayed frames (over FRAME_GAP) in the films of each label
+
+
+def busy(label):
+    n = HELD.get(label, 0)
+    return f" (the PC was too busy to measure it: {n} client frames took over {FRAME_GAP} ms)" if n else ""
 
 
 def frame_clock(probe_ms, game_ms):
@@ -101,8 +127,43 @@ def drawn_rows(rows, drawn):
     return [r for i, r in enumerate(rows) if i + 1 < len(rows) and drawn[i + 1] > drawn[i]]
 
 
-def film(p, label, lines):
-    reply = p.send("track", "bullet", FILM_MS, "xy")
+def still_stops(pts):
+    """(stops, stops with a still frame in the last 0.6 tiles, valid frames) of the trail walk"""
+    ok = judged([t for t, _x in pts])
+    stops = still = 0
+    for i in range(1, len(pts) - 1):
+        x = pts[i][1]
+        if not (pts[i - 1][1] < x and x == pts[i + 1][1] and min(abs(x - 9), abs(x - 19.5), abs(x - 20)) < 0.01):
+            continue
+        near = i
+        while near > 0 and 0 <= x - pts[near - 1][1] < 0.6:
+            near -= 1
+        if near == 0 or not all(ok[near:i + 1]):
+            continue
+        stops += 1
+        still += any(a[1] == b[1] for a, b in zip(pts[near:i], pts[near + 1:i]))
+    return stops, still
+
+
+def film(p, label, lines, rows=(3, 5, 7, 9), ms=FILM_MS):
+    """Films until every drift row has a valid step-off. On a busy PC the server's cycle can be longer than a film, or the
+    client's frames are delayed. Returns the worst result of each row over all films."""
+    total = {}
+    for n in range(FILMS):
+        res = film_once(p, label, lines, n, ms)
+        for y, (back, spike, stalls, crossings) in res.items():
+            old = total.get(y, (0, 0, 0, 0))
+            total[y] = (max(back, old[0]), max(spike, old[1]), max(stalls, old[2]), crossings + old[3])
+        if all(total.get(y, (0, 0, 0, 0))[3] for y in rows):
+            break
+        lines.append(f"{label}: film {n + 1}: not every row stepped off in it, filmed again")
+    return total
+
+
+def film_once(p, label, lines, n, ms):
+    whole = label
+    label += f", film {n + 1}" if n else ""
+    reply = p.send("track", "bullet", ms, "xy")
     (OUT / f"raw_{label.replace(' ', '_').replace(',', '')}.json").write_text(json.dumps(reply), "utf-8")
     times = reply.get("times", [])
     rows = reply["rows"]
@@ -111,6 +172,7 @@ def film(p, label, lines):
     elif len(times) == len(rows):
         rows = [[t] + r[1:] for r, t in zip(rows, frame_clock([r[0] for r in rows], [t[0] for t in times]))]
     rows = drawn_rows(rows, [t[1] for t in times])
+    HELD[whole] = (HELD.get(whole, 0) if n else 0) + sum(b[0] - a[0] > FRAME_GAP for a, b in zip(rows, rows[1:]))
     res = measure(rows)
     for y in sorted(res):
         back, spike, stalls, crossings = res[y]
@@ -148,7 +210,7 @@ def check(case, label, res, fails, own_limit=(), stalls_too=True, plain_limit=No
         back, spike, stalls, crossings = res[y]
         name = ROWS[y][0]
         if crossings == 0:
-            fails.append(f"{case}: {label}: {name}: no step-off in the film")
+            fails.append(f"{case}: {label}: {name}: no step-off in {FILMS} films{busy(label)}")
         if back > max(MAX_BACK, ref_back + 0.5):
             fails.append(f"{case}: {label}: {name}: steps back {back:.2f} px (plain walk {ref_back:.2f})")
         if spike > max(MAX_SPIKE, ref_spike * 1.2):
@@ -158,7 +220,7 @@ def check(case, label, res, fails, own_limit=(), stalls_too=True, plain_limit=No
     # PHYS-3: a walk with no momentum (Trail) that stops at once: never drawn back, smooth as a plain walk
     if 15 not in res:
         fails.append(f"{case}: {label}: trail walk not seen")
-    elif not plain_limit:
+    else:
         back, spike, stalls, _c = res[15]
         if back > MAX_BACK:
             fails.append(f"{case}: {label}: trail walk: steps back {back:.2f} px at a stop")
@@ -325,7 +387,7 @@ def run_driftfilm(case, golden, odh, Probe, ProbeError):
     # DRIFTFILM_ONLY=hitch: only the server hitch film, N times (DRIFTFILM_REPEAT) in one launch (a bisect)
     only_hitch = os.environ.get("DRIFTFILM_ONLY") == "hitch"
     for lag in ((False,) if only_hitch else (False, True)):
-        p = Probe("odprobe", timeout=FILM_MS / 1000 + 10)
+        p = Probe("odprobe", timeout=FAR_FILM_MS / 1000 + 10)
         extra = ("--server-cvar", "net.fakelagmin=0.05", "--server-cvar", f"net.fakelagrand={os.environ.get('DRIFTFILM_LAGRAND', '0.02')}") if lag else ()
         odh("scene", "drift", 480, 300, "--od-only", "--wait", 0, "--cvar", p.cvar, "--cvar", "display.vsync=false", *extra)
         try:
@@ -341,16 +403,31 @@ def run_driftfilm(case, golden, odh, Probe, ProbeError):
                 label = f"{fps} fps" + (", lag 50+-20 ms" if lag else "")
                 res = film(p, label, lines)
                 check(case, label, res, fails)
+                if fps == 240 and not lag:
+                    # The stopping state doesn't move the transform, which can freeze the body for a frame
+                    stops, still = still_stops(PATHS.get(15, []))
+                    lines.append(f"{label}: trail walk: {still} of {stops} stops with a still frame before the rest")
+                    if stops > 1 and still == stops:
+                        fails.append(f"{case}: {label}: trail walk: a still frame before the rest at each of {stops} stops")
             if not lag:
                 # A loaded server (the full suite on a busy PC): busy 250 ms each 0.75 s, then the late ticks back to
                 # back. The states of those ticks come in a burst.
-                p.command("hitches 1 250")
+                p.command(f"hitches 1 {os.environ.get('DRIFTFILM_HITCH', '250')}")
                 p.command("setfps 20")
                 for n in range(int(os.environ.get("DRIFTFILM_REPEAT", "1")) if only_hitch else 1):
                     label = "20 fps, server hitches 250 ms" + (f" #{n + 1}" if n else "")
                     # 20 t/s (walk f25) runs into the last tile let in within a hitch: as the plain walks. The plain
                     # walks catch the late steps up at most 1.25x (opendream.walk_late_glide)
                     check(case, label, film(p, label, lines), fails, own_limit=(3, 5, 7), stalls_too=False, plain_limit=PLAIN_HITCH_SPIKE)
+                # A body drawn slower than a lagging server must not fall behind and then jump
+                p.command("farwall")
+                p.command("hitches 1 350")
+                label = "20 fps, long drift, server hitches 350 ms"
+                res = film(p, label, lines, rows=(7,), ms=FAR_FILM_MS)
+                if not res.get(7, (0, 0, 0, 0))[3]:
+                    fails.append(f"{case}: {label}: {ROWS[7][0]}: no step-off in {FILMS} films{busy(label)}")
+                elif res[7][1] > MAX_SPIKE:
+                    fails.append(f"{case}: {label}: {ROWS[7][0]}: a frame at {res[7][1]:.2f} x the top speed (most {MAX_SPIKE}): a jump")
                 p.command("hitches 0 0")
             v = p.send("spritecache", "verify", "get")
             p.send("spritecache", "verify", "off")

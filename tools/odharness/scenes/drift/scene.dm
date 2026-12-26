@@ -49,6 +49,11 @@ var/hitching = 0
 		while(hitching && world.timeofday - start < (ms || 200) / 100)
 			continue
 
+/// Makes the f5 walk drift 17 tiles instead of 10, to catch bodies that slowly fall behind a busy server
+/mob/watcher/verb/farwall()
+	new /turf/space(locate(22, 7, 1))
+	new /turf/wall(locate(29, 7, 1))
+
 /proc/tg_speed(force)
 	return 10 / (5 / (0.625 + 0.375 * force))
 
