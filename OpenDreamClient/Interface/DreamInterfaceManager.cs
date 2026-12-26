@@ -811,6 +811,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             return;
 
         _gameController.ContentMaxFps = _clientFps > 0 ? _clientFps.Value : _cfg.GetCVar(Robust.Shared.CVars.NetTickrate);
+        DreamIcon.FrameTicks = TimeSpan.TicksPerSecond / Math.Max(_gameController.ContentMaxFps, 1);
     }
 
     private void UpdateClientInfo(int iconSize, ViewRange view, MapFormat mapFormat, bool showPopupMenus, int cursorResource) {

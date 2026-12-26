@@ -1149,10 +1149,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             }
         }
 
-        // In a tick, CurTime is that tick's start; the next frame draws at the next tick's time. Started at CurTime,
-        // the first frame was a tick in and the animation ended a tick early. BYOND's easing film fits half a tick:
-        // its first frame comes on average half a frame after the update (client cases easing and animstart).
-        var now = gameTiming.InSimulation ? gameTiming.CurTime + gameTiming.TickPeriod / 2 : gameTiming.CurTime;
+        // CurTime is the start of the tick, but the next frame draws at the next tick's time. BYOND shows that frame
+        // about one frame of client.fps into the animation. Starting earlier makes /tg/ projectiles, which animate every
+        // tick, finish early and stop until the next tick.
+        var now = gameTiming.CurTime;
+        if (gameTiming.InSimulation)
+            now += gameTiming.TickPeriod - TimeSpan.FromTicks(Math.Min(FrameTicks, gameTiming.TickPeriod.Ticks / 2));
         TimeSpan start = now + TimeSpan.FromMilliseconds(delay * 100);
 
         _appearanceAnimations ??= new List<AppearanceAnimation>();
@@ -1221,6 +1223,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     /// <summary>The opacity of the <see cref="SizeOwner"/> atom's appearance changed</summary>
     public static Action<EntityUid>? OwnerOpacityChanged;
+
+    /// <summary>Length of a frame at client.fps</summary>
+    public static long FrameTicks = TimeSpan.TicksPerSecond / 60;
 
     /// <summary>The atom of <see cref="SizeOwner"/> runs an animate() of its pixel offsets</summary>
     public static Action<EntityUid>? OwnerBoxAnimates;
