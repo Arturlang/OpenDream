@@ -53,7 +53,7 @@ public abstract class PromptWindow : OSWindow {
         PromptTestHook.Register(this);
         HookKeys();
 
-        Title = !string.IsNullOrEmpty(title) ? title : "OpenDream";
+        Title = title ?? string.Empty;
 
         MessageLabel = new Label { Text = message, StyleClasses = { StyleClassPromptText }, FontColorOverride = Color.Black };
         _layout.AddChild(MessageLabel);
