@@ -2056,7 +2056,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             else if (ShipCuts && !keepTogether && iconMetaData.HasRenderSource && !_renderTargetPlanes.ContainsKey(iconMetaData.RenderSource!))
                 frame = SmoothSource(handle, frame);
             else
-                frame = SmoothForTransform(handle, frame);
+                frame = SmoothForTransform(handle, frame, iconMetaData.IsPlaneMaster || iconMetaData.HasRenderSource ||
+                    iconMetaData.TextureOverridePremultiplied);
         }
 
         if (TexKindWanted)
@@ -2164,9 +2165,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// with it will resample the texture off its pixel grid.
     /// </summary>
     /// <summary>A bilinear-sampled copy of the texture, for drawing through a scaling or rotating transform</summary>
-    public Texture SmoothForTransform(DrawingHandleWorld handle, Texture frame) {
+    /// <param name="premultiplied">Whether the texture is from a render target (a group, a plane, maptext)</param>
+    public Texture SmoothForTransform(DrawingHandleWorld handle, Texture frame, bool premultiplied) {
         var smoothed = _renderTargetPool.RentFiltered(frame.Size);
-        DrawSmoothed(handle, frame, smoothed);
+        DrawSmoothed(handle, frame, smoothed, premultiplied);
         _renderTargetPool.ReturnAtEndOfFrame(smoothed);
         return smoothed.Texture;
     }
@@ -2177,7 +2179,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <summary>The same for an atom's render target, which stays as it is once the planes are being drawn</summary>
     private Texture SmoothSource(DrawingHandleWorld handle, Texture source) {
         if (!_smoothSources.TryGetValue(source, out var smoothed)) {
-            smoothed = SmoothForTransform(handle, source);
+            smoothed = SmoothForTransform(handle, source, true);
             _smoothSources.Add(source, smoothed);
         }
 
@@ -2185,14 +2187,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>Draws the bilinear copy of <paramref name="frame"/> into <paramref name="smoothed"/> (same size, filtered)</summary>
-    public void DrawSmoothed(DrawingHandleWorld handle, Texture frame, IRenderTexture smoothed) {
+    public void DrawSmoothed(DrawingHandleWorld handle, Texture frame, IRenderTexture smoothed, bool premultiplied = false) {
         SmoothPasses++;
         GpuTag("smooth");
         // A blend_mode none copy: alpha-blending here would multiply RGB by
         // alpha a second time and darken the result. The shader also bleeds
         // edge colors into transparent texels so the bilinear sampling below
         // doesn't interpolate soft edges toward black and outline the icon.
-        BlitInto(handle, smoothed, _edgeBleedInstance, CreateRenderTargetFlipMatrix(smoothed.Size, Vector2.Zero), frame,
+        // Premultiplied content has to fade to transparent black or it gets a bright outline
+        var shader = premultiplied ? _clearBlackInstance : _edgeBleedInstance;
+        BlitInto(handle, smoothed, shader, CreateRenderTargetFlipMatrix(smoothed.Size, Vector2.Zero), frame,
             new Box2(Vector2.Zero, frame.Size), Color.Black.WithAlpha(0));
         GpuTag(null);
     }
@@ -4707,8 +4711,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         iconMetaData.AlphaToApply = 1f;
         iconMetaData.BlendMode = BlendMode.Default;
 
-        //draw it onto an additional render target that we can return immediately for correction of transform
-        IRenderTexture tempTexture = _renderTargetPool.Rent(size);
+        IRenderTexture ktTexture = _renderTargetPool.Rent(size);
 
         // Clear to the premultiplied identity, NOT Color.Transparent - that is white
         // with zero alpha, and this target is composited as a premultiplied source,
@@ -4724,26 +4727,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
         GpuTag("kt");
         var drawScale = BeginNative();
         _ktHandle = handle;
-        _ktTarget = tempTexture;
+        _ktTarget = ktTexture;
         _ktMain = iconMetaData;
         _ktItems = ktItems;
         _ktOffset = ktOffset;
-        handle.RenderInRenderTarget(tempTexture, _ktAction ??= DrawKeepTogetherItems, Color.Black.WithAlpha(0));
+        handle.RenderInRenderTarget(ktTexture, _ktAction ??= DrawKeepTogetherItems, Color.Black.WithAlpha(0));
         _drawScale = drawScale;
         RendererMetaData.ReturnGroup(ktItems);
         _keepTogetherDepth--;
         iconMetaData.NoFilters = false;
 
-        //but keep the handle to the final KT group's render target so we don't override it later in the render cycle
-        IRenderTexture ktTexture = _renderTargetPool.Rent(tempTexture.Size);
-        GpuTag("kt");
-        // A blend_mode none copy: alpha blending would multiply the already-
-        // premultiplied group content by its alpha a second time.
-        BlitInto(handle, ktTexture, _edgeBleedInstance, CreateRenderTargetFlipMatrix(tempTexture.Size, Vector2.Zero),
-            tempTexture.Texture, new Box2(Vector2.Zero, tempTexture.Size), Color.Black.WithAlpha(0));
         GpuTag(null);
-
-        _renderTargetPool.ReturnAtEndOfFrame(tempTexture);
 
         //now restore the original color, alpha, blend, and transform so they can be applied to the render target as a whole
         iconMetaData.TransformToApply = ktParentTransform;

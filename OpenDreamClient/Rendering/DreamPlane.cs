@@ -415,7 +415,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 // BYOND's plane image carries the master's transform, so relays show it scaled
                 transformed = DreamViewOverlay.TransformsPlane(Master);
                 if (texture != null && transformed && (Master.AppearanceFlags & AppearanceFlags.PixelScale) == 0)
-                    texture = overlay.SmoothForTransform(handle, texture);
+                    texture = overlay.SmoothForTransform(handle, texture, true);
             }
 
             Passes[3]++;
