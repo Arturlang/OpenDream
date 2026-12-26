@@ -35,6 +35,7 @@ CASE_CATS = {
     "zoomnormal": "render window", "popupplanes": "render window", "earlynav": "browser",
     "badscreenloc": "render window", "blurplane": "render", "turfoutline": "render", "imageanim": "anim",
     "soundcheck": "sound smoke", "obcannon": "render", "uifocus": "browser input", "alerttext": "window input text",
+    "wintitle": "browser window input",
     "imageloc": "render net", "animrestart": "anim", "filteranim": "anim render", "screenrange": "input render",
     "keynames": "input", "relaunch": "browser net", "iframestore": "browser", "playerpanel": "browser",
     "twoclients": "browser net", "bigjoin": "net perf", "dblclick": "input browser",

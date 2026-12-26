@@ -1,0 +1,3 @@
+// The title bar of browse() popups, alert() and input() windows
+#include "skin.dmf"
+#include "scene.dm"

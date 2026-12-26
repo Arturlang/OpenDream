@@ -3384,7 +3384,7 @@ def run_turfeye(case, golden):
 
 
 def run_browsepopup(case, golden):
-    """A browse() popup's title bar (scenes/browsepopup): the page's title (the window name when the page has none)
+    """A browse() popup's title bar (scenes/browsepopup): the page's title (empty when the page has none)
     and a close button with room around its mark. The bar had no title, and the close button was a small grey box
     with the mark against its edges."""
     p = Probe("odprobe")
@@ -3407,8 +3407,8 @@ def run_browsepopup(case, golden):
         return [f"{case}: popups {sorted(pops)}, want popone and poptwo"]
     if one["title"] != "Popup title":
         fails.append(f"{case}: popone title '{one['title']}', want the page's title 'Popup title'")
-    if two["title"] != "poptwo":
-        fails.append(f"{case}: poptwo title '{two['title']}', want the window name (the page has no title)")
+    if two["title"] != "":
+        fails.append(f"{case}: poptwo title '{two['title']}', want none (the page has no title)")
     # Room around the mark: at least 8 px each side and 4 px above and below
     if not (float(one["close_w"]) - float(one["mark_w"]) >= 16 and float(one["close_h"]) - float(one["mark_h"]) >= 8
             and float(one["mark_w"]) > 0):
@@ -6983,6 +6983,34 @@ def run_alerttext(case, golden):
     return fails
 
 
+def run_wintitle(case, golden):
+    """The title bar of browse() popups, alert() and input() windows (scenes/wintitle, BYOND titles in
+    golden/client_wintitle.json). BYOND leaves the bar empty when there is no title. It must not show the window's
+    internal name (/tg/'s "Fix chat" verb) or "OpenDream"."""
+    want = json.loads((HERE / "golden" / f"client_{case}.json").read_text("utf-8"))
+    p = Probe("odprobe")
+    odh("scene", case, 500, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    log = server_log()
+    pops, wingets, prompts = {}, {}, {}
+    try:
+        p.wait_ready()
+        end = time.time() + 20
+        while time.time() < end and not set(want["prompts"]) <= set(prompts):
+            prompts = {q["message"].split("\n")[0]: q["title"] for q in prompts_now()}
+            time.sleep(0.1)
+        pops = {x["name"]: x["title"] for x in p.popups()}
+        wingets = dict(re.findall(r"WINTITLE (\w+) '(.*)'", log.read_text("utf-8", "replace")))
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+    fails = []
+    for kind, got, titles in (("popup", pops, want["popups"]), ("winget of", wingets, want["popups"]),
+                              ("prompt", prompts, want["prompts"])):
+        for name, title in titles.items():
+            if got.get(name) != title:
+                fails.append(f"{case}: {kind} {name}: title {got.get(name)!r}, BYOND {title!r}")
+    return fails
+
+
 def run_dblclick(case, golden):
     """Double clicks (scenes/dblclick), sent as OS mouse buttons through the input manager (probe mouseat).
     T21: a double click on an item of an input() list chooses it, as BYOND's list box; two clicks 0.7 s apart only
@@ -10102,7 +10130,7 @@ def run_ghostedge(case, golden):
 CASES = {"ghostedge": run_ghostedge, "tgwalk": run_tgwalk, "fpscap": run_fpscap, "holdframes": run_holdframes, "sharedparticles": run_sharedparticles, "hiddenbrowser": run_hiddenbrowser, "outlinelag": run_outlinelag, "holoscan": run_holoscan,
          "particlecolor": run_particlecolor, "xenofx": run_xenofx, "conqueror": run_conqueror, "debris": run_debris, "screech": run_screech, "radialblur": run_radialblur, "turfshake": run_turfshake, "slowball": run_slowball, "goonskin": run_goonskin, "promptclose": run_promptclose, "screentext": run_screentext, "radialanim": run_radialanim,
          "zoomnormal": run_zoomnormal, "popupplanes": run_popupplanes, "earlynav": run_earlynav, "badscreenloc": run_badscreenloc, "blurplane": run_blurplane, "turfoutline": run_turfoutline, "imageanim": run_imageanim,
-         "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "imageloc": run_imageloc, "animrestart": run_animrestart,
+         "soundcheck": run_soundcheck, "obcannon": run_obcannon, "uifocus": run_uifocus, "alerttext": run_alerttext, "wintitle": run_wintitle, "imageloc": run_imageloc, "animrestart": run_animrestart,
          "filteranim": run_filteranim, "screenrange": run_screenrange, "keynames": run_keynames, "relaunch": run_relaunch, "iframestore": run_iframestore, "playerpanel": run_playerpanel, "twoclients": run_twoclients, "bigjoin": run_bigjoin, "dblclick": run_dblclick,
          "decalflicker": run_decalflicker, "topdownmix": run_topdownmix, "hudflash": run_hudflash, "charpreview": run_charpreview, "browserclear": run_browserclear, "camfar": run_camfar, "visfar": run_visfar, "tguiscale": run_tguiscale, "browsersc": run_browsersc, "bigdoor": run_bigdoor, "tguifirst": run_tguifirst, "paintstall": run_paintstall, "browsericon": run_browsericon, "relog": run_relog, "tguiload": run_tguiload, "tguiloadslow": run_tguiload, "tguiwhite": run_tguiwhite, "slowtick": run_slowtick, "stallfile": run_stallfile, "gclog": run_gclog, "stategap": run_stategap, "healthlog": run_healthlog,
          "screen_layout": run_layout, "rscreuse": run_rscreuse, "maptext_hover": run_maptext_hover, "tgmacros": run_tgmacros, "tabchat": run_tabchat,"loginmob": run_loginmob, "verbusage": run_verbusage, "viewsight": run_viewsight, "inputkeys": run_inputkeys, "mousedown": run_mousedown, "lossorder": run_lossorder, "dragmove": run_dragmove, "moverate": run_moverate, "mouseflags": run_mouseflags,"visxy": run_visxy, "opaquekt": run_opaquekt, "xenohud": run_xenohud, "filterremove": run_filterremove, "stasisbed": run_stasisbed, "ripple": run_ripple, "rippleanim": run_rippleanim, "stasispatient": run_stasispatient, "rays": run_rays, "raysanim": run_raysanim, "findpage": run_findpage,

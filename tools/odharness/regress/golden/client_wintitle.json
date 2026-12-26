@@ -1,0 +1,37 @@
+{
+ "popups": {
+  "johnflemingdidthatwork18118032": "",
+  "t_titled": "Page title",
+  "t_none": "",
+  "t_empty": "",
+  "t_blank": "",
+  "t_text": "",
+  "t_winset": "Winset title",
+  "t_winset_titled": "Winset title",
+  "t_again": "",
+  "t_script": "Set by script",
+  "t_early": "",
+  "t_early_titled": "Page title"
+ },
+ "prompts": {
+  "alert title": "Title",
+  "alert empty": "",
+  "alert null": "",
+  "alert none": "",
+  "alert usr none": "",
+  "text title": "Title",
+  "text empty": "",
+  "text null": "",
+  "text none": "",
+  "text usr none": "",
+  "message none": "",
+  "num empty": "",
+  "num none": "",
+  "color title": "Title",
+  "color none": "",
+  "list title": "Title",
+  "list empty": "",
+  "list null": "",
+  "list none": ""
+ }
+}

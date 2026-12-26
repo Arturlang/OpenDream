@@ -1,4 +1,4 @@
-// BYOND shows a browse() popup as a window with a title bar: the title (the page's <title>, or the window name) and a
+// BYOND shows a browse() popup as a window with a title bar: the title (the page's <title>, empty when it has none) and a
 // close button. OD drew its own bar with the close button against the corner and no title.
 /world
 	view = 4
