@@ -574,14 +574,18 @@ internal static partial class TestProbeHook {
                     case "oswindows": {
                         // Each OS window: title, OS size (px), shown, the size of its UI root and of the root's children
                         // in_client: skin windows drawn inside the main window (UI-38: main window fullscreen)
+                        // title_bars: separate skin windows with the OS's title bar
                         var inClient = new List<object?>();
+                        var titleBars = new List<object?>();
                         foreach (var (name, skinWindow) in interfaceManager.Windows) {
                             if (skinWindow.InClient)
                                 inClient.Add(name);
+                            if (skinWindow.HasOsTitleBar)
+                                titleBars.Add(name);
                         }
 
                         Write(resources, root, id, new() {
-                            ["windows"] = ClientStateDump.OsWindows(), ["in_client"] = inClient,
+                            ["windows"] = ClientStateDump.OsWindows(), ["in_client"] = inClient, ["title_bars"] = titleBars,
                             ["fullscreen"] = (interfaceManager as DreamInterfaceManager)?.MainFullscreen ?? false
                         });
                         break;

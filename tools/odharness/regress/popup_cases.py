@@ -50,3 +50,45 @@ def run_caminvis(case, golden, odh, Probe, ProbeError):
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
+
+
+def run_saybar(case, golden, odh, Probe, ProbeError):
+    p = Probe("odprobe")
+    odh("scene", "sayfocus", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+
+    def wait(test):
+        end = time.time() + 4
+        while time.time() < end:
+            if test():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def fullscreen(on):
+        p.command(f".winset mainwindow.is-fullscreen={'true' if on else 'false'}")
+        return wait(lambda: ("saywin" in p.send("oswindows")["in_client"]) == on)
+
+    fails = []
+    try:
+        p.wait_ready()
+        if "saywin" in p.send("oswindows")["title_bars"]:
+            fails.append(f"{case}: the say box has a title bar at the start")
+        # With all three lines at 150 % UI scale, the box is over 100 px high
+        for size in ("231x30", "346x105"):
+            if size == "346x105":
+                p.command("saynobar")
+                if not wait(lambda: p.winget("saywin", "titlebar") == "false"):
+                    fails.append(f"{case}: browse() with titlebar=0 left the window's titlebar true")
+            if not fullscreen(True):
+                return fails + [f"{case}: the say box is not in the main window in fullscreen"]
+            p.command("sayopen")
+            p.command(f".winset saywin.size={size}")
+            if not fullscreen(False):
+                return fails + [f"{case}: the say box is still in the main window after fullscreen"]
+            if not wait(lambda: p.winget("saywin", "is-visible") == "true"):
+                fails.append(f"{case}: the say box is not shown")
+            if "saywin" in p.send("oswindows")["title_bars"]:
+                fails.append(f"{case}: after fullscreen the say box ({size}) has a title bar")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails

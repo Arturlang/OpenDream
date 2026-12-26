@@ -64,6 +64,9 @@ public sealed partial class ControlWindow : InterfaceControl {
     /// <summary>Test probe: the window is drawn inside the main window (UI-38)</summary>
     public bool InClient => _inClient != null;
 
+    /// <summary>For the test probe. Whether this is a separate window with the OS's title bar.</summary>
+    public bool HasOsTitleBar => _myWindow.osWindow is { } window && (window.WindowStyles & OSWindowStyles.NoTitleBar) == 0;
+
     /// <summary>The size the controls' pos and size are measured from, kept when a winset changes the size</summary>
     private Vector2i? _anchorBase;
 

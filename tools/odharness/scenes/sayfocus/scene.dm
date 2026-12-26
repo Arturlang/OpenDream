@@ -80,6 +80,11 @@ document.getElementById("t").onkeydown = function(e) {
 	winset(src, null, "command=\".output saywin.browser:update [message]\"")
 	winset(src, "saywin.browser", "focus=true")
 
+// tgui's browse() options, which hide the window's title bar
+/client/verb/saynobar()
+	set name = "saynobar"
+	src << browse("<html><body>say</body></html>", "window=saywin;can_minimize=0;titlebar=0;can_resize=0")
+
 // TGMC binds Escape (Reset-Held-Keys) and Any (KeyDown) macros
 /client/verb/escmacro()
 	set name = "escmacro"
