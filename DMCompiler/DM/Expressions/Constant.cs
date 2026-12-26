@@ -188,7 +188,7 @@ internal sealed class Resource : Constant {
     /// <param name="searching">Directory to search for (case-insensitive)</param>
     /// <returns>The found directory, null if none</returns>
     private string? FindDirectory(string directory, string searching) {
-        var searchingDirectories = searching.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var searchingDirectories = searching.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries); // Backslashes on Windows
 
         foreach (var searchingDirectory in searchingDirectories) {
             string[] directories = Directory.GetDirectories(directory, searchingDirectory, SearchOptions);
