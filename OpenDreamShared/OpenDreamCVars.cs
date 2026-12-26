@@ -428,15 +428,14 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.light_shadow_fill", 0.7f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
-    /// Engine light look (0..1): how soft the edges of cast shadows are (Cast shadows look and moving lights). Each light
-    /// is cast from a square of half side 0.6 x this in tiles; 0: hard edges. Light with no wall in reach is the same.
+    /// How soft the edges of cast shadows are, from 0 (hard) to 1, for moving lights and the "Cast shadows" light look
     /// </summary>
     public static readonly CVarDef<float> LightFeather =
         CVarDef.Create("opendream.light_feather", 0.5f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// How big lamps are in the "Cast shadows" light look, as half their width over their range. Shadows of bigger lamps
-    /// have softer edges further from the wall. 0 leaves only Feathering's own soft edge.
+    /// have softer edges further from the wall. light_feather scales this, and 0.5 keeps the size set here.
     /// </summary>
     public static readonly CVarDef<float> LightSize =
         CVarDef.Create("opendream.light_size", 0.1f, CVar.CLIENTONLY | CVar.ARCHIVE);

@@ -30,8 +30,13 @@ internal sealed partial class DreamViewOverlay {
 
     private const float LampSizeMax = 1f;
 
-    /// <summary>Half the width of lamps in the Cast shadows look, over their range. 0 with Feathering off.</summary>
-    private float LampSize => Feather > 0 ? Math.Clamp(_configManager.GetCVar(OpenDreamCVars.LightSize), 0f, 1f) : 0f;
+    /// <summary>The light_feather value where lamps have their real size. At 0 they shrink to a point.</summary>
+    private const float LampSizeFeather = 0.5f;
+
+    private float LampSize => Math.Clamp(_configManager.GetCVar(OpenDreamCVars.LightSize), 0f, 1f);
+
+    /// <summary>Half a lamp's width in tiles, for the Cast shadows look</summary>
+    private float LampWidth(float range) => MathF.Min(LampSize * range, LampSizeMax) * Feather / LampSizeFeather;
 
     private (float, float, float, float, float) _lightLookKey;
 

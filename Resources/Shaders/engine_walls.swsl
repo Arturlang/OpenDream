@@ -253,9 +253,7 @@ highp float freeWay(highp vec2 p, highp vec2 dir, highp float size, highp vec4 w
             continue;
         for (int j = 0; j < 3; j++) {
             highp vec2 t = floor(g + d * size * (j == 0 ? 0.5 : 1.0));
-            // Stopped short of a tile diagonal to it, it can still be in the one beside that
-            if (j == 2 && rowWalls < 0.5)
-                break;
+            // The third look is for the tile beside a diagonal one it stopped short of
             if (!stopsWay(k, t))
                 continue;
             highp float enter = 0.0;
@@ -268,6 +266,8 @@ highp float freeWay(highp vec2 p, highp vec2 dir, highp float size, highp vec4 w
     }
     return size;
 }
+
+uniform highp float lampSize; // half the size of a lamp in tiles, 0 for lights that have none
 
 // The share of a line through a that sees the same place on a line through b. Low and high are how far each line goes
 // back and on, mid is where a is on its line (0 for the middle). Bisects for the edge as averaging shows steps.
@@ -282,7 +282,7 @@ highp float seenSpan(highp vec2 a, highp vec2 aLow, highp vec2 aHigh, highp floa
     highp vec2 change = vec2(0.0);
     int halvings = 0;
     highp float t = hard ? 0.0 : -1.0;
-    for (int i = 0; i < 28; i++) {
+    for (int i = 0; i < 36; i++) {
         highp vec2 from = a + (t < mid ? (t - mid) / (1.0 + mid) * aLow : (t - mid) / (1.0 - mid) * aHigh);
         highp float v = seenFrom(from, b + t * (t < 0.0 ? bLow : bHigh), walk, plain);
         if (hard)
@@ -322,14 +322,13 @@ highp float seenSpan(highp vec2 a, highp vec2 aLow, highp vec2 aHigh, highp floa
         if (halvings > 0) {
             t = (change.x + change.y) * 0.5;
         } else {
-            hi = lo < -0.75 || abs(lo) < 0.25 ? lo + 1.0 : lo + 0.5;
+            // On a lamp over two tiles wide, whole steps could miss a wall between them
+            hi = lampSize <= 1.0 && (lo < -0.75 || abs(lo) < 0.25) ? lo + 1.0 : lo + 0.5;
             t = hi;
         }
     }
     return (total + (1.0 - lo) * seenLo) * 0.5;
 }
-
-uniform highp float lampSize; // half the size of a lamp in tiles, 0 for lights that have none
 
 // The end of a lamp that reaches from p along way. Walls stop it, with slide it goes on along them like half a disc
 highp vec2 lampEnd(highp float k, highp vec2 p, highp vec2 way, bool slide) {
@@ -339,7 +338,7 @@ highp vec2 lampEnd(highp float k, highp vec2 p, highp vec2 way, bool slide) {
     highp vec2 at = start;
     highp vec2 cell = floor(start);
     bool inWall = opaqueTile(k, cell);
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 8; i++) {
         highp vec2 border = cell + vec2(d.x > 0.0 ? 1.0 : 0.0, d.y > 0.0 ? 1.0 : 0.0);
         highp float tx = abs(d.x) > 0.00001 ? (border.x - at.x) / d.x : 2.0;
         highp float ty = abs(d.y) > 0.00001 ? (border.y - at.y) / d.y : 2.0;
