@@ -311,6 +311,9 @@ public class DreamObjectMovable : DreamObjectAtom {
                 _boundHeight = boundHeight;
                 UpdateSpriteBounds();
                 break;
+            case "contents":
+                Contents.Assign(value);
+                break;
             case "particles":
                 value.TryGetValueAsDreamObject<DreamObjectParticles>(out var particles);
 

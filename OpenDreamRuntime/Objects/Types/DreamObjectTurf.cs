@@ -138,14 +138,7 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
                 base.SetVar(varName, value);
                 break;
             case "contents":
-                Contents.Cut();
-
-                if (value.TryGetValueAsDreamList(out var valueList)) {
-                    foreach (DreamValue contentValue in valueList.EnumerateValues()) {
-                        Contents.AddValue(contentValue);
-                    }
-                }
-
+                Contents.Assign(value);
                 break;
             default:
                 base.SetVar(varName, value);

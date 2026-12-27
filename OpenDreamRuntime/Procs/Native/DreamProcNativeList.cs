@@ -255,7 +255,11 @@ namespace OpenDreamRuntime.Procs.Native {
                 return new DreamValue(0);
             }
 
-            return new DreamValue(ListRemove(list, bundle.Arguments) > 0 ? 1 : 0);
+            var removed = ListRemove(list, bundle.Arguments);
+            if (list is AtomContentsList) // BYOND gives 0 for these too
+                removed = 0;
+
+            return new DreamValue(removed > 0 ? 1 : 0);
         }
 
         [DreamProc("RemoveAll")]

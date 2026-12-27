@@ -2963,8 +2963,76 @@ public sealed class WorldContentsList(DreamObjectDefinition listDef, AtomManager
     }
 }
 
+/// <summary>The contents of a turf, area or movable. Adding and removing doesn't call Enter() or Exit().</summary>
+public abstract class AtomContentsList(DreamObjectDefinition listDef) : DreamList(listDef, 0) {
+    protected abstract void TakeOut(DreamObjectAtom atom);
+
+    /// <summary>Handles contents = value. A list replaces the contents, anything else just empties them.</summary>
+    public void Assign(DreamValue value) {
+        // Copy it first, it might be this same list
+        var values = value.TryGetValueAsIDreamList(out var list) ? list.CopyToArray() : Array.Empty<DreamValue>();
+        foreach (var item in values)
+            item.IncRef();
+
+        try {
+            Cut();
+            foreach (var item in values)
+                AddValue(item);
+        } finally {
+            foreach (var item in values)
+                item.DecRef();
+        }
+    }
+
+    public override void SetValue(DreamValue key, DreamValue value, bool allowGrowth = false) {
+        throw new DMException("Cannot set an index of a contents list");
+    }
+
+    public override void RemoveValue(DreamValue value) {
+        if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
+            TakeOut(atom);
+    }
+
+    // The index is ignored, contents have their own order
+    public override void Insert(int index, DreamValue value) {
+        AddValue(value);
+    }
+
+    public override void Swap(int index1, int index2) {
+        throw new DMException("Cannot swap items of a contents list");
+    }
+
+    public override void Resize(int size) {
+        if (size < 0 || size > GetLength())
+            throw new DMException($"Cannot set the length of a contents list to {size}");
+
+        Cut(size + 1);
+    }
+
+    public override void Cut(int start = 1, int end = 0) {
+        var values = CopyToArray();
+        start = Math.Max(start, 1);
+        if (end == 0 || end > values.Length + 1) end = values.Length + 1;
+        if (end <= start)
+            return;
+
+        // Moving one out can delete others, so hold a ref to each
+        var cut = values.AsSpan(start - 1, end - start);
+        foreach (var item in cut)
+            item.IncRef();
+
+        try {
+            foreach (var item in cut)
+                RemoveValue(item);
+        } finally {
+            foreach (var item in cut)
+                item.DecRef();
+        }
+    }
+}
+
 // turf.contents list
-public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectTurf turf) : DreamList(listDef, 0) {
+public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectTurf turf) : AtomContentsList(listDef) {
     private IDreamMapManager.Cell Cell => turf.Cell;
 
     public override DreamValue GetValue(DreamValue key) {
@@ -3020,10 +3088,6 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
             values[movables.Count + i] = new(covering[i]);
     }
 
-    public override void SetValue(DreamValue key, DreamValue value, bool allowGrowth = false) {
-        throw new DMException("Cannot set an index of turf contents list");
-    }
-
     public override void AddValue(DreamValue value) {
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
             throw new DMException($"Cannot add {value} to turf contents");
@@ -3031,13 +3095,10 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
         movable.SetLoc(Cell.Turf);
     }
 
-    public override void Cut(int start = 1, int end = 0) {
-        int movableCount = Cell.Movables.Count + 1;
-        if (end == 0 || end > movableCount) end = movableCount;
-
-        for (int i = start; i < end; i++) {
-            Cell.Movables[i - 1].SetLoc(null);
-        }
+    // Ignore movables that only overlap the turf
+    protected override void TakeOut(DreamObjectAtom atom) {
+        if (atom is DreamObjectMovable movable && movable.Loc == turf)
+            movable.SetLoc(null);
     }
 
     public override int GetLength() {
@@ -3065,7 +3126,7 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
 }
 
 // area.contents list
-public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectArea area) : DreamList(listDef, 0) {
+public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectArea area) : AtomContentsList(listDef) {
     public override DreamValue GetValue(DreamValue key) {
         if (!key.TryGetValueAsInteger(out var index))
             throw new DMException($"Invalid index into area contents list: {key}");
@@ -3110,26 +3171,19 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
         }
     }
 
-    public override void SetValue(DreamValue key, DreamValue value, bool allowGrowth = false) {
-        throw new DMException("Cannot set an index of area contents list");
-    }
-
     public override void AddValue(DreamValue value) {
-        if (!value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf))
+        if (value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf))
+            turf.Cell.Area = area;
+        else if (value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+            movable.SetLoc(area);
+        else
             throw new DMException($"Cannot add {value} to area contents");
-
-        turf.Cell.Area = area;
     }
 
-    public override void RemoveValue(DreamValue value) {
-        if (!value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf))
-            throw new DMException($"Cannot remove {value} from area contents");
-
-        turf.Cell.Area = DreamMapManager.DefaultArea;
-    }
-
-    public override void Cut(int start = 1, int end = 0) {
-        // TODO
+    // Only turfs can be removed from an area, along with their contents
+    protected override void TakeOut(DreamObjectAtom atom) {
+        if (atom is DreamObjectTurf turf && turf.Cell.Area == area)
+            turf.Cell.Area = DreamMapManager.DefaultArea;
     }
 
     public override int GetLength() {
@@ -3173,7 +3227,7 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
 }
 
 // mob.contents, obj.contents list
-public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObjectMovable owner) : DreamList(listDef, 0) {
+public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObjectMovable owner) : AtomContentsList(listDef) {
     public override DreamValue GetValue(DreamValue key) {
         if (!key.TryGetValueAsInteger(out var index))
             throw new DMException($"Invalid index into movable contents list: {key}");
@@ -3228,10 +3282,6 @@ public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObje
         return 0;
     }
 
-    public override void SetValue(DreamValue key, DreamValue value, bool allowGrowth = false) {
-        throw new DMException("Cannot set an index of movable contents list");
-    }
-
     public override void AddValue(DreamValue value) {
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var dreamObject))
             throw new DMException($"Cannot add {value} to movable contents");
@@ -3239,13 +3289,9 @@ public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObje
         dreamObject.SetLoc(owner);
     }
 
-    public override void RemoveValue(DreamValue value) {
-        if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
-            throw new DMException($"Cannot remove {value} from movable contents");
-        if (movable.Loc != owner)
-            return; // This object wasn't in our contents to begin with
-
-        movable.SetLoc(null);
+    protected override void TakeOut(DreamObjectAtom atom) {
+        if (atom is DreamObjectMovable movable && movable.Loc == owner)
+            movable.SetLoc(null);
     }
 
     public override bool ContainsValue(DreamValue value) {
@@ -3253,10 +3299,6 @@ public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObje
             return false;
 
         return dreamObject.Loc == owner;
-    }
-
-    public override void Cut(int start = 1, int end = 0) {
-        // TODO
     }
 
     public override int GetLength() {
