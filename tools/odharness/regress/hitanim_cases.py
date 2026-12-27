@@ -19,6 +19,65 @@ def _frame(p):
     return np.asarray(Image.open(files[-1]).convert("RGB"), dtype=np.int16)
 
 
+def run_hitsmooth(case, golden, odh, Probe, ProbeError, server_log):
+    """With Smooth rotations on, the map is drawn at a larger scale while something turned is in view. Items put on a table
+    and attacking mobs only turn for a moment, so those must not scale it up. Anything that stays turned or keeps turning
+    still has to. Counts frames, so a busy PC doesn't matter. HITSMOOTH_OLD=1 counts short turns too."""
+    p = Probe("odprobe", timeout=15)
+    fails = []
+
+    def act(name):
+        seen = len(re.findall(rf"HITANIM did {name}\b", server_log().read_text("utf-8", "replace")))
+        p.command(f"act {name}")
+        end = time.time() + 8
+        while time.time() < end:
+            if len(re.findall(rf"HITANIM did {name}\b", server_log().read_text("utf-8", "replace"))) > seen:
+                p.framewatch(5)
+                return
+            time.sleep(0.03)
+        fails.append(f"{case}: {name}: not done")
+
+    def scale(what, want, timeout=8.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            if (p.send("perf")["map_scale"] > 1) == want:
+                return
+            p.framewatch(2)
+        fails.append(f"{case}: {what}: the map was {'not ' if want else ''}drawn at scale")
+
+    try:
+        odh("scene", "hitanim", 1280, 1040, "--od-only", "--wait", 0, "--cvar", p.cvar)
+        p.wait_ready()
+        p.send("shortturns", "on" if os.environ.get("HITSMOOTH_OLD") else "off")
+        p.set_cvar("opendream.smooth_rotate", "true")
+        p.framewatch(20)
+        if p.send("perf")["viewport_scale"] < 2:
+            return [f"{case}: the window is too small for the map to be drawn at scale"]
+        for name in ("body", "vishit", "imagehit", "pick", "drop", "place"):
+            a, looks = p.send("perf")["scaled_frames"], p.send("status")["animated_looks"]
+            act(name)
+            n, looks = p.send("perf")["scaled_frames"] - a, p.send("status")["animated_looks"] - looks
+            print(f"  {case}: {name}: {looks} steps of the animation, {n} frames at scale")
+            if looks < 5 or n:
+                fails.append(f"{case}: {name}: {looks} steps of the animation drawn, {n} frames at scale, want 0")
+        if fails:
+            return fails
+        for name in ("turn", "spin"):
+            act(name)
+            scale(name, True)
+            act(name)
+            scale(name, False)
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.send("shortturns", "off")
+            p.set_cvar("opendream.smooth_rotate", "false")
+        except Exception:  # noqa: BLE001 - the client may be gone
+            pass
+    return fails
+
+
 def run_hitanim(case, golden, odh, Probe, ProbeError, server_log):
     """Each animation must only redraw its own sprites, without recalculating light or creating other atoms' icons, even
     though a pick up changes the turf's look. A turf that becomes a wall still has to update the light. The lunge moves

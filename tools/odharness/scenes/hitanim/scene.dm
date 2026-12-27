@@ -5,6 +5,9 @@
 //   imagehit   the same as an image in client.images (TGMC do_item_attack_animation)
 //   pick       the item flies from the floor to the player, in the turf's vis_contents (/tg/ do_pickup_animation)
 //   drop       the item slides in from the player (/tg/ do_drop_animation)
+//   place      the item slides from the player onto the table and turns upright (/tg/ transfer_item_to_turf)
+//   turn       the item on the floor turns by 30 degrees, or back
+//   spin       it turns until it's stopped
 //   wall       a floor tile of the view becomes a wall no one has seen yet, or a floor again
 // "later" starts a lunge after half a second, so a film can start first. -D AUTO plays them all in a loop.
 /world
@@ -116,6 +119,8 @@
 	plane = -4
 	var/mob/dummy/target
 	var/obj/tool/tool
+	var/spinning = FALSE
+	var/turned = FALSE
 
 /mob/player/Login()
 	..()
@@ -248,6 +253,28 @@
 			tool.transform = M
 			animate(tool, alpha = 255, pixel_y = 0, transform = matrix(), time = 3, easing = CUBIC_EASING)
 			sleep(5)
+		if("place")
+			tool.loc = locate(25, 20, 2)
+			tool.pixel_x = 37
+			tool.pixel_y = 0
+			tool.alpha = 0
+			var/matrix/M = matrix()
+			M.Turn(30)
+			M.Scale(0.7)
+			tool.transform = M
+			animate(tool, alpha = 255, pixel_x = 5, pixel_y = 3, transform = matrix(), time = 3, easing = CUBIC_EASING)
+			sleep(5)
+		if("turn")
+			turned = !turned
+			tool.transform = turned ? turn(matrix(), 30) : matrix()
+		if("spin")
+			spinning = !spinning
+			if(spinning)
+				animate(tool, transform = turn(matrix(), 120), time = 3, loop = -1)
+				animate(transform = turn(matrix(), 240), time = 3)
+				animate(transform = matrix(), time = 3)
+			else
+				animate(tool, transform = matrix(), time = 0)
 		if("wall")
 			var/turf/T = locate(23, 20, 2)
 			if(T.opacity)

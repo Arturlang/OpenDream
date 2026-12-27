@@ -10407,6 +10407,7 @@ CASES["holdanim"] = lambda case, golden: holdanim_cases.run_holdanim(case, golde
 CASES["stepanim"] = lambda case, golden: holdanim_cases.run_stepanim(case, golden, odh, Probe, ProbeError, server_log)
 import hitanim_cases  # noqa: E402
 CASES["hitanim"] = lambda case, golden: hitanim_cases.run_hitanim(case, golden, odh, Probe, ProbeError, server_log)
+CASES["hitsmooth"] = lambda case, golden: hitanim_cases.run_hitsmooth(case, golden, odh, Probe, ProbeError, server_log)
 import target_cases  # noqa: E402
 CASES["planefilters"] = lambda case, golden: target_cases.run_planefilters(case, golden, odh, Probe, ProbeError, server_log)
 CASES["atomtargets"] = lambda case, golden: target_cases.run_atomtargets(case, golden, odh, Probe, ProbeError, server_log)
