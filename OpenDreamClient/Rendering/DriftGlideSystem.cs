@@ -90,6 +90,8 @@ public sealed partial class DriftGlideSystem : EntitySystem {
     private readonly List<Glide> _glides = new();
     /// <summary>Drawn places of atoms before the states applied since the last frame moved them</summary>
     private readonly Dictionary<EntityUid, Vector2> _drawnBefore = new();
+    /// <summary>Speeds of drifts that changed grids since the last frame</summary>
+    private readonly Dictionary<EntityUid, float> _speedBefore = new();
     private EntityQuery<DreamDriftComponent> _driftQuery;
     private EntityQuery<DMISpriteComponent> _spriteQuery;
     private bool _ignoreMoveEvent;
@@ -165,6 +167,9 @@ public sealed partial class DriftGlideSystem : EntitySystem {
         var speedBefore = glide.EndedAt == null ? MathF.Max(glide.Vel.Length(), glide.HasBend ? glide.Then.Length() : 0) : 0;
         if (glide.FromWalk) { // Off a walk glide: the walk's speed is the speed before
             speedBefore = MathF.Max(speedBefore, glide.WalkSpeed);
+        } else if (fresh && _speedBefore.Remove(uid, out var drifted)) {
+            // Keep the drift's speed when it moves on or off a ship's deck
+            speedBefore = drifted;
         } else if (fresh) {
             // Its walk glide may have ended behind the server (late steps of a busy server): that walk's speed is the
             // speed before, so the gap is caught up from there (seen: a 2.5 tile jump onto the drift), not jumped
@@ -228,6 +233,8 @@ public sealed partial class DriftGlideSystem : EntitySystem {
             return;
 
         if (e.ParentChanged) {
+            if (glide.EndedAt == null)
+                _speedBefore[e.Sender] = MathF.Max(glide.Vel.Length(), glide.HasBend ? glide.Then.Length() : 0);
             _glides.Remove(glide);
             return;
         }
@@ -458,6 +465,7 @@ public sealed partial class DriftGlideSystem : EntitySystem {
 
     private void DrawFrame(float frameTime) {
         _drawnBefore.Clear();
+        _speedBefore.Clear();
         SamplePace();
         for (var i = _glides.Count - 1; i >= 0; i--) {
             var glide = _glides[i];
