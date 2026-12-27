@@ -70,13 +70,14 @@ public sealed partial class ServerVerbSystem : VerbSystem {
                     Name = verb.ArgumentNames![i],
                     Types = verb.ArgumentTypes[i],
                     ExcludesUsr = verb.ArgumentsExcludingUsr is { } excl && i < excl.Length && excl[i],
+                    Range = verb.ArgumentRanges is { } ranges && i < ranges.Length ? ranges[i] ?? VerbInfo.NoRange : VerbInfo.NoRange,
                     NotMenuTarget = verb.ArgumentsNotMenuTarget is { } nmt && i < nmt.Length && nmt[i]
                 };
             }
         }
 
         VerbAccessibility? verbAccessibility = verb.VerbSrc switch {
-            VerbSrc.View => VerbAccessibility.View, // TODO: Ranges on the view()/range() types
+            VerbSrc.View => VerbAccessibility.View,
             VerbSrc.InView => VerbAccessibility.InView,
             VerbSrc.OView => VerbAccessibility.OView,
             VerbSrc.InOView => VerbAccessibility.InOView,
@@ -120,6 +121,7 @@ public sealed partial class ServerVerbSystem : VerbSystem {
             HiddenAttribute = (verb.Attributes & ProcAttributes.Hidden) == ProcAttributes.Hidden,
             ShowInPopupAttribute = (verb.Attributes & ProcAttributes.HidePopupMenu) == 0,
             Accessibility = verbAccessibility.Value,
+            SrcRange = verb.VerbSrcRange ?? VerbInfo.NoRange,
             Arguments = verbArguments
         };
 
@@ -277,9 +279,45 @@ public sealed partial class ServerVerbSystem : VerbSystem {
                 return srcMovable.Loc == connection.Mob;
             case VerbAccessibility.UsrLoc:
                 return src == connection.Mob?.Loc;
+            case VerbAccessibility.View or VerbAccessibility.InView or VerbAccessibility.Range or VerbAccessibility.InRange:
+                return IsInRange(connection.Mob, src, verbInfo.SrcRange);
+            case VerbAccessibility.OView or VerbAccessibility.InOView or VerbAccessibility.ORange or VerbAccessibility.InORange:
+                return src != connection.Mob && (src as DreamObjectMovable)?.Loc != connection.Mob &&
+                       IsInRange(connection.Mob, src, verbInfo.SrcRange);
             default:
                 // TODO: All the other kinds
                 return true;
         }
     }
+
+    private bool IsInRange(DreamObjectMob? mob, DreamObject src, int range) {
+        if (range == VerbInfo.NoRange || mob == null || src is not DreamObjectAtom atom)
+            return true;
+
+        // In a locker the mob reaches only the locker and what's in there with it
+        var movable = src as DreamObjectMovable;
+        if (src == mob || movable?.Loc == mob)
+            return true;
+        if (mob.Loc is DreamObjectMovable holder)
+            return src == holder || movable?.Loc == holder;
+
+        var from = _atomManager.GetAtomPosition(mob);
+        var to = _atomManager.GetAtomPosition(atom);
+        if (from.Z != to.Z) // A ship and its surroundings can be on different levels
+            return from.Z != 0 && to.Z != 0;
+        if (Distance(from, to) <= range)
+            return true;
+
+        if (movable != null) {
+            foreach (var covered in movable.CoveredTurfs) {
+                if (Distance(from, (covered.X, covered.Y, covered.Z)) <= range)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static int Distance((int X, int Y, int Z) a, (int X, int Y, int Z) b) =>
+        Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
 }

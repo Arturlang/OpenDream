@@ -457,6 +457,7 @@ public sealed partial class HotReloader {
                 Bytecode = code,
                 IsVerb = proc.IsVerb,
                 VerbSrc = proc.VerbSrc,
+                VerbSrcRange = proc.VerbSrcRange,
                 VerbName = proc.VerbName,
                 VerbCategory = proc.VerbCategory,
                 VerbDesc = proc.VerbDesc,
@@ -498,6 +499,7 @@ public sealed partial class HotReloader {
             if (!reloader.Clean(live).AsSpan().SequenceEqual(c.Bytecode))
                 return false;
             if (live.Attributes != c.Attributes || live.IsVerb != c.IsVerb || live.VerbSrc != c.VerbSrc ||
+                live.VerbSrcRange != c.VerbSrcRange ||
                 live.VerbDesc != c.VerbDesc || live.Invisibility != c.Invisibility)
                 return false;
             if (live.VerbName != (c.VerbName ?? c.Name.Replace('_', ' ')))
@@ -521,6 +523,8 @@ public sealed partial class HotReloader {
                 if (live.ArgumentTypes != null && (DMValueType)live.ArgumentTypes[i] != args[i].Type)
                     return false;
                 if ((live.ArgumentsExcludingUsr?[i] ?? false) != args[i].ExcludesUsr)
+                    return false;
+                if (live.ArgumentRanges?[i] != args[i].Range)
                     return false;
                 if ((live.ArgumentsNotMenuTarget?[i] ?? false) != args[i].NotMenuTarget)
                     return false;

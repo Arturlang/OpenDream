@@ -44,6 +44,7 @@ internal partial class DMCodeTree {
                           proc.VerbCategory = parent.VerbCategory;
                           proc.VerbDesc = parent.VerbDesc;
                           proc.VerbSrc = parent.VerbSrc;
+                          proc.VerbSrcRange = parent.VerbSrcRange;
                       }
 
                       if (parent.IsFinal)

@@ -49,6 +49,14 @@ public class VerbSystem : EntitySystem {
         public VerbAccessibility Accessibility;
 
         /// <summary>
+        /// Max distance to the verb's src in tiles, <see cref="NoRange"/> for the whole view
+        /// <code>set src in view(1)</code>
+        /// </summary>
+        public int SrcRange;
+
+        public const int NoRange = -1;
+
+        /// <summary>
         /// The arguments of this verb
         /// </summary>
         public VerbArg[] Arguments;
@@ -89,6 +97,9 @@ public class VerbSystem : EntitySystem {
 
         /// <summary>The argument is "in oview()" or "in orange()": usr is not a choice</summary>
         public bool ExcludesUsr;
+
+        /// <summary>Max distance in tiles for an argument like "in view(1)", or <see cref="VerbInfo.NoRange"/></summary>
+        public int Range;
 
         /// <summary>The argument is "as anything": a right-click on an atom does not fill it</summary>
         public bool NotMenuTarget;

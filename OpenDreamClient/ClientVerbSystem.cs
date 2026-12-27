@@ -7,6 +7,8 @@ using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
 using Robust.Client.Player;
 using Robust.Shared.Asynchronous;
+using Robust.Shared.Map;
+using Robust.Shared.Map.Components;
 using Robust.Shared.Timing;
 
 namespace OpenDreamClient;
@@ -18,6 +20,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     [Dependency] private ITaskManager _taskManager = default!;
     [Dependency] private IOverlayManager _overlayManager = default!;
     [Dependency] private TransformSystem _transformSystem = default!;
+    [Dependency] private DreamLevelSystem _levelSystem = default!;
 
     private EntityQuery<DMISpriteComponent> _spriteQuery;
     private EntityQuery<DreamMobSightComponent> _sightQuery;
@@ -137,6 +140,21 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                             continue;
 
                         break;
+                    case VerbAccessibility.UsrLoc:
+                        if (mob == null || _transformSystem.GetParentUid(mob.Value) != entity)
+                            continue;
+
+                        break;
+                    case VerbAccessibility.View or VerbAccessibility.InView or VerbAccessibility.Range or VerbAccessibility.InRange:
+                        if (!IsInRange(mob, entity, verb.SrcRange, false))
+                            continue;
+
+                        break;
+                    case VerbAccessibility.OView or VerbAccessibility.InOView or VerbAccessibility.ORange or VerbAccessibility.InORange:
+                        if (!IsInRange(mob, entity, verb.SrcRange, true))
+                            continue;
+
+                        break;
                     // TODO: All the other kinds
                 }
 
@@ -157,6 +175,58 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
         return _playerManager.LocalEntity;
     }
+
+    /// <summary>Whether the entity is in range of the mob</summary>
+    /// <param name="leaveOutMob">Exclude the mob and its contents, like oview() and orange()</param>
+    private bool IsInRange(EntityUid? mob, EntityUid entity, int range, bool leaveOutMob) {
+        if (mob == null)
+            return true;
+
+        var parent = _transformSystem.GetParentUid(entity);
+        if (entity == mob || parent == mob)
+            return !leaveOutMob;
+        if (range == VerbInfo.NoRange)
+            return true;
+
+        // In a locker the mob reaches only the locker and what's in there with it
+        var mobParent = _transformSystem.GetParentUid(mob.Value);
+        if (!_entityManager.HasComponent<MapGridComponent>(mobParent))
+            return entity == mobParent || parent == mobParent;
+        if (!_entityManager.HasComponent<MapGridComponent>(parent)) // In something else
+            return false;
+
+        var from = _transformSystem.GetMapCoordinates(mob.Value);
+        var to = _transformSystem.GetMapCoordinates(entity);
+        if (from.MapId != to.MapId)
+            return false;
+
+        // A wide object is in range if any of its tiles is
+        var offset = to.Position - from.Position;
+        if (_spriteQuery.TryGetComponent(entity, out var sprite) && sprite.BoundSize is { X: > 0, Y: > 0 }) {
+            var first = (Vector2)sprite.BoundOffset / _interfaceManager.IconSize;
+            var last = first + (Vector2)sprite.BoundSize / _interfaceManager.IconSize - Vector2.One;
+            offset += Vector2.Clamp(-offset, first, Vector2.Max(first, last));
+        }
+
+        return IsInRange(offset, range);
+    }
+
+    /// <summary>Whether the turf is in range of the mob</summary>
+    private bool IsInRange(EntityUid? mob, ClientObjectReference turf, int range) {
+        if (mob == null || range == VerbInfo.NoRange ||
+            !_levelSystem.TryGetTurfGrid(turf.TurfX, turf.TurfY, turf.TurfZ, out var gridUid, out _))
+            return true;
+
+        if (!_entityManager.HasComponent<MapGridComponent>(_transformSystem.GetParentUid(mob.Value)))
+            return false;
+
+        var from = _transformSystem.GetMapCoordinates(mob.Value);
+        var to = _transformSystem.ToMapCoordinates(new EntityCoordinates(gridUid, new Vector2(turf.TurfX, turf.TurfY)));
+        return from.MapId == to.MapId && IsInRange(to.Position - from.Position, range);
+    }
+
+    private static bool IsInRange(Vector2 offset, int range) =>
+        MathF.Max(MathF.Abs(offset.X), MathF.Abs(offset.Y)) < range + 0.5f;
 
     /// <summary>The atoms in view, then the mob and what it holds if they are not in view: BYOND always offers those.</summary>
     private IEnumerable<EntityUid> VerbSources(HashSet<EntityUid> inView, EntityUid? mob) {
@@ -179,8 +249,23 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// </summary>
     /// <param name="target">The target of the verb</param>
     /// <returns>The ID, src, and information of every executable verb</returns>
-    public IEnumerable<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> GetExecutableVerbs(ClientObjectReference target) {
-        foreach (var verb in GetExecutableVerbs()) {
+    public IEnumerable<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> GetExecutableVerbs(ClientObjectReference target) =>
+        GetVerbsOn(target, GetExecutableVerbs());
+
+    /// <summary>Whether the right-click menu has a verb for the target</summary>
+    /// <param name="verbs">Result of <see cref="GetExecutableVerbs(bool)"/></param>
+    public bool HasMenuVerb(ClientObjectReference target, List<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> verbs) {
+        foreach (var verb in GetVerbsOn(target, verbs)) {
+            if (verb.VerbInfo.ShowInPopupAttribute)
+                return true;
+        }
+
+        return false;
+    }
+
+    private IEnumerable<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> GetVerbsOn(ClientObjectReference target,
+        IEnumerable<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> verbs) {
+        foreach (var verb in verbs) {
             DreamValueType? targetType = verb.VerbInfo.GetTargetType();
             if (targetType == null) {
                 // Verbs without a target but an "in view()/range()" accessibility will still show
@@ -194,9 +279,16 @@ public sealed partial class ClientVerbSystem : VerbSystem {
             }
 
             // "in oview()" and "in orange()" exclude usr
-            if (verb.VerbInfo.Arguments[0].ExcludesUsr && target.Type == ClientObjectReference.RefType.Entity &&
-                _entityManager.GetEntity(target.Entity) == GetMob())
+            var arg = verb.VerbInfo.Arguments[0];
+            if (target.Type == ClientObjectReference.RefType.Entity) {
+                var entityTarget = _entityManager.GetEntity(target.Entity);
+                if (arg.ExcludesUsr && entityTarget == GetMob())
+                    continue;
+                if (arg.Range != VerbInfo.NoRange && !IsInRange(GetMob(), entityTarget, arg.Range, arg.ExcludesUsr))
+                    continue;
+            } else if (target.Type == ClientObjectReference.RefType.Turf && !IsInRange(GetMob(), target, arg.Range)) {
                 continue;
+            }
 
             if (targetType == DreamValueType.Anything) {
                 yield return verb;

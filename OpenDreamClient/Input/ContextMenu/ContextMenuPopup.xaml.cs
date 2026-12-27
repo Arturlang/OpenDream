@@ -299,6 +299,11 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
             }
         }
 
+        // BYOND lists an atom only when a verb can be used on it
+        var verbs = new List<(int, ClientObjectReference, VerbSystem.VerbInfo)>(_verbSystem.GetExecutableVerbs());
+        bool HasVerb(ClientObjectReference target) =>
+            _configManager.GetCVar(OpenDreamCVars.DebugContextMenu) || _verbSystem.HasMenuVerb(target, verbs);
+
         var found = new List<(bool Held, float Plane, float Layer, int Order, ContextMenuItem Item)>();
         foreach (var (uid, drawn) in entities) {
             if (!_xformQuery.TryGetComponent(uid, out var transform)) // Has a transform
@@ -316,6 +321,8 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
             var reference = new ClientObjectReference(_entityManager.GetNetEntity(uid));
             var name = _appearanceSystem.GetNameUnformatted(reference);
             if (string.IsNullOrEmpty(name)) // BYOND does not list an atom with no name
+                continue;
+            if (!HasVerb(reference))
                 continue;
             var appearance = sprite.Icon.Appearance;
             found.Add((held, appearance?.Plane ?? 0, appearance?.Layer ?? 0, drawn, new ContextMenuItem(this, reference, name, sprite.Icon)));
@@ -335,25 +342,19 @@ internal sealed partial class ContextMenuPopup : Popup, Interface.Prompts.ITestT
                 sprite.Icon.Appearance?.MouseOpacity != MouseOpacity.Transparent) {
                 var reference = new ClientObjectReference(_entityManager.GetNetEntity(uid));
                 var name = _appearanceSystem.GetNameUnformatted(reference);
-                if (!string.IsNullOrEmpty(name)) // TGMC's full-screen click catcher has none
+                if (!string.IsNullOrEmpty(name) && HasVerb(reference)) // TGMC's full-screen click catcher has no name
                     ContextMenu.AddChild(new ContextMenuItem(this, reference, name, sprite.Icon));
             }
         }
 
         // Append the turf to the end of the context menu
         var turfUnderMouse = _mouseInputSystem.GetTurfUnderMouse(mapCoords, out var turfId)?.Atom;
-        if (turfUnderMouse is not null && turfId is not null) {
+        if (turfUnderMouse is not null && turfId is not null && HasVerb(turfUnderMouse.Value)) {
             var name = _appearanceSystem.GetNameUnformatted(turfUnderMouse.Value);
             var icon = _appearanceSystem.GetTurfIcon(turfId.Value);
 
             ContextMenu.AddChild(new ContextMenuItem(this, turfUnderMouse.Value, name, icon));
         }
-
-        //TODO filter entities by the valid verbs that exist on them
-        //they should only show up if there is a verb attached to usr which matches the filter in world syntax
-        //ie, obj|turf in world
-        //note that popup_menu = 0 overrides this behaviour, as does verb invisibility (urgh), and also hidden
-        //because BYOND sure loves redundancy
     }
 
     /// <summary>Logs why an atom is under the mouse. Only logs distant atoms unless "Log mouse map" is on.</summary>

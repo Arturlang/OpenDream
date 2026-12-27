@@ -16,6 +16,9 @@ public sealed class ProcDefinitionJson {
 
     public bool IsVerb { get; init; }
     public VerbSrc? VerbSrc { get; init; }
+
+    /// <summary>The number in "set src in view(1)"</summary>
+    public int? VerbSrcRange { get; init; }
     public string? VerbName { get; init; }
     public string? VerbCategory { get; init; }
     public string? VerbDesc { get; init; }
@@ -28,6 +31,9 @@ public struct ProcArgumentJson {
 
     /// <summary>The argument is "in oview()" or "in orange()": usr is not a choice</summary>
     public bool ExcludesUsr { get; init; }
+
+    /// <summary>The number in "in view(1)"</summary>
+    public int? Range { get; init; }
 
     /// <summary>The argument is "as anything": a right-click on an atom does not fill it</summary>
     public bool NotMenuTarget { get; init; }

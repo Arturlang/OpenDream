@@ -49,6 +49,9 @@ namespace OpenDreamRuntime {
         /// <summary>Per argument: "in oview()" or "in orange()", so usr is not a choice</summary>
         public bool[]? ArgumentsExcludingUsr;
 
+        /// <summary>Per argument: the number in "in view(1)"</summary>
+        public int?[]? ArgumentRanges;
+
         /// <summary>Per argument: "as anything", so a right-click on an atom does not fill it</summary>
         public bool[]? ArgumentsNotMenuTarget;
 
@@ -57,6 +60,10 @@ namespace OpenDreamRuntime {
         public readonly string? VerbDesc;
         public readonly string? VerbCategory = string.Empty;
         public readonly VerbSrc? VerbSrc;
+
+        /// <summary>The number in "set src in view(1)"</summary>
+        public int? VerbSrcRange;
+
         public readonly sbyte Invisibility;
 
         private readonly string? _verbName;

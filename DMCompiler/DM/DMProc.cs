@@ -75,6 +75,7 @@ internal sealed class DMProc {
     public readonly Dictionary<string, int> GlobalVariables = new();
 
     public VerbSrc? VerbSrc;
+    public int? VerbSrcRange; // The number in "set src in view(1)"
     public string? VerbName;
     public string? VerbCategory = string.Empty;
     public string? VerbDesc;
@@ -133,6 +134,9 @@ internal sealed class DMProc {
                 // "in oview(...)" and "in orange(...)" leave usr out: a verb's menu entry is not offered on usr
                 if (parameter.PossibleValues is DMASTProcCall { Callable: DMASTCallableProcIdentifier { Identifier: "oview" or "orange" } })
                     _parametersExcludingUsr.Add(parameter.Name);
+                if (parameter.PossibleValues is DMASTProcCall { Callable: DMASTCallableProcIdentifier { Identifier: "view" or "oview" or "range" or "orange" } } view &&
+                    GetViewRange(view) is { } range)
+                    _parameterRanges[parameter.Name] = range;
             }
 
             foreach (var statement in _astDefinition!.Body?.SetStatements ?? Array.Empty<DMASTProcStatementSet>()) {
@@ -231,6 +235,7 @@ internal sealed class DMProc {
                     Name = parameter.Name,
                     Type = argumentType.Type,
                     ExcludesUsr = _parametersExcludingUsr.Contains(parameter.Name),
+                    Range = _parameterRanges.TryGetValue(parameter.Name, out var range) ? range : null,
                     // Written "as anything": BYOND does not offer the verb on a clicked atom
                     NotMenuTarget = parameter.ExplicitValueType is { IsAnything: true }
                 });
@@ -250,6 +255,7 @@ internal sealed class DMProc {
 
             IsVerb = IsVerb,
             VerbSrc = VerbSrc,
+            VerbSrcRange = VerbSrcRange,
             VerbName = VerbName,
             VerbDesc = VerbDesc,
             Invisibility = Invisibility,
@@ -289,6 +295,17 @@ internal sealed class DMProc {
     }
 
     private readonly HashSet<string> _parametersExcludingUsr = new();
+    private readonly Dictionary<string, int> _parameterRanges = new();
+
+    /// <returns>The distance passed to view() or range(), null if it's missing or not a constant number</returns>
+    private static int? GetViewRange(DMASTProcCall view) {
+        foreach (var parameter in view.Parameters) {
+            if (parameter.Value is DMASTConstantInteger distance)
+                return distance.Value;
+        }
+
+        return null;
+    }
 
     public void AddParameter(string name, Location location, DMComplexValueType? valueType, DreamPath? type) {
         if (_parameters.ContainsKey(name)) {
@@ -304,6 +321,7 @@ internal sealed class DMProc {
         var attribute = statementSet.Attribute.ToLower();
 
         if(attribute == "src") {
+            VerbSrcRange = statementSet.Value is DMASTProcCall view ? GetViewRange(view) : null;
             // TODO: Would be much better if the parser was just more strict with the expression
             switch (statementSet.Value) {
                 case DMASTIdentifier {Identifier: "usr"}:
@@ -344,7 +362,6 @@ internal sealed class DMProc {
                         "'set src = world.contents' is unimplemented");
                     break;
                 case DMASTProcCall {Callable: DMASTCallableProcIdentifier {Identifier: { } viewType and ("view" or "oview")}}:
-                    // TODO: Ranges
                     if (statementSet.WasInKeyword)
                         VerbSrc = viewType == "view" ? VerbSrcEnum.InView : VerbSrcEnum.InOView;
                     else
@@ -352,7 +369,6 @@ internal sealed class DMProc {
                     break;
                 // range() and orange() are undocumented, but they work
                 case DMASTProcCall {Callable: DMASTCallableProcIdentifier {Identifier: { } viewType and ("range" or "orange")}}:
-                    // TODO: Ranges
                     if (statementSet.WasInKeyword)
                         VerbSrc = viewType == "range" ? VerbSrcEnum.InRange : VerbSrcEnum.InORange;
                     else

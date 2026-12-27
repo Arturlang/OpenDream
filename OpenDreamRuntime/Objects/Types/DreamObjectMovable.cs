@@ -476,6 +476,9 @@ public class DreamObjectMovable : DreamObjectAtom {
 
     public void UpdateCoveredTurfs() => UpdateCovering();
 
+    /// <summary>Turfs covered by the bounds, not counting loc</summary>
+    public IReadOnlyList<DreamObjectTurf> CoveredTurfs => _coveredTurfs ?? (IReadOnlyList<DreamObjectTurf>)Array.Empty<DreamObjectTurf>();
+
     private void ReleaseLocRef() {
         if (Deleting && !Deleted) {
             RefCount--;
