@@ -845,7 +845,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         SetFrameValues(filter, instance, renderSourceLookup);
 
         // Set even when false: a uniform not set keeps the last draw's value (a plane master's true)
-        if (filter.FilterType is "alpha" or "drop_shadow" or "outline" or "rays" or "ripple")
+        if (filter.FilterType is "alpha" or "bloom" or "drop_shadow" or "outline" or "rays" or "ripple")
             instance.SetParameter("premultiplied", false);
 
         _usedFilters.Add(filter);
