@@ -1827,6 +1827,7 @@ namespace OpenDreamRuntime.Procs {
 
                         if (arg.Key == "appearance") {
                             if (obj is not DreamObjectClient && atomManager.TryCreateAppearanceFor(obj, animateValue, out var look)) {
+                                atomManager.TakeUndrawnVars(obj, animateValue, look);
                                 appearance.CopyFrom(look);
                                 look.Dispose();
                             }

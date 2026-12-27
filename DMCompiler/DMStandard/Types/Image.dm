@@ -3,6 +3,7 @@
 
 	//note these values also need to be set in MutableAppearance.cs
 	var/alpha = 255
+	var/tmp/animate_movement = 1
 	var/tmp/appearance
 	var/appearance_flags = 0
 	var/blend_mode = 0
@@ -39,8 +40,9 @@
 	var/plane = FLOAT_PLANE
 	var/render_source
 	var/render_target
+	var/screen_loc
 	var/suffix
-	var/text = "i"
+	var/text
 	var/matrix/transform
 	var/list/underlays = null
 	var/tmp/list/verbs
@@ -53,6 +55,8 @@
 	var/dir = SOUTH
 	var/icon
 	var/icon_state
+	var/icon_w = 0
+	var/icon_z = 0
 
 	var/tmp/atom/loc
 

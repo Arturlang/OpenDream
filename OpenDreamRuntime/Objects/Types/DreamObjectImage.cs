@@ -108,6 +108,10 @@ public sealed class DreamObjectImage : DreamObject {
         if (icon.TryGetValueAsString(out var iconState)) { // Text is the icon_state, as for an overlay
             mutableAppearance = IsMutableAppearance ? MutableAppearance! : AtomManager.MustGetAppearance(this).ToMutable();
             mutableAppearance.IconState = iconState;
+        } else if (!IsMutableAppearance && (icon.TryGetValueAsDreamResource(out _) || icon.TryGetValueAsDreamObject<DreamObjectIcon>(out _))) {
+            // Images keep the rest of their type's appearance, mutable appearances don't
+            mutableAppearance = AtomManager.MustGetAppearance(this).ToMutable();
+            AtomManager.SetAppearanceVar(mutableAppearance, "icon", icon);
         } else if (icon.IsNull || !AtomManager.TryCreateAppearanceFrom(icon, out mutableAppearance)) {
             // Use a default appearance, but log a warning about it if icon wasn't null
             mutableAppearance = IsMutableAppearance ? MutableAppearance! : AtomManager.MustGetAppearance(this).ToMutable(); //object def appearance is created in the constructor
@@ -116,6 +120,8 @@ public sealed class DreamObjectImage : DreamObject {
                     .Warning($"Attempted to create an /image from {icon}. This is invalid and a default image was created instead.");
             else if (IsMutableAppearance)
                 mutableAppearance.Plane = 0; // BYOND 516: new /mutable_appearance() is on plane 0, not FLOAT_PLANE
+        } else {
+            AtomManager.TakeUndrawnVars(this, icon, mutableAppearance, all: true);
         }
 
         mutableAppearance.VisContents.Clear(); // Not copied, as in BYOND
@@ -170,6 +176,13 @@ public sealed class DreamObjectImage : DreamObject {
                 Filters.IncRef();
                 value = new(Filters);
                 return true;
+            case "appearance":
+                var appearanceCopy = IsMutableAppearance
+                    ? MutableAppearance.GetCopy(MutableAppearance!)
+                    : AtomManager.MustGetAppearance(this).ToMutable();
+                appearanceCopy.UndrawnVars = AtomManager.GetUndrawnVars(this);
+                value = new(appearanceCopy);
+                return true;
             case "override": // Kept on the appearance, not a var of the object
                 var overrides = IsMutableAppearance ? MutableAppearance!.Override : AtomManager.MustGetAppearance(this).Override;
                 value = overrides ? DreamValue.True : DreamValue.False;
@@ -192,10 +205,15 @@ public sealed class DreamObjectImage : DreamObject {
 
     protected override void SetVar(string varName, DreamValue value) {
         switch (varName) {
+            case "density":
+                // density is always 1 or 0
+                base.SetVar(varName, value.IsTruthy() ? DreamValue.True : DreamValue.False);
+                break;
             case "appearance": // Appearance var is mutable, don't use AtomManager.SetAppearanceVar()
                 if (!AtomManager.TryCreateAppearanceFor(this, value, out var newAppearance))
                     return; // Ignore attempts to set an invalid appearance
 
+                AtomManager.TakeUndrawnVars(this, value, newAppearance);
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();
                 break;

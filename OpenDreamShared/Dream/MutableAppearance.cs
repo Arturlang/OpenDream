@@ -34,6 +34,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
     // dir was assigned in DM. BYOND then stores dir 0 when this becomes an overlay that turns with its parent.
     // Part of equality (BYOND keeps the two apart) but not sent to clients.
     [ViewVariables] public bool DirAssigned;
+    [ViewVariables] public UndrawnVars? UndrawnVars; // Null for the defaults
     [ViewVariables] public Vector2i PixelOffset;  // pixel_x and pixel_y
     [ViewVariables] public Vector2i PixelOffset2; // pixel_w and pixel_z
     [ViewVariables] public Vector2i IconOffset;   // icon_w and icon_z
@@ -130,6 +131,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         Direction = appearance.Direction;
         InheritsDirection = appearance.InheritsDirection;
         DirAssigned = appearance.DirAssigned;
+        UndrawnVars = appearance.UndrawnVars;
         PixelOffset = appearance.PixelOffset;
         PixelOffset2 = appearance.PixelOffset2;
         IconOffset = appearance.IconOffset;
@@ -189,6 +191,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         if (appearance.Direction != Direction) return false;
         if (appearance.InheritsDirection != InheritsDirection) return false;
         if (appearance.DirAssigned != DirAssigned) return false;
+        if (appearance.UndrawnVars != UndrawnVars) return false;
         if (appearance.PixelOffset != PixelOffset) return false;
         if (appearance.PixelOffset2 != PixelOffset2) return false;
         if (appearance.IconOffset != IconOffset) return false;
@@ -291,6 +294,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         hashCode.Add(Direction);
         hashCode.Add(InheritsDirection);
         hashCode.Add(DirAssigned);
+        hashCode.Add(UndrawnVars);
         hashCode.Add(PixelOffset);
         hashCode.Add(PixelOffset2);
         hashCode.Add(IconOffset);

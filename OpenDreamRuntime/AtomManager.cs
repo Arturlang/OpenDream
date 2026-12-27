@@ -87,6 +87,7 @@ public sealed partial class AtomManager {
 
     private readonly Dictionary<EntityUid, DreamObjectMovable> _entityToAtom = new();
     private readonly Dictionary<DreamObjectDefinition, MutableAppearance> _definitionAppearanceCache = new();
+    private readonly Dictionary<DreamObjectDefinition, UndrawnVars?> _definitionUndrawnVars = new();
     // The shared appearance of each type's default. The strong reference keeps it registered.
     private readonly Dictionary<DreamObjectDefinition, ImmutableAppearance> _definitionSharedAppearance = new();
     private readonly Dictionary<DreamObjectDefinition, AtomMouseEvents> _enabledMouseEvents = new();
@@ -475,6 +476,27 @@ public sealed partial class AtomManager {
                 return true;
             case "override":
                 value = appearance.Override ? DreamValue.True : DreamValue.False;
+                return true;
+            case "density":
+                value = (appearance.UndrawnVars ?? UndrawnVars.Default).Density ? DreamValue.True : DreamValue.False;
+                return true;
+            case "luminosity":
+                value = new((appearance.UndrawnVars ?? UndrawnVars.Default).Luminosity);
+                return true;
+            case "infra_luminosity":
+                value = new((appearance.UndrawnVars ?? UndrawnVars.Default).InfraLuminosity);
+                return true;
+            case "gender":
+                value = TextOrNull((appearance.UndrawnVars ?? UndrawnVars.Default).Gender);
+                return true;
+            case "suffix":
+                value = TextOrNull(appearance.UndrawnVars?.Suffix);
+                return true;
+            case "text":
+                value = TextOrNull(appearance.UndrawnVars?.Text);
+                return true;
+            case "screen_loc":
+                value = TextOrNull(appearance.UndrawnVars?.ScreenLoc);
                 return true;
             case "filters":
                 value = new(new DreamAppearanceFilterList(_objectTree, appearance.Filters));
@@ -938,6 +960,97 @@ public sealed partial class AtomManager {
         AppearanceSystem?.StopAnimation(entity, turfId, tag, turfPos);
     }
 
+    private static DreamValue TextOrNull(string? text) => text != null ? new(text) : DreamValue.Null;
+
+    /// <summary>The atom or image's density, gender and so on. Null if they're all default.</summary>
+    public UndrawnVars? GetUndrawnVars(DreamObject atom) {
+        var typeVars = GetUndrawnVars(atom.ObjectDefinition);
+        var (density, luminosity, infraLuminosity, gender, suffix, text, screenLoc) = typeVars ?? UndrawnVars.Default;
+
+        if (atom.TryGetVariable("density", out var densityVar))
+            density = densityVar.IsTruthy();
+        if (atom.TryGetVariable("luminosity", out var luminosityVar))
+            luminosityVar.TryGetValueAsFloat(out luminosity);
+        if (atom.TryGetVariable("infra_luminosity", out var infraVar))
+            infraVar.TryGetValueAsFloat(out infraLuminosity);
+        if (atom.TryGetVariable("gender", out var genderVar))
+            genderVar.TryGetValueAsString(out gender);
+        if (atom.TryGetVariable("suffix", out var suffixVar))
+            suffixVar.TryGetValueAsString(out suffix);
+        if (atom.TryGetVariable("text", out var textVar))
+            textVar.TryGetValueAsString(out text);
+        if (atom.TryGetVariable("screen_loc", out var screenLocVar))
+            screenLocVar.TryGetValueAsString(out screenLoc);
+
+        // Most still have their type's values
+        var vars = typeVars ?? UndrawnVars.Default;
+        if (vars.Density == density && vars.Luminosity.Equals(luminosity) && vars.InfraLuminosity.Equals(infraLuminosity) &&
+            vars.Gender == gender && vars.Suffix == suffix && vars.Text == text && vars.ScreenLoc == screenLoc)
+            return typeVars;
+
+        vars = new(density, luminosity, infraLuminosity, gender, suffix, text, screenLoc);
+        return vars == UndrawnVars.Default ? null : vars;
+    }
+
+    private UndrawnVars? GetUndrawnVars(DreamObjectDefinition def) {
+        if (_definitionUndrawnVars.TryGetValue(def, out var vars))
+            return vars;
+
+        def.TryGetVariable("density", out var density);
+        def.TryGetVariable("luminosity", out var luminosityVar);
+        def.TryGetVariable("infra_luminosity", out var infraVar);
+        def.TryGetVariable("gender", out var genderVar);
+        def.TryGetVariable("suffix", out var suffixVar);
+        def.TryGetVariable("text", out var textVar);
+        def.TryGetVariable("screen_loc", out var screenLocVar);
+        luminosityVar.TryGetValueAsFloat(out var luminosity);
+        infraVar.TryGetValueAsFloat(out var infraLuminosity);
+        genderVar.TryGetValueAsString(out var gender);
+        suffixVar.TryGetValueAsString(out var suffix);
+        textVar.TryGetValueAsString(out var text);
+        screenLocVar.TryGetValueAsString(out var screenLoc);
+
+        vars = new(density.IsTruthy(), luminosity, infraLuminosity, gender, suffix, text, screenLoc);
+        if (vars == UndrawnVars.Default)
+            vars = null;
+        _definitionUndrawnVars.Add(def, vars);
+        return vars;
+    }
+
+    /// <summary>
+    /// Applies an appearance's density, gender and so on to an atom or image. Atoms only get density and screen_loc
+    /// from a /mutable_appearance object, while images get screen_loc from anything.
+    /// </summary>
+    public void TakeUndrawnVars(DreamObject atom, DreamValue from, MutableAppearance appearance, bool all = false) {
+        var vars = appearance.UndrawnVars;
+        appearance.UndrawnVars = null; // The object's own vars hold these now
+
+        var old = GetUndrawnVars(atom);
+        if (vars == old)
+            return;
+
+        vars ??= UndrawnVars.Default;
+        old ??= UndrawnVars.Default;
+        var image = atom as DreamObjectImage;
+        var takesAll = all || image is { IsMutableAppearance: true } ||
+                       (from.TryGetValueAsDreamObject<DreamObjectImage>(out var source) && source.IsMutableAppearance);
+
+        if (takesAll && vars.Density != old.Density)
+            atom.SetVariable("density", vars.Density ? DreamValue.True : DreamValue.False);
+        if ((takesAll || image != null) && vars.ScreenLoc != old.ScreenLoc && atom is DreamObjectImage or DreamObjectMovable)
+            atom.SetVariable("screen_loc", TextOrNull(vars.ScreenLoc));
+        if (!vars.Luminosity.Equals(old.Luminosity))
+            atom.SetVariable("luminosity", new(vars.Luminosity));
+        if (!vars.InfraLuminosity.Equals(old.InfraLuminosity))
+            atom.SetVariable("infra_luminosity", new(vars.InfraLuminosity));
+        if (vars.Gender != old.Gender)
+            atom.SetVariable("gender", TextOrNull(vars.Gender));
+        if (vars.Suffix != old.Suffix)
+            atom.SetVariable("suffix", TextOrNull(vars.Suffix));
+        if (vars.Text != old.Text)
+            atom.SetVariable("text", TextOrNull(vars.Text));
+    }
+
     public bool TryCreateAppearanceFrom(DreamValue value, [NotNullWhen(true)] out MutableAppearance? appearance) {
         if (value.TryGetValueAsAppearance(out var copyFromAppearance)) {
             appearance = MutableAppearance.GetCopy(copyFromAppearance);
@@ -952,16 +1065,19 @@ public sealed partial class AtomManager {
             appearance = copyFromImage is { IsMutableAppearance: true, MutableAppearance: { } mutable }
                 ? MutableAppearance.GetCopy(mutable)
                 : MustGetAppearance(copyFromImage).ToMutable();
+            appearance.UndrawnVars = GetUndrawnVars(copyFromImage);
             return true;
         }
 
         if (value.TryGetValueAsType(out var copyFromType)) {
             appearance = MutableAppearance.GetCopy(GetAppearanceFromDefinition(copyFromType.ObjectDefinition));
+            appearance.UndrawnVars = GetUndrawnVars(copyFromType.ObjectDefinition);
             return true;
         }
 
         if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var copyFromAtom)) {
             appearance = MustGetAppearance(copyFromAtom).ToMutable();
+            appearance.UndrawnVars = GetUndrawnVars(copyFromAtom);
             return true;
         }
 
@@ -978,8 +1094,17 @@ public sealed partial class AtomManager {
 
     /// <summary>Creates the appearance the atom or image has after setting its appearance to this value</summary>
     public bool TryCreateAppearanceFor(DreamObject atom, DreamValue value, [NotNullWhen(true)] out MutableAppearance? appearance) {
-        if (!TryCreateAppearanceFrom(value, out appearance))
-            return false;
+        if (value.TryGetValueAsString(out var iconState)) { // Text is the icon_state, as for an overlay
+            appearance = MutableAppearance.Get();
+            appearance.IconState = iconState;
+        } else if (!TryCreateAppearanceFrom(value, out appearance)) {
+            if (atom is not DreamObjectImage { IsMutableAppearance: true })
+                return false;
+
+            // Anything else resets it to a blank /mutable_appearance
+            appearance = MutableAppearance.Get();
+            appearance.Plane = 0;
+        }
 
         appearance.VisContents.Clear();
         if (atom is DreamObjectImage { IsMutableAppearance: true }) // The dir is copied too
@@ -989,16 +1114,13 @@ public sealed partial class AtomManager {
         var old = MustGetAppearance(atom);
         appearance.VisContents.AddRange(old.VisContents);
 
-        // BYOND 516: the dir and an atom's verbs are kept, except from a /mutable_appearance object
+        // BYOND 516 keeps the dir and verbs unless it's set from a /mutable_appearance object
         if (value.TryGetValueAsDreamObject<DreamObjectImage>(out var source) && source.IsMutableAppearance)
             return true;
 
         appearance.Direction = old.Direction;
-        if (atom is not DreamObjectImage) {
-            appearance.Verbs.Clear();
-            appearance.Verbs.AddRange(old.Verbs);
-        }
-
+        appearance.Verbs.Clear();
+        appearance.Verbs.AddRange(old.Verbs);
         return true;
     }
 
@@ -1161,6 +1283,7 @@ public sealed partial class AtomManager {
     public void HotReloadClearCaches() {
         _enabledMouseEvents.Clear();
         _definitionAppearanceCache.Clear();
+        _definitionUndrawnVars.Clear();
     }
 
     public AtomMouseEvents GetEnabledMouseEvents(DreamObjectDefinition def) {

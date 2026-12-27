@@ -123,6 +123,7 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 return true;
             case "appearance":
                 var appearanceCopy = AtomManager.MustGetAppearance(this).ToMutable();
+                appearanceCopy.UndrawnVars = AtomManager.GetUndrawnVars(this);
 
                 value = new(appearanceCopy);
                 return true;
@@ -183,6 +184,7 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 if (!AtomManager.TryCreateAppearanceFor(this, value, out var newAppearance))
                     return; // Ignore attempts to set an invalid appearance
 
+                AtomManager.TakeUndrawnVars(this, value, newAppearance);
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();
                 break;
