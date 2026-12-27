@@ -2929,7 +2929,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var turfKept = false;
         if (MissWhyOn && flick != null)
             NoteMiss("turf", "not kept: flick", turfIcon.Appearance);
-        if (flick != null || !TryKeptTurf(turfIcon, turfKey, turfCoords, turfPosition, seeVis, out turfCacheable)) {
+        if (TurfInvisible(turfIcon, seeVis)) {
+            AddInvisibleTurf(turfIcon, turfPosition, turfCoords, seeVis);
+            bakeProbe = false;
+        } else if (flick != null || !TryKeptTurf(turfIcon, turfKey, turfCoords, turfPosition, seeVis, out turfCacheable)) {
             var visTurfsAt = VisTurfsDrawn;
             ProcessIconComponents(turfIcon, turfPosition, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis, turfCoords: _hiddenTile ? null : turfCoords, flick: flick);
             if (_hiddenTile)
@@ -4536,6 +4539,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
     }
 
+    // Doesn't apply to turfs in another atom's vis_contents, BYOND always draws those
+    private static bool TurfInvisible(DreamIcon turfIcon, sbyte seeVis) => turfIcon.Appearance?.Invisibility > seeVis;
+
+    /// <summary>Only draws the client images of a turf that's hidden by see_invisible</summary>
+    private void AddInvisibleTurf(DreamIcon turfIcon, Vector2 position, Vector3 turfCoords, sbyte seeVis) {
+        if (_hiddenTile || !_imagesSystem.TryGetClientImages(EntityUid.Invalid, turfCoords, out _))
+            return;
+
+        var tValue = 0;
+        ProcessIconComponents(turfIcon, position, EntityUid.Invalid, false, ref tValue, _spriteContainer, seeVis,
+            turfCoords: turfCoords, imagesOnly: true);
+    }
+
     // The sprites are placed in the grid's own tiles, so the ones of the last frame stay good while the grid moves
     /// <returns>Whether its sprites are in the kept list</returns>
     private bool AddOtherGridTurf(DreamIcon turfIcon, (EntityUid, Vector2i Tile, int Z) key, Vector3 turfCoords, Vector2 position, sbyte seeVis) {
@@ -4545,6 +4561,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var visTurfsAt = VisTurfsDrawn;
         var cacheable = false;
         _listTurf = key.Tile;
+        if (TurfInvisible(turfIcon, seeVis)) {
+            AddInvisibleTurf(turfIcon, position, turfCoords, seeVis);
+            return false;
+        }
+
         if (ShipCuts && flick == null && TryKeptTurf(turfIcon, key, turfCoords, position, seeVis, out cacheable)) {
             if (SpriteCacheVerify)
                 VerifyKeptTurf(turfIcon, first, position, turfCoords, seeVis);

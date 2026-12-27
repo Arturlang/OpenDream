@@ -138,6 +138,11 @@ internal sealed partial class DreamViewOverlay {
             }
 
             var icon = TurfIconToDraw(tilePos, eyeZ, (uint)tileRef.Tile.TypeId);
+            if (TurfInvisible(icon, seeVis)) {
+                NoteTileWhy("tile invisible");
+                continue;
+            }
+
             var position = ToView(_mapSystem.GridTileToWorld(gridUid, grid, tilePos).Position) - Vector2.One;
             if (!LookBakes(icon, tilePos, position, coords, seeVis)) {
                 NoteTileWhy("tile look");
