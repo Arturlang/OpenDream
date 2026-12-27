@@ -3,13 +3,26 @@ normal. Frames around such a gap are ignored, and the case films again until it 
 earlier films still count."""
 FRAME_GAP = 100  # ms between two client frames that counts as a gap. Server hitches don't cause these
 SETTLE = 200     # ms to ignore after a gap
+LATE = 150       # ms without a new server tick that counts as a late server
 FILMS = 6        # max number of films
 ENOUGH = 0.75    # fraction of a film's length that has to be valid
 
 
-def judged(times):
-    """For each frame: False from the last frame before a gap in the client's frames until SETTLE after it"""
+def judged(times, ticks=None):
+    """Whether each frame is valid. Invalid from the last frame before a gap until SETTLE after it. If the last server tick
+    of each frame is passed, late ticks count as gaps too."""
     ok, until = [True] * len(times), None
+    if ticks:
+        new = 0
+        for i in range(1, len(times)):
+            if ticks[i] != ticks[i - 1]:
+                if times[i] - times[new] > LATE:
+                    ok[new:i] = [t < times[new] + FRAME_GAP / 2 for t in times[new:i]]
+                    until = times[i] + SETTLE
+                new = i
+            if until is not None and times[i] < until:
+                ok[i] = False
+        until = None
     for i in range(1, len(times)):
         if times[i] - times[i - 1] > FRAME_GAP:
             ok[i - 1] = False

@@ -16,6 +16,8 @@ import json
 import os
 from pathlib import Path
 
+from held import films, judged
+
 OUT = Path(__file__).resolve().parent.parent / "out" / "walkhitch"
 # y: (name, step delay ticks)
 ROWS = {4: ("npc 2 ticks", 2), 6: ("npc 3 ticks", 3), 8: ("own mob 3 ticks", 3), 10: ("npc 4 ticks", 4), 12: ("npc 1 tick", 1)}
@@ -30,9 +32,10 @@ def metrics(pts, top):
     gaps = sorted(b[0] - a[0] for a, b in zip(pts, pts[1:]) if b[0] > a[0])
     frame = gaps[len(gaps) // 2] / 1000 if gaps else 0
     back = spike = 0.0
-    for (t0, x0), (t1, x1) in zip(pts, pts[1:]):
+    ok = judged([p[0] for p in pts])
+    for (t0, x0), (t1, x1), a_ok, b_ok in zip(pts, pts[1:], ok, ok[1:]):
         dx = x1 - x0
-        if dx < -3 or x0 < 2.01:  # put back at the start, or the first step from there
+        if not (a_ok and b_ok) or dx < -3 or x0 < 2.01:  # reset to the start, or the first step after that
             continue
         back = max(back, -dx * 32)
         dt = max((t1 - t0) / 1000, frame / 2)
@@ -48,7 +51,7 @@ def metrics(pts, top):
         if j >= len(pts):
             break
         dx = pts[j][1] - pts[i][1]
-        if dx < 0 or pts[i][1] < 2.01:
+        if not (ok[i] and ok[j]) or dx < 0 or pts[i][1] < 2.01:
             continue
         if dx / ((pts[j][0] - pts[i][0]) / 1000) > 1.05 * top:
             spans.append((pts[i][0], pts[j][0]))
@@ -75,12 +78,25 @@ def frame_rows(reply, clock_index):
     return [[r[clock_index]] + r[1:] for r in rows]
 
 
+def worst(old, new):
+    """The highest value of each number over all films of a label"""
+    return tuple(map(max, old, new)) if old and new else old or new
+
+
 def film(p, label, lines, results):
+    """Films until there are enough valid frames (held.py). Returns None or why there weren't."""
+    short = films(lambda n: film_mobs(p, label, lines, results, n), FILM_MS)
+    return short or films(lambda n: film_camera(p, label, lines, results, n), FILM_MS)
+
+
+def film_mobs(p, label, lines, results, n):
+    whole, label = label, label + (f", film {n + 1}" if n else "")
     reply = p.send("track", "bullet|mob", FILM_MS, "xy")
     tag = label.replace(" ", "_").replace(",", "")
     (OUT / f"raw_{tag}.json").write_text(json.dumps(reply), "utf-8")
     paths = {}
-    for row in frame_rows(reply, None):
+    frames = frame_rows(reply, None)
+    for row in frames:
         for _nid, wx, wy, px, py in row[1:]:
             y = round(wy + py / 32)
             if y in ROWS:
@@ -89,24 +105,31 @@ def film(p, label, lines, results):
         name, delay = ROWS[y]
         if y not in paths:
             lines.append(f"{label}: {name}: not seen")
-            results[(label, name)] = None
+            results.setdefault((whole, name), None)
             continue
         res = metrics(paths[y], 20 / delay)
-        results[(label, name)] = res
+        results[(whole, name)] = worst(results.get((whole, name)), res)
         lines.append(f"{label}: {name}: back {res[0]:.2f} px, top frame {res[1]:.2f} x, catch-up {res[2]:.0f} ms")
         with open(OUT / f"path_{tag}_y{y}.txt", "w", encoding="utf-8") as f:
             f.write("\n".join(f"{t} {x:.4f}" for t, x in paths[y]))
-    # The camera: the eye's drawn place, and how far its mob was drawn behind the server's place
+    return [r[0] for r in frames]
+
+
+def film_camera(p, label, lines, results, n):
+    """The eye's drawn position, and how far its mob was drawn behind the server's position"""
+    whole, label = label, label + (f", film {n + 1}" if n else "")
+    tag = label.replace(" ", "_").replace(",", "")
     reply = p.send("track", "-", FILM_MS, "eye")
     rows = frame_rows(reply, 15)
     pts = [(r[0], r[3]) for r in rows]
     lag = max((r[7] - r[5] for r in rows if r[7] is not None and r[5] is not None and abs(r[7] - r[5]) < 3), default=0)
     res = metrics(pts, 20 / 3) + (lag,)
-    results[(label, "camera")] = res
+    results[(whole, "camera")] = worst(results.get((whole, "camera")), res)
     lines.append(f"{label}: camera: back {res[0]:.2f} px, top frame {res[1]:.2f} x, catch-up {res[2]:.0f} ms, "
                  f"most behind its server place {lag:.2f} tiles")
     with open(OUT / f"path_{tag}_eye.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(f"{r[0]} {r[3]:.4f} {r[5]:.4f} {r[7]:.4f}" for r in rows))
+    return [r[0] for r in rows]
 
 
 def run_walkhitch(case, golden, odh, Probe, ProbeError):
@@ -130,11 +153,13 @@ def run_walkhitch(case, golden, odh, Probe, ProbeError):
                 p.command(f"setfps {fps}")
                 label = f"{fps} fps, " + (f"hitches {ms} ms" if ms else "no hitch")
                 before = p.send("status").get("walk_late_steps", 0)
-                film(p, label, lines, results)
+                short = film(p, label, lines, results)
                 # On time (no hitch, a PC not loaded by other runs) this is 0: the glide is as before the late rule
                 lines.append(f"{label}: steps glided by the late rule {p.send('status').get('walk_late_steps', 0) - before}")
                 if not ms:
                     continue
+                if short:
+                    fails.append(f"{case}: {label}: {short}")
                 for (lab, name), res in results.items():
                     if lab != label:
                         continue
@@ -167,7 +192,10 @@ def diag_metrics(pts, straight):
     gaps = sorted(b[0] - a[0] for a, b in zip(pts, pts[1:]) if b[0] > a[0])
     frame = gaps[len(gaps) // 2] / 1000 if gaps else 0
     top, where, still, still_at = 0.0, None, 0, []
+    ok = judged([p[0] for p in pts])
     for i in range(1, len(pts) - 2):
+        if not all(ok[i - 1:i + 3]):
+            continue
         p, a, b, c = pts[i - 1], pts[i], pts[i + 1], pts[i + 2]
         if any(abs(q[k] - r[k]) > 1.5 for q, r in ((p, a), (a, b), (b, c)) for k in (1, 2)):
             continue  # put back at the start
@@ -197,19 +225,25 @@ def run_diagwalk(case, golden, odh, Probe, ProbeError):
         p.wait_ready()
         for fps in DIAG_FPS:
             p.command(f"setfps {fps}")
-            label = f"{fps} fps"
-            reply = p.send("track", "-", DIAG_FILM_MS, "eye")
-            rows = frame_rows(reply, 15)
-            (DIAG_OUT / f"rows_{fps}.json").write_text(json.dumps(rows), "utf-8")
-            for name, ix, iy in (("mob", 5, 6), ("camera", 3, 4)):
-                pts = [(r[0], r[ix], r[iy]) for r in rows]
-                top, where, still, still_at = diag_metrics(pts, 20 / 3)
-                lines.append(f"{label}: {name}: top frame on an axis {top:.2f} x the straight walk at {where}, "
-                             f"still frames {still} at {still_at[:6]}")
-                if top > MAX_SPIKE:
-                    fails.append(f"{case}: {label}: {name}: a frame at {top:.2f} x the straight walk")
-                if still > DIAG_MAX_STILL:
-                    fails.append(f"{case}: {label}: {name}: {still} still frames on an axis at a switch")
+
+            def take(n):
+                label = f"{fps} fps" + (f", film {n + 1}" if n else "")
+                rows = frame_rows(p.send("track", "-", DIAG_FILM_MS, "eye"), 15)
+                (DIAG_OUT / f"rows_{fps}{f'_{n + 1}' if n else ''}.json").write_text(json.dumps(rows), "utf-8")
+                for name, ix, iy in (("mob", 5, 6), ("camera", 3, 4)):
+                    pts = [(r[0], r[ix], r[iy]) for r in rows]
+                    top, where, still, still_at = diag_metrics(pts, 20 / 3)
+                    lines.append(f"{label}: {name}: top frame on an axis {top:.2f} x the straight walk at {where}, "
+                                 f"still frames {still} at {still_at[:6]}")
+                    if top > MAX_SPIKE:
+                        fails.append(f"{case}: {label}: {name}: a frame at {top:.2f} x the straight walk")
+                    if still > DIAG_MAX_STILL:
+                        fails.append(f"{case}: {label}: {name}: {still} still frames on an axis at a switch")
+                return [r[0] for r in rows]
+
+            short = films(take, DIAG_FILM_MS)
+            if short:
+                fails.append(f"{case}: {fps} fps: {short}")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     for line in lines:

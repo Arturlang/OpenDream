@@ -17,6 +17,8 @@ import os
 import time
 from pathlib import Path
 
+from held import FILMS, gaps, judged, too_busy
+
 OUT = Path(__file__).resolve().parent.parent / "out" / "driftfilm"
 # y: (name, walk delay ticks, tg force or 0, wall x)
 ROWS = {3: ("walk f1", 4, 1, 16), 5: ("run f1", 2, 1, 16), 7: ("walk f5", 4, 5, 22), 9: ("walk f25", 4, 25, 28),
@@ -28,25 +30,10 @@ MAX_BACK = 1.0       # px
 MAX_SPIKE = 1.6      # frame speed / top speed
 MAX_EXTRA_STALLS = 2
 PLAIN_HITCH_SPIKE = 1.35  # plain walks in the server hitch film
-FRAME_GAP = 100      # ms: the PC held the client's frames up, not the drawing
-SETTLE = 200         # ms after such a gap that aren't judged
-FILMS = 6            # films at most until every drift row has a step-off away from the gaps
 
 
 def tg_speed(force):
     return 10 / (5 / (0.625 + 0.375 * force))
-
-
-def judged(times):
-    """For each frame: False from the last frame before a gap in the client's frames until SETTLE after it"""
-    ok, until = [True] * len(times), None
-    for i in range(1, len(times)):
-        if times[i] - times[i - 1] > FRAME_GAP:
-            ok[i - 1] = False
-            until = times[i] + SETTLE
-        if until is not None and times[i] < until:
-            ok[i] = False
-    return ok
 
 
 def measure(rows):
@@ -100,8 +87,7 @@ HELD = {}  # delayed frames (over FRAME_GAP) in the films of each label
 
 
 def busy(label):
-    n = HELD.get(label, 0)
-    return f" (the PC was too busy to measure it: {n} client frames took over {FRAME_GAP} ms)" if n else ""
+    return too_busy(HELD.get(label, 0))
 
 
 def frame_clock(probe_ms, game_ms):
@@ -172,7 +158,7 @@ def film_once(p, label, lines, n, ms):
     elif len(times) == len(rows):
         rows = [[t] + r[1:] for r, t in zip(rows, frame_clock([r[0] for r in rows], [t[0] for t in times]))]
     rows = drawn_rows(rows, [t[1] for t in times])
-    HELD[whole] = (HELD.get(whole, 0) if n else 0) + sum(b[0] - a[0] > FRAME_GAP for a, b in zip(rows, rows[1:]))
+    HELD[whole] = (HELD.get(whole, 0) if n else 0) + gaps([r[0] for r in rows])
     res = measure(rows)
     for y in sorted(res):
         back, spike, stalls, crossings = res[y]
@@ -232,16 +218,23 @@ def check(case, label, res, fails, own_limit=(), stalls_too=True, plain_limit=No
             fails.append(f"{case}: {label}: trail walk: {stalls} frames stood still while moving (plain walk {ref_stalls})")
 
 
+LAND_NEAR = (300, 400)   # ms to check before and after a landing
+WALK_SPEED = 5           # tiles a second, of stepoff 4
+CATCH_UP = 1.25          # DriftGlideSystem.CloseFactor
+MUST_COUNT = (100, 300)  # ms around a step-off or landing that need to be free of delayed frames, or it's filmed again
 SHIP_OUT = Path(__file__).resolve().parent.parent / "out" / "driftship"
 
 
 def path_metrics(pts, top, stops=False):
-    """pts [(ms, x, y)] in world tiles: (step back px against the way it goes, top frame speed / top, stalls)"""
+    """pts is [(ms, x, y, valid)] in world tiles. Returns (px moved backwards, top frame speed / top, stalls)"""
     gaps = sorted(b[0] - a[0] for a, b in zip(pts, pts[1:]) if b[0] > a[0])
     frame = gaps[len(gaps) // 2] / 1000 if gaps else 0
     back = spike = 0.0
     stalls = 0
+    ok = [p[3] for p in pts]
     for i in range(1, len(pts)):
+        if not (ok[i - 1] and ok[i]):
+            continue
         dx, dy = pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]
         # The way it goes: over three frames before and after
         a, b = pts[max(0, i - 4)], pts[min(len(pts) - 1, i + 3)]
@@ -255,7 +248,8 @@ def path_metrics(pts, top, stops=False):
             spike = max(spike, (dx * dx + dy * dy) ** 0.5 / dt / top)
     i = 1
     while i < len(pts) - 1:
-        still = lambda k: abs(pts[k][1] - pts[k - 1][1]) < 1e-4 and abs(pts[k][2] - pts[k - 1][2]) < 1e-4
+        still = lambda k: (ok[k - 1] and ok[k] and abs(pts[k][1] - pts[k - 1][1]) < 1e-4
+                           and abs(pts[k][2] - pts[k - 1][2]) < 1e-4)
         if still(i):
             j = i
             while j < len(pts) and still(j):
@@ -265,12 +259,30 @@ def path_metrics(pts, top, stops=False):
             while k < len(pts) and pts[k][0] - pts[j - 1][0] < 100:
                 k += 1
             far = j < len(pts) and ((pts[k - 1][1] - pts[j - 1][1]) ** 2 + (pts[k - 1][2] - pts[j - 1][2]) ** 2) ** 0.5 > 0.01
-            if i >= 2 and not still(i - 1) and far and pts[j - 1][0] - pts[i - 1][0] < 100:
+            if i >= 2 and ok[i - 2] and ok[i - 1] and not still(i - 1) and far and pts[j - 1][0] - pts[i - 1][0] < 100:
                 stalls += j - i
             i = j
         else:
             i += 1
     return back, spike, stalls
+
+
+def eye_points(p, ms):
+    """[(ms, x, y, on the ship, valid)] of each drawn frame, using the frame clock"""
+    rows = p.send("track", "-", ms, "eye")["rows"]
+    rows = [r for i, r in enumerate(rows) if i + 1 < len(rows) and rows[i + 1][2] > r[2]]
+    ok = judged([r[15] for r in rows], [r[10] for r in rows])
+    return [(r[15], r[11], r[12], abs(r[5] - r[11]) + abs(r[6] - r[12]) > 0.5, o) for r, o in zip(rows, ok)]
+
+
+def write_path(label, pts):
+    with open(SHIP_OUT / f"path_{label.replace(' ', '_').replace(',', '')}.txt", "w", encoding="utf-8") as f:
+        f.write("\n".join(f"{t} {x:.4f} {y:.4f} {int(s)}" for t, x, y, s, _ok in pts))
+
+
+def counts_near(pts, k):
+    """True when no frame around frame k was delayed"""
+    return all(q[4] for q in pts if -MUST_COUNT[0] <= q[0] - pts[k][0] <= MUST_COUNT[1])
 
 
 def run_driftship(case, golden, odh, Probe, ProbeError):
@@ -293,42 +305,49 @@ def run_driftship(case, golden, odh, Probe, ProbeError):
             label = f"{'ship up' if cam == 0 else 'world up'}, {ship}, {a} deg, {fps} fps"
             p.set_cvar("opendream.shuttle_camera", str(cam))
             p.command(f"setfps {fps}")
-            p.command("spin 0 0 0")
-            p.command(f"pose 30 30 {a}")
-            p.command("put 22 20 2")
-            time.sleep(0.4)
-            p.command(f"spin {spins[ship]}")
-            p.command("stepoff 4 40")
-            reply = p.send("track", "-", 3400, "eye")
-            rows = reply["rows"]
-            rows = [r for i, r in enumerate(rows) if i + 1 < len(rows) and rows[i + 1][2] > r[2]]
-            pts = [(r[0], r[11], r[12], abs(r[5] - r[11]) + abs(r[6] - r[12]) > 0.5) for r in rows]
-            on_ship = [(t, x, y) for t, x, y, s in pts if s]
-            off = [k for k, q in enumerate(pts) if not q[3]]
-            if len(on_ship) < 5 or not off:
-                fails.append(f"{case}: {label}: no step off filmed ({len(on_ship)} frames on the deck, {len(off)} off)")
-                continue
-            first_off = off[0]
-            ref_pts = on_ship[2:]
-            drift_pts = [(t, x, y) for t, x, y, _s in pts[max(0, first_off - 4):]]
-            speeds = lambda q: sorted(((b[1] - a_[1]) ** 2 + (b[2] - a_[2]) ** 2) ** 0.5 / max((b[0] - a_[0]) / 1000, 1e-3)
-                                      for a_, b in zip(q, q[1:]))
-            med = lambda s: s[len(s) // 2] if s else 0
-            top = max(med(speeds(ref_pts)), med([v for v in speeds(drift_pts) if v > 0.05]))
-            ref = path_metrics(ref_pts, top)
-            got = path_metrics(drift_pts, top)
-            line = (f"{label}: deck walk: back {ref[0]:.2f} px, top {ref[1]:.2f} x, stalls {ref[2]}; "
-                    f"step off and drift: back {got[0]:.2f} px, top {got[1]:.2f} x, stalls {got[2]}")
-            lines.append(line)
-            print(f"  {case}: {line}")
-            with open(SHIP_OUT / f"path_{label.replace(' ', '_').replace(',', '')}.txt", "w", encoding="utf-8") as f:
-                f.write("\n".join(f"{t} {x:.4f} {y:.4f} {int(s)}" for t, x, y, s in pts))
-            if got[0] > max(MAX_BACK, ref[0] + 0.5):
-                fails.append(f"{case}: {label}: steps back {got[0]:.2f} px (deck walk {ref[0]:.2f})")
-            if got[1] > max(MAX_SPIKE, ref[1] * 1.2):
-                fails.append(f"{case}: {label}: a frame at {got[1]:.2f} x (deck walk {ref[1]:.2f}): a jump")
-            if got[2] > ref[2] + MAX_EXTRA_STALLS:
-                fails.append(f"{case}: {label}: {got[2]} still frames (deck walk {ref[2]})")
+            count = 0
+            for n in range(FILMS):
+                p.command("spin 0 0 0")
+                p.command(f"pose 30 30 {a}")
+                p.command("put 22 20 2")
+                time.sleep(0.4)
+                p.command(f"spin {spins[ship]}")
+                p.command("stepoff 4 40")
+                pts = eye_points(p, 3400)
+                held = sum(not q[4] for q in pts)
+                count += held
+                on_ship = [(t, x, y, o) for t, x, y, s, o in pts if s]
+                off = [k for k, q in enumerate(pts) if not q[3]]
+                if len(on_ship) < 5 or not off:
+                    if held:
+                        continue
+                    fails.append(f"{case}: {label}: no step off filmed ({len(on_ship)} frames on the deck, {len(off)} off)")
+                    break
+                first_off = off[0]
+                ref_pts = on_ship[2:]
+                drift_pts = [(t, x, y, o) for t, x, y, _s, o in pts[max(0, first_off - 4):]]
+                speeds = lambda q: sorted(((b[1] - a_[1]) ** 2 + (b[2] - a_[2]) ** 2) ** 0.5 / max((b[0] - a_[0]) / 1000, 1e-3)
+                                          for a_, b in zip(q, q[1:]))
+                med = lambda s: s[len(s) // 2] if s else 0
+                # Use at least the walk's speed. The median can come from the slower drift if most of the walk was delayed
+                top = max(WALK_SPEED, med(speeds(ref_pts)), med([v for v in speeds(drift_pts) if v > 0.05]))
+                ref = path_metrics(ref_pts, top)
+                got = path_metrics(drift_pts, top)
+                line = (f"{label}: deck walk: back {ref[0]:.2f} px, top {ref[1]:.2f} x, stalls {ref[2]}; "
+                        f"step off and drift: back {got[0]:.2f} px, top {got[1]:.2f} x, stalls {got[2]}")
+                lines.append(line)
+                print(f"  {case}: {line}")
+                write_path(f"{label}, film {n + 1}", pts)
+                if got[0] > max(MAX_BACK, ref[0] + 0.5):
+                    fails.append(f"{case}: {label}: steps back {got[0]:.2f} px (deck walk {ref[0]:.2f})")
+                if got[1] > max(MAX_SPIKE, ref[1] * 1.2):
+                    fails.append(f"{case}: {label}: a frame at {got[1]:.2f} x (deck walk {ref[1]:.2f}): a jump")
+                if got[2] > ref[2] + MAX_EXTRA_STALLS:
+                    fails.append(f"{case}: {label}: {got[2]} still frames (deck walk {ref[2]})")
+                if counts_near(pts, first_off):
+                    break
+            else:
+                fails.append(f"{case}: {label}: no step off that counts in {FILMS} films (the PC was too busy: {count} frames don't count)")
         # Floating onto the deck through the hole and stopping there (as /tg/'s gravity): the landing drawn with no
         # jump. Before: on a drifting ship the stop got minus the hull's velocity and was drawn half a tile off.
         # (Turning at 180 the straight float meets the turning west wall before the hole: no landing to film)
@@ -338,41 +357,50 @@ def run_driftship(case, golden, odh, Probe, ProbeError):
             label = f"float on, {'ship up' if cam == 0 else 'world up'}, {ship}, {a} deg"
             p.set_cvar("opendream.shuttle_camera", str(cam))
             p.command("setfps 60")
-            # Twice at most: on a turning ship the straight float can meet the wall beside the hole (an aim miss)
-            for _try in range(2):
+            # Allow one miss, on a turning ship the float can hit the wall next to the hole
+            misses = count = 0
+            for n in range(FILMS):
                 p.command("spin 0 0 0")
                 p.command(f"pose 30 30 {a}")
                 p.command(f"spin {spins[ship]}")
                 time.sleep(0.3)
                 p.command("floaton 3 2 50")
-                rows = p.send("track", "-", 2600, "eye")["rows"]
-                rows = [r for i, r in enumerate(rows) if i + 1 < len(rows) and rows[i + 1][2] > r[2]]
-                pts = [(r[0], r[11], r[12], abs(r[5] - r[11]) + abs(r[6] - r[12]) > 0.5) for r in rows]
+                pts = eye_points(p, 2600)
+                held = sum(not q[4] for q in pts)
+                count += held
                 # The landing: the first frame on the deck after frames in space (the film can start on the deck
                 # of the float before, the put into space not drawn yet)
                 first_off = next((k for k, q in enumerate(pts) if not q[3]), len(pts))
                 on = [k for k, q in enumerate(pts) if q[3] and k > first_off]
-                if on and on[0] >= first_off + 5:
-                    break
+                if not on or on[0] < first_off + 5:
+                    misses += not held
+                    if misses == 2:
+                        fails.append(f"{case}: {label}: no landing filmed ({len(on)} frames on the deck)")
+                        break
+                    time.sleep(1.0)
+                    continue
+                write_path(f"{label}, film {n + 1}", pts)
+                counts = counts_near(pts, on[0])
+                pts = pts[first_off:]
+                land = on[0] - first_off
+                near = [q for q in pts if -LAND_NEAR[0] <= q[0] - pts[land][0] <= LAND_NEAR[1]]
+                sp = sorted(((b[1] - a_[1]) ** 2 + (b[2] - a_[2]) ** 2) ** 0.5 / max((b[0] - a_[0]) / 1000, 1e-3)
+                            for a_, b in zip(pts[:land], pts[1:land]))
+                top = max(sp[len(sp) // 2] if sp else 0, 0.5)
+                back, spike, _stalls = path_metrics([(t, x, y, o) for t, x, y, _s, o in near], top)
+                line = f"{label}: landing: back {back:.2f} px, top {spike:.2f} x the float ({top:.2f} t/s)"
+                lines.append(line)
+                print(f"  {case}: {line}")
+                if back > MAX_BACK:
+                    fails.append(f"{case}: {label}: steps back {back:.2f} px at the landing")
+                # After a delay it's still catching up when it lands
+                if spike > MAX_SPIKE * (CATCH_UP if held else 1):
+                    fails.append(f"{case}: {label}: a frame at {spike:.2f} x the float at the landing: a jump")
                 time.sleep(1.0)
-            if not on or on[0] < first_off + 5:
-                fails.append(f"{case}: {label}: no landing filmed ({len(on)} frames on the deck)")
-                continue
-            pts = pts[first_off:]
-            on = [k - first_off for k in on]
-            near = [q for q in pts if pts[on[0]][0] - 300 <= q[0] <= pts[on[0]][0] + 400]
-            sp = sorted(((b[1] - a_[1]) ** 2 + (b[2] - a_[2]) ** 2) ** 0.5 / max((b[0] - a_[0]) / 1000, 1e-3)
-                        for a_, b in zip(pts[:on[0]], pts[1:on[0]]))
-            top = max(sp[len(sp) // 2] if sp else 0, 0.5)
-            back, spike, _stalls = path_metrics([(t, x, y) for t, x, y, _s in near], top)
-            line = f"{label}: landing: back {back:.2f} px, top {spike:.2f} x the float ({top:.2f} t/s)"
-            lines.append(line)
-            print(f"  {case}: {line}")
-            if back > MAX_BACK:
-                fails.append(f"{case}: {label}: steps back {back:.2f} px at the landing")
-            if spike > MAX_SPIKE:
-                fails.append(f"{case}: {label}: a frame at {spike:.2f} x the float at the landing: a jump")
-            time.sleep(1.0)
+                if counts:
+                    break
+            else:
+                fails.append(f"{case}: {label}: no landing that counts in {FILMS} films (the PC was too busy: {count} frames don't count)")
         p.command("spin 0 0 0")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
