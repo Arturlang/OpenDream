@@ -1,0 +1,58 @@
+--	/obj
+n	a d e 
+n	a b 
+Cut(-2)	threw
+n	a b c d e 
+Cut(2,-1)	threw
+n	a b c d e 
+Cut(1,99)	threw
+n	a b c d e 
+n	
+n	a c d e 
+K.loc	
+n	c d e 
+n	c d e b obj 
++= null	threw
+r	0
+n	c d e obj 
+n	c 
+len up	threw
+set	threw
+n	c 
+n	c mob 
+Swap	threw
+n	
+n	b mob 
+moved	a b c d e 
+n	
+own	a b c d e 
+back	a b c d e 
+--	/turf
+n	a d e 
+n	a b 
+Cut(-2)	threw
+n	a b c d e 
+Cut(2,-1)	threw
+n	a b c d e 
+Cut(1,99)	threw
+n	a b c d e 
+n	
+n	a c d e 
+K.loc	
+n	c d e 
+n	c d e b obj 
++= null	threw
+r	0
+n	c d e obj 
+n	c 
+len up	threw
+set	threw
+n	c 
+n	c mob 
+Swap	threw
+n	
+n	b mob 
+moved	a b c d e 
+n	
+own	a b c d e 
+back	a b c d e 

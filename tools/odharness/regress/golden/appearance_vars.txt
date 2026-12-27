@@ -1,0 +1,38 @@
+/image = null	d0 g=neuter l=0 st= layer=-1 plane=-32767 name=was text= verbs=0 sl=4,4
+/image/typed = null	d0 g=plural l=0 st=typed layer=-1 plane=-32767 name=was text= verbs=0 sl=4,4
+/mutable_appearance = null	d0 g=neuter l=0 st= layer=-1 plane=0 name= text= verbs=0 sl=
+/mutable_appearance/typed = null	d0 g=neuter l=0 st= layer=-1 plane=0 name= text= verbs=0 sl=
+/obj/plain = null	d0 g=neuter l=0 st= layer=3 plane=0 name=was text=p verbs=2 sl=4,4
+/mob = null	d1 g=neuter l=0 st= layer=4 plane=0 name=was text=m verbs=0 sl=4,4
+/image = text	d0 g=neuter l=0 st=st layer=-1 plane=-32767 name= text= verbs=0 sl=
+/image/typed = text	d0 g=neuter l=0 st=st layer=-1 plane=-32767 name= text= verbs=0 sl=
+/mutable_appearance = text	d0 g=neuter l=0 st=st layer=-1 plane=-32767 name= text= verbs=0 sl=
+/mutable_appearance/typed = text	d0 g=neuter l=0 st=st layer=-1 plane=-32767 name= text= verbs=0 sl=
+/obj/plain = text	d0 g=neuter l=0 st=st layer=-1 plane=-32767 name= text= verbs=2 sl=4,4
+/mob = text	d1 g=neuter l=0 st=st layer=-1 plane=-32767 name= text= verbs=0 sl=4,4
+/image = obj	d0 g=male l=2 st= layer=3 plane=0 name=src text=s verbs=0 sl=2,2
+/image/typed = obj	d0 g=male l=2 st= layer=3 plane=0 name=src text=s verbs=0 sl=2,2
+/mutable_appearance = obj	d1 g=male l=2 st= layer=3 plane=0 name=src text=s verbs=1 sl=2,2
+/mutable_appearance/typed = obj	d1 g=male l=2 st= layer=3 plane=0 name=src text=s verbs=1 sl=2,2
+/obj/plain = obj	d0 g=male l=2 st= layer=3 plane=0 name=src text=s verbs=2 sl=4,4
+/mob = obj	d1 g=male l=2 st= layer=3 plane=0 name=src text=s verbs=0 sl=4,4
+/image = MA	d1 g=male l=2 st= layer=3 plane=0 name=src text=s verbs=1 sl=2,2
+/image/typed = MA	d1 g=male l=2 st= layer=3 plane=0 name=src text=s verbs=1 sl=2,2
+/mutable_appearance = MA	d1 g=male l=2 st= layer=3 plane=0 name=src text=s verbs=1 sl=2,2
+/mutable_appearance/typed = MA	d1 g=male l=2 st= layer=3 plane=0 name=src text=s verbs=1 sl=2,2
+/obj/plain = MA	d1 g=male l=2 st= layer=3 plane=0 name=src text=s verbs=1 sl=2,2
+/mob = MA	d1 g=male l=2 st= layer=3 plane=0 name=src text=s verbs=1 sl=2,2
+/image = num	d0 g=neuter l=0 st= layer=-1 plane=-32767 name=was text= verbs=0 sl=4,4
+/image/typed = num	d0 g=plural l=0 st=typed layer=-1 plane=-32767 name=was text= verbs=0 sl=4,4
+/mutable_appearance = num	d0 g=neuter l=0 st= layer=-1 plane=0 name= text= verbs=0 sl=
+/mutable_appearance/typed = num	d0 g=neuter l=0 st= layer=-1 plane=0 name= text= verbs=0 sl=
+/obj/plain = num	d0 g=neuter l=0 st= layer=3 plane=0 name=was text=p verbs=2 sl=4,4
+/mob = num	d1 g=neuter l=0 st= layer=4 plane=0 name=was text=m verbs=0 sl=4,4
+typed MA(icon)	d0 g=neuter l=0 st= layer=-1 plane=-32767 name= text= verbs=0 sl=
+typed image(icon)	d0 g=plural l=0 st=typed layer=-1 plane=-32767 name= text= verbs=0 sl=
+typed image(text)	d0 g=plural l=0 st=x layer=-1 plane=-32767 name= text= verbs=0 sl=
+image(icon, null, x)	d0 g=neuter l=0 st=x layer=-1 plane=-32767 name= text= verbs=0 sl=
+animate	d0 g=male l=2 st= layer=3 plane=0 name=src text=s verbs=2 sl=
+animate MA	d1 g=male l=2 st= layer=3 plane=0 name=src text=s verbs=1 sl=2,2
+overlay removed	0
+overlay, other density	1

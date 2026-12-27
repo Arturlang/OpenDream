@@ -1,0 +1,26 @@
+a null b	threw
+B	a 
+a 3 b	threw
+B	a 
+a T b	threw
+B	a 
+area	threw
+B	a 
+datum	threw
+B	a 
+B	b a 
+assoc	threw
+B	
+turf junk	threw
+U	a 
+turf in turf	threw
+U	a 
+U	
+B.loc	the turf
+b	
+B.loc	the turf
+B	a b 
+b.loc	B
+op +=	threw
+B	
+H	box box 

@@ -1,0 +1,19 @@
+A	T a U b 
+A	T a U b 
+a.loc	T
+A	T a U b 
+a.loc	T
+b.loc	T
+A	T a b U 
+A	U b 
+a.loc	T
+A	T a 
+a.loc	T
+area += null	threw
+area swap	threw
+U	b a 
+U n	2
+a.loc	T
+cut a.loc	T
+null a.loc	T
+own a.loc	U

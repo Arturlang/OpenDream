@@ -1,0 +1,72 @@
+defaults MA	density=0 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text= screen_loc= dir=2 icon_state= name= layer=-1 plane=0 
+defaults image	density=0 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text= screen_loc= dir=2 icon_state= name= layer=-1 plane=-32767 
+defaults typed image	density=1 opacity=0 luminosity=0 infra_luminosity=0 gender=plural suffix= text= screen_loc= dir=2 icon_state= name= layer=-1 plane=-32767 
+defaults obj	density=0 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text=o screen_loc= dir=2 icon_state= name=obj layer=3 plane=0 
+defaults mob	density=1 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text=m screen_loc= dir=2 icon_state= name=mob layer=4 plane=0 
+MA(obj)	density=1 opacity=1 luminosity=3 infra_luminosity=2 gender=male suffix=suf text=Q screen_loc=2,2 dir=4 icon_state=st name=src layer=3 plane=0 
+MA(appearance)	density=1 opacity=1 luminosity=3 infra_luminosity=2 gender=male suffix=suf text=Q screen_loc=2,2 dir=4 icon_state=st name=src layer=3 plane=0 
+image(obj)	density=1 opacity=1 luminosity=3 infra_luminosity=2 gender=male suffix=suf text=Q screen_loc=2,2 dir=4 icon_state=st name=src layer=3 plane=0 
+image(appearance)	density=1 opacity=1 luminosity=3 infra_luminosity=2 gender=male suffix=suf text=Q screen_loc=2,2 dir=4 icon_state=st name=src layer=3 plane=0 
+image(MA)	density=1 opacity=1 luminosity=3 infra_luminosity=2 gender=male suffix=suf text=Q screen_loc=2,2 dir=4 icon_state=st name=src layer=3 plane=0 
+MA(MA)	density=1 opacity=1 luminosity=3 infra_luminosity=2 gender=male suffix=suf text=Q screen_loc=2,2 dir=4 icon_state=st name=src layer=3 plane=0 
+MA(image)	density=1 opacity=1 luminosity=3 infra_luminosity=2 gender=male suffix=suf text=Q screen_loc=2,2 dir=4 icon_state=st name=src layer=3 plane=0 
+MA(path)	density=1 opacity=1 luminosity=3 infra_luminosity=2 gender=male suffix=suf text=Q screen_loc=2,2 dir=4 icon_state=st name=src layer=3 plane=0 
+image(path)	density=1 opacity=1 luminosity=3 infra_luminosity=2 gender=male suffix=suf text=Q screen_loc=2,2 dir=4 icon_state=st name=src layer=3 plane=0 
+MA(text)	density=0 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text= screen_loc= dir=2 icon_state=zz name= layer=-1 plane=-32767 
+obj = text	density=1 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text= screen_loc=3,3 dir=2 icon_state=zz name= layer=-1 plane=-32767 
+verbs	1
+MA = text	density=0 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text= screen_loc= dir=2 icon_state=zz name= layer=-1 plane=-32767 
+obj = path	density=1 opacity=1 luminosity=3 infra_luminosity=2 gender=male suffix=suf text=Q screen_loc=3,3 dir=2 icon_state=st name=src layer=3 plane=0 
+verbs	1
+MA = path	density=1 opacity=1 luminosity=3 infra_luminosity=2 gender=male suffix=suf text=Q screen_loc=2,2 dir=4 icon_state=st name=src layer=3 plane=0 
+obj = null	density=1 opacity=0 luminosity=1 infra_luminosity=0 gender=female suffix=mine text=o screen_loc=3,3 dir=2 icon_state= name=other layer=3 plane=0 
+verbs	1
+MA = null	density=0 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text= screen_loc= dir=2 icon_state= name= layer=-1 plane=0 
+obj = icon	density=1 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text= screen_loc=3,3 dir=2 icon_state= name= layer=-1 plane=-32767 
+verbs	1
+MA = icon	density=0 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text= screen_loc= dir=2 icon_state= name= layer=-1 plane=-32767 
+obj = number	density=1 opacity=0 luminosity=1 infra_luminosity=0 gender=female suffix=mine text=o screen_loc=3,3 dir=2 icon_state= name=other layer=3 plane=0 
+verbs	1
+MA = number	density=0 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text= screen_loc= dir=2 icon_state= name= layer=-1 plane=0 
+obj = list	density=1 opacity=0 luminosity=1 infra_luminosity=0 gender=female suffix=mine text=o screen_loc=3,3 dir=2 icon_state= name=other layer=3 plane=0 
+verbs	1
+MA = list	density=0 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text= screen_loc= dir=2 icon_state= name= layer=-1 plane=0 
+obj = datum	density=1 opacity=0 luminosity=1 infra_luminosity=0 gender=female suffix=mine text=o screen_loc=3,3 dir=2 icon_state= name=other layer=3 plane=0 
+verbs	1
+MA = datum	density=0 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text= screen_loc= dir=2 icon_state= name= layer=-1 plane=0 
+obj = turf path	density=1 opacity=1 luminosity=0 infra_luminosity=0 gender=neuter suffix= text=w screen_loc=3,3 dir=2 icon_state= name=wall layer=2 plane=0 
+verbs	1
+MA = turf path	density=1 opacity=1 luminosity=0 infra_luminosity=0 gender=neuter suffix= text=w screen_loc= dir=2 icon_state= name=wall layer=2 plane=0 
+obj = image path	density=1 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text= screen_loc=3,3 dir=2 icon_state= name= layer=-1 plane=-32767 
+verbs	1
+MA = image path	density=0 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text= screen_loc= dir=2 icon_state= name= layer=-1 plane=-32767 
+wall = own MA	density=1 opacity=1 luminosity=0 infra_luminosity=0 gender=neuter suffix= text=w screen_loc= dir=2 icon_state=x name=wall layer=2 plane=0 
+wall = new MA	density=0 opacity=0 luminosity=0 infra_luminosity=0 gender=neuter suffix= text= screen_loc= dir=2 icon_state= name= layer=-1 plane=0 
+overlay density	1
+overlay gender	female
+overlay suffix	mine
+overlay luminosity	1
+MA(overlay)	density=1 opacity=0 luminosity=1 infra_luminosity=0 gender=female suffix=mine text=o screen_loc=3,3 dir=2 icon_state= name=other layer=3 plane=0 
+MA(overlay MA)	density=1 opacity=1 luminosity=3 infra_luminosity=2 gender=male suffix=suf text=Q screen_loc=2,2 dir=4 icon_state=st name=src layer=3 plane=0 
+obj = overlay	density=0 opacity=0 luminosity=1 infra_luminosity=0 gender=female suffix=mine text=o screen_loc= dir=2 icon_state= name=other layer=3 plane=0 
+app density	1
+app gender	male
+app suffix	suf
+app text	Q
+app luminosity	3
+app infra	2
+app screen_loc	2,2
+app opacity	1
+same density	1 0
+same opacity	1 0
+same luminosity	1 0
+same infra_luminosity	1 0
+same gender	1 0
+same suffix	1 0
+same text	1 0
+same screen_loc	1 0
+same dir	1 0
+same icon_state	1 0
+same name	1 0
+same layer	1 1
+same plane	1 1

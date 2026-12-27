@@ -1,0 +1,53 @@
+Del	datum, gc_destroyed 
+/datum/plain	gone
+Del	datum that stays, gc_destroyed 
+/datum/stay	here
+Del	thing, gc_destroyed , loc null
+/obj/thing	gone
+Del	image, gc_destroyed 
+/image/thing	gone
+/area/thing	here
+on the map	1
+Del	thing, gc_destroyed , loc null
+off the map	0
+Del	datum, gc_destroyed 1
+/datum/plain	gone
+Del	datum that stays, gc_destroyed 1
+/datum/stay	here
+Del	thing, gc_destroyed 1, loc null
+/obj/thing	gone
+Del	image, gc_destroyed 1
+/image/thing	gone
+/area/thing	here
+on the map	1
+Del	thing, gc_destroyed 1, loc null
+off the map	0
+Del	datum, gc_destroyed -2
+/datum/plain	gone
+Del	datum that stays, gc_destroyed -2
+/datum/stay	here
+Del	thing, gc_destroyed -2, loc null
+/obj/thing	gone
+Del	image, gc_destroyed -2
+/image/thing	gone
+/area/thing	here
+on the map	1
+Del	thing, gc_destroyed -2, loc null
+off the map	0
+Del	datum, gc_destroyed 12345
+/datum/plain	gone
+Del	datum that stays, gc_destroyed 12345
+/datum/stay	here
+Del	thing, gc_destroyed 12345, loc null
+/obj/thing	gone
+Del	image, gc_destroyed 12345
+/image/thing	gone
+/area/thing	here
+on the map	1
+Del	thing, gc_destroyed 12345, loc null
+off the map	0
+holder	still held by inner
+Del	holder, gc_destroyed 1, loc null
+inner	out
+Del	inner, gc_destroyed 1, loc null
+turf	1

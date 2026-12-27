@@ -1,0 +1,53 @@
+--	null
+B	
+a.loc	
+--	list
+B	b c d 
+a.loc	
+c.loc	B
+--	same list
+B	b c d 
+--	other's contents
+B	
+C	b c d 
+--	single
+B	
+C	b c d 
+--	text
+B	
+--	number
+C	
+--	list with junk
+junk	threw
+C	
+a.loc	
+b.loc	
+--	itself
+C	
+C.loc	U
+--	loop
+a	
+C	a 
+a.loc	C
+C.loc	U
+--	turf null
+U	
+C.loc	
+--	turf list
+U	C b 
+C.loc	U
+--	kept list ref
+K	b d 
+same ref	1
+--	mob
+M	b 
+M	
+b.loc	
+--	vars
+M	b 
+--	order
+B	d b a c 
+B	c a 
+B	b a c d 
+--	world
+world n	1
