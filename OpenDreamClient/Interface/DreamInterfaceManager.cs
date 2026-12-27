@@ -369,11 +369,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         RunOnMainThread(() => Browse(window, htmlSource, bodyData, size, file, display, titlebar, canClose, canResize, canMinimize));
     }
 
-    private void Browse(string? windowId, string? htmlSource, byte[]? bodyData, Vector2i size, string? fileName = null, bool display = true, bool titlebar = true, bool canClose = true, bool canResize = true, bool canMinimize = true) {
+    private void Browse(string? windowId, string? htmlSource, byte[]? bodyData, Vector2i size, string? fileName = null, bool display = true, bool? titlebar = null, bool? canClose = null, bool? canResize = null, bool? canMinimize = null) {
         BrowseInternal(windowId, htmlSource, bodyData, size, fileName, display, titlebar, canClose, canResize, canMinimize);
     }
 
-    private void BrowseInternal(string? windowId, string? htmlSource, byte[]? bodyData, Vector2i size, string? fileName = null, bool display = true, bool titlebar = true, bool canClose = true, bool canResize = true, bool canMinimize = true) {
+    private void BrowseInternal(string? windowId, string? htmlSource, byte[]? bodyData, Vector2i size, string? fileName = null, bool display = true, bool? titlebar = null, bool? canClose = null, bool? canResize = null, bool? canMinimize = null) {
         var referencedElement = (windowId != null) ? FindElementWithId(windowId) : DefaultWindow;
 
         if (htmlSource == null && bodyData == null && referencedElement != null) {
@@ -425,8 +425,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 if (referencedElement is ControlWindow window) {
                     outputBrowser = null;
                     // These options apply to skin windows too, like in BYOND. tgui's say box relies on it.
-                    if (!titlebar && window.WindowDescriptor is { IsPane.Value: false, IsDefault.Value: false }) {
-                        window.WindowDescriptor.TitleBar = new DMFPropertyBool(false);
+                    if (window.WindowDescriptor is { IsPane.Value: false, IsDefault.Value: false } descriptor) {
+                        descriptor.TitleBar = new DMFPropertyBool(titlebar ?? descriptor.TitleBar.Value);
+                        descriptor.CanClose = new DMFPropertyBool(canClose ?? descriptor.CanClose.Value);
+                        descriptor.CanMinimize = new DMFPropertyBool(canMinimize ?? descriptor.CanMinimize.Value);
                         window.UpdateTitleBar();
                     }
 
@@ -440,7 +442,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     }
                 } else if (windowId != null) {
                     // Creating a new popup
-                    var popup = new BrowsePopup(windowId, size, titlebar, canClose);
+                    var popup = new BrowsePopup(windowId, size);
                     popup.Closed += () => {
                         Windows.Remove(windowId);
                         _pendingBrowseWindows.Remove(windowId);
@@ -452,6 +454,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     _knownBrowseWindows.Add(windowId);
                     _browsePopups[windowId] = popup;
                     Windows.Add(windowId, popup.WindowElement);
+                    popup.ApplyOptions(titlebar, canClose, canResize, canMinimize);
                     popup.Open();
                 }
             }

@@ -14,11 +14,12 @@ namespace OpenDreamShared.Network.Messages {
         public byte[]? BodyData;
         public string? File;
         public bool Display = true;
-        /// Popup chrome, from browse()'s titlebar and can_close options
-        public bool Titlebar = true;
-        public bool CanClose = true;
-        public bool CanResize = true;
-        public bool CanMinimize = true;
+        /// Window options from browse(), like titlebar and can_close. Null if browse() doesn't set it, an existing window
+        /// then keeps its current value.
+        public bool? Titlebar;
+        public bool? CanClose;
+        public bool? CanResize;
+        public bool? CanMinimize;
         public Vector2i Size;
 
         public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer) {
@@ -27,10 +28,10 @@ namespace OpenDreamShared.Network.Messages {
             var hasFile = buffer.ReadBoolean();
             var hasBodyData = buffer.ReadBoolean();
             Display = buffer.ReadBoolean();
-            Titlebar = buffer.ReadBoolean();
-            CanClose = buffer.ReadBoolean();
-            CanResize = buffer.ReadBoolean();
-            CanMinimize = buffer.ReadBoolean();
+            Titlebar = ReadOption(buffer);
+            CanClose = ReadOption(buffer);
+            CanResize = ReadOption(buffer);
+            CanMinimize = ReadOption(buffer);
             buffer.ReadPadBits();
 
             if (hasWindow)
@@ -45,16 +46,26 @@ namespace OpenDreamShared.Network.Messages {
             Size = (buffer.ReadUInt16(), buffer.ReadUInt16());
         }
 
+        private static bool? ReadOption(NetIncomingMessage buffer) {
+            return buffer.ReadBoolean() ? buffer.ReadBoolean() : null;
+        }
+
+        private static void WriteOption(NetOutgoingMessage buffer, bool? option) {
+            buffer.Write(option != null);
+            if (option != null)
+                buffer.Write(option.Value);
+        }
+
         public override void WriteToBuffer(NetOutgoingMessage buffer, IRobustSerializer serializer) {
             buffer.Write(Window != null);
             buffer.Write(HtmlSource != null);
             buffer.Write(File != null);
             buffer.Write(BodyData != null);
             buffer.Write(Display);
-            buffer.Write(Titlebar);
-            buffer.Write(CanClose);
-            buffer.Write(CanResize);
-            buffer.Write(CanMinimize);
+            WriteOption(buffer, Titlebar);
+            WriteOption(buffer, CanClose);
+            WriteOption(buffer, CanResize);
+            WriteOption(buffer, CanMinimize);
             buffer.WritePadBits();
 
             if (Window != null)

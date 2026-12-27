@@ -832,7 +832,7 @@ public sealed partial class DreamConnection {
         string? window = null;
         string? file = null;
         bool display = true;
-        bool titlebar = true, canClose = true, canResize = true, canMinimize = true;
+        bool? titlebar = null, canClose = null, canResize = null, canMinimize = null;
         Vector2i size = (400, 400); // BYOND's popup size when browse() gives none
 
         if (options != null) {

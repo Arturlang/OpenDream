@@ -31,7 +31,7 @@ internal sealed class BrowsePopup {
     private Vector2i _nativeDragOffset;
 
     /// <param name="size">browse()'s size: display pixels, as BYOND (tg: width * dpi)</param>
-    public BrowsePopup(string name, Vector2i size, bool titlebar, bool canClose) {
+    public BrowsePopup(string name, Vector2i size) {
         size = PixelsToUnits(size, IoCManager.Resolve<IUserInterfaceManager>().RootControl.UIScale);
         WindowDescriptor popupWindowDescriptor = new WindowDescriptor(name,
             new() {
@@ -49,7 +49,7 @@ internal sealed class BrowsePopup {
         WindowElement = new ControlWindow(popupWindowDescriptor);
         WindowElement.CreateChildControls();
 
-        _window = new ChromelessBrowseWindow(name, size, WindowElement.UIElement, titlebar, canClose);
+        _window = new ChromelessBrowseWindow(name, size, WindowElement.UIElement);
         _size = size;
         _window.OnClose += OnWindowClosed;
         _window.OnResized += OnWindowResized;
@@ -337,14 +337,16 @@ internal sealed class BrowsePopup {
     /// <summary>The size browse() or a winset gave the page area</summary>
     private Vector2i _size;
 
-    // The options browse() gave, as winget() gives them back
+    // Set by browse() or winset
     private bool _titlebar = true, _canClose = true, _canMinimize = true;
 
-    public void ApplyOptions(bool titlebar, bool canClose, bool canResize, bool canMinimize) {
-        _titlebar = titlebar;
-        _canClose = canClose;
-        _canMinimize = canMinimize;
-        _window.Resizable = canResize;
+    /// <summary>Applies the options of a browse(). Null keeps the current value.</summary>
+    public void ApplyOptions(bool? titlebar, bool? canClose, bool? canResize, bool? canMinimize) {
+        _titlebar = titlebar ?? _titlebar;
+        _canClose = canClose ?? _canClose;
+        _canMinimize = canMinimize ?? _canMinimize;
+        _window.Resizable = canResize ?? _window.Resizable;
+        _window.SetFrame(_titlebar, _canClose);
     }
 
     public void SetProperty(string property, string value) {
@@ -381,9 +383,14 @@ internal sealed class BrowsePopup {
                 WindowElement.SetProperty(property, value, manualWinset: true);
                 _window.SetTitle(WindowElement.Title);
                 break;
-            case "can-close":
             case "titlebar":
-                // TGUI owns the visible chrome for browse popups.
+                ApplyOptions(new DMFPropertyBool(value).Value, null, null, null);
+                break;
+            case "can-close":
+                ApplyOptions(null, new DMFPropertyBool(value).Value, null, null);
+                break;
+            case "can-minimize": // There's no button for it here
+                ApplyOptions(null, null, null, new DMFPropertyBool(value).Value);
                 break;
             default:
                 WindowElement.SetProperty(property, value, manualWinset: true);
@@ -537,39 +544,45 @@ internal sealed class BrowsePopup {
     /// windows turn the titlebar off and draw their own; plain HTML popups need one to be dragged.
     /// </summary>
     private sealed class ChromelessBrowseWindow : BaseWindow {
-        public float TitlebarHeight { get; }
-        private readonly EllipsisLabel? _title;
-        private readonly Control? _close;
+        private const float BarHeight = 22;
+        public float TitlebarHeight => _bar.Visible ? BarHeight : 0;
+        private readonly PanelContainer _bar;
+        private readonly EllipsisLabel _title;
+        private readonly Control _close;
+
+        /// <summary>Shows or hides the title bar and its close button. The page keeps its size.</summary>
+        public void SetFrame(bool titlebar, bool canClose) {
+            _close.Visible = canClose;
+            if (_bar.Visible == titlebar)
+                return;
+
+            var before = TitlebarHeight;
+            _bar.Visible = titlebar;
+            SetSize += new Vector2(0, TitlebarHeight - before);
+        }
 
         /// <summary>Size of the close button and of the mark in it (test probe); zero when there is none</summary>
         public (Vector2 Button, Vector2 Mark) CloseSizes =>
-            _close is { Visible: true } ? (_close.Size, _close.GetChild(0).Size) : (Vector2.Zero, Vector2.Zero);
+            _bar.Visible && _close.Visible ? (_close.Size, _close.GetChild(0).Size) : (Vector2.Zero, Vector2.Zero);
 
         /// <summary>The text in the title bar (no bar: nothing)</summary>
         public void SetTitle(string title) {
-            if (_title != null)
-                _title.FullText = title;
+            _title.FullText = title;
         }
 
-        public string? TitleText => _title?.FullText;
+        public string? TitleText => _bar.Visible ? _title.FullText : null;
 
         /// <summary>The title as drawn: cut with "..." when it is wider than the bar (test probe)</summary>
-        public string? TitleShown => _title?.Text;
+        public string? TitleShown => _bar.Visible ? _title.Text : null;
 
-        public ChromelessBrowseWindow(string name, Vector2i size, Control contents, bool titlebar, bool canClose) {
+        public ChromelessBrowseWindow(string name, Vector2i size, Control contents) {
             Name = name;
             // Laid out while hidden, so the page is painted at the window's size before it shows
             ReservesSpace = true;
-            TitlebarHeight = titlebar ? 22 : 0;
-            SetSize = size + new Vector2(0, TitlebarHeight);
+            SetSize = size + new Vector2(0, BarHeight);
             MinSize = new Vector2(150, 50);
             MouseFilter = MouseFilterMode.Stop;
             Resizable = true;
-
-            if (!titlebar) {
-                AddChild(contents);
-                return;
-            }
 
             // As a Windows caption button: wide, the mark in the middle, red under the mouse. It was a small grey
             // button with the mark against its edges.
@@ -579,8 +592,7 @@ internal sealed class BrowsePopup {
                 .GetResource<Robust.Client.ResourceManagement.TextureResource>("/Textures/Interface/cross.svg.png").Texture;
             var closeButton = new ContainerButton {
                 Name = "PopupClose",
-                Visible = canClose,
-                MinSize = new Vector2(40, TitlebarHeight),
+                MinSize = new Vector2(40, BarHeight),
                 StyleBoxOverride = closeNormal,
                 Children = {
                     new TextureRect {
@@ -607,23 +619,25 @@ internal sealed class BrowsePopup {
                 MouseFilter = MouseFilterMode.Ignore
             };
 
+            _bar = new PanelContainer {
+                MinHeight = BarHeight,
+                PanelOverride = new StyleBoxFlat(Color.FromHex("#202020")),
+                Children = {
+                    new BoxContainer {
+                        Orientation = BoxContainer.LayoutOrientation.Horizontal,
+                        Children = {
+                            _title,
+                            closeButton
+                        }
+                    }
+                }
+            };
+
             contents.VerticalExpand = true;
             AddChild(new BoxContainer {
                 Orientation = BoxContainer.LayoutOrientation.Vertical,
                 Children = {
-                    new PanelContainer {
-                        MinHeight = TitlebarHeight,
-                        PanelOverride = new StyleBoxFlat(Color.FromHex("#202020")),
-                        Children = {
-                            new BoxContainer {
-                                Orientation = BoxContainer.LayoutOrientation.Horizontal,
-                                Children = {
-                                    _title,
-                                    closeButton
-                                }
-                            }
-                        }
-                    },
+                    _bar,
                     contents
                 }
             });
