@@ -21,7 +21,8 @@ def cells(path):
 def run_bloom(case, golden, odh):
     """Bloom filters on icons and on a plane compared to BYOND, pixel by pixel"""
     fails = []
-    for define, name in (("BLACK", "byond.png"), ("GREY", "byond_GREY.png"), ("PLANE", "byond_PLANE.png")):
+    # Run the plane first, its shader settings used to leak into icons drawn after it and dim their glow
+    for define, name in (("PLANE", "byond_PLANE.png"), ("BLACK", "byond.png"), ("GREY", "byond_GREY.png")):
         odh("scene", "bloom", 640, 600, "--od-only", "--wait", 1, "--shot", "-D", define)
         want, got = cells(SCENE / name), cells(OUT / f"scene_bloom_{define}_od.png")
         off = [int(abs(a - b).max()) for a, b in zip(want, got)]
