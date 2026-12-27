@@ -228,3 +228,44 @@ def run_chatlook(case, golden, odh, Probe, ProbeError):
         return [f"{case}: probe: {e}"]
     print(f"  {case}: {wrong} pixels with nothing like them on BYOND")
     return [f"{case}: {wrong} pixels unlike BYOND's text"] if wrong > 40 else []
+
+
+# The right-click menu for each tile of scenes/verbrange, x from the left and y from the bottom, with the verbs of each
+VERBRANGE = {
+    "near, 1 tile away": (6, 5, {"near": ["in oview 1", "in range 2", "in view", "in view 1", "look", "pull"], "floor": ["look"]}),
+    "two, 2 tiles away": (7, 5, {"two": ["in range 2", "in view", "look"], "floor": ["look"]}),
+    "three, 3 tiles away": (8, 5, {"three": ["in view"]}),
+    "plain, 3 tiles away": (5, 8, {}),
+    "wide, from 3 tiles away to 1": (2, 5, {"wide": ["in oview 1", "in range 2", "in view", "in view 1", "look", "pull"]}),
+    "held": (1, 1, {"held": ["in range 2", "in view", "in view 1", "look"]}),
+}
+
+
+def run_verbrange(case, golden, odh, Probe, ProbeError):
+    p = Probe("odprobe")
+    odh("scene", case, 400, 400, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+    try:
+        s = p.wait_ready()
+        for label, (x, y, want) in VERBRANGE.items():
+            menu = p.context(s["width"] / 2 + (x - 5) * 32, s["height"] / 2 - (y - 5) * 32)
+            items = menu.get("items") or []
+            got = {name: p.context_item(i).get("verbs") for i, name in enumerate(items)}
+            if got != want:
+                fails.append(f"{case}: {label}: menu {got}, want {want}")
+            p.context_close()
+        # In a closet only the closet is near
+        p.command("hide")
+        want, end = ["in view"], time.time() + 4
+        while time.time() < end:
+            menu = p.context(s["width"] / 2 + 32, s["height"] / 2)
+            got = p.context_item(0).get("verbs") if menu.get("items") else []
+            p.context_close()
+            if got == want:
+                break
+            time.sleep(0.1)
+        if got != want:
+            fails.append(f"{case}: near, from in a closet: verbs {got}, want {want}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails

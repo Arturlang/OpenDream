@@ -10491,6 +10491,7 @@ CASES["viewvalue"] = lambda case, golden: hudgap_cases.run_viewvalue(case, golde
 import popup_cases  # noqa: E402
 CASES["caminvis"] = lambda case, golden: popup_cases.run_caminvis(case, golden, odh, Probe, ProbeError)
 CASES["saybar"] = lambda case, golden: popup_cases.run_saybar(case, golden, odh, Probe, ProbeError)
+CASES["titlebar"] = lambda case, golden: popup_cases.run_titlebar(case, golden, odh, Probe, ProbeError, scene_state)
 CASES["sendbuf"] = lambda case, golden: net_cases.run_sendbuf(case, golden, odh, Probe, ProbeError, server_log)
 CASES["pvschurn"] = lambda case, golden: pvs_cases.run_pvschurn(case, golden, odh, Probe, ProbeError, server_log)
 CASES["lossyenter"] = lambda case, golden: pvs_cases.run_lossyenter(case, golden, odh, Probe, ProbeError)
@@ -10564,6 +10565,7 @@ CASES["turfbakecount"] = lambda case, golden: bake_cases.run_turfbakecount(case,
 import click_cases  # noqa: E402
 CASES["xenoclick"] = lambda case, golden: click_cases.run_xenoclick(case, golden, odh, Probe, ProbeError)
 CASES["lyingclick"] = lambda case, golden: click_cases.run_lyingclick(case, golden, odh, Probe, ProbeError)
+CASES["verbrange"] = lambda case, golden: click_cases.run_verbrange(case, golden, odh, Probe, ProbeError)
 CASES["menuparts"] = lambda case, golden: click_cases.run_grid(case, golden, odh, Probe, ProbeError)
 CASES["menugroups"] = CASES["menuparts"]
 CASES["chatclick"] = CASES["menuparts"]

@@ -107,7 +107,7 @@ CASE_CATS = {
     "glideburst": "movement perf", "noconsole": "net window", "reboot": "net window", "rebootstop": "net window",
     "watchdogstop": "net window", "sleepoffline": "net",
     "dragclick": "input", "rwhudgap": "window input", "cursorhot": "window input", "viewvalue": "window sight",
-    "caminvis": "render sight", "saybar": "window",
+    "caminvis": "render sight", "saybar": "window", "titlebar": "window",
     "sendbuf": "net", "pvschurn": "net perf", "lossyenter": "net", "zup": "net render",
     # sight_cases.py, lines, remote, beam, area, cefthread, windpi, paint
     "shuttlesight": "sight shuttle", "raysight": "sight shuttle", "driftsight": "sight movement",
@@ -134,7 +134,7 @@ CASE_CATS = {
     "losblack": "sight render", "loshides": "sight render", "lospops": "sight render",
     "losshape": "sight render", "loswindows": "sight", "losround": "sight", "losslivers": "sight", "losedge": "sight render",
     "windowgap": "sight light", "turfbake": "render perf", "turfbakecount": "render perf", "xenoclick": "input",
-    "chatclick": "input text", "menuplace": "input", "menuparts": "input render", "menugroups": "input render",
+    "chatclick": "input text", "menuplace": "input", "verbrange": "input", "menuparts": "input render", "menugroups": "input render",
     "humanclick": "input render", "chatlook": "text anim",
     "lyingclick": "input", "stateguard": "net", "memtools": "perf net browser", "tooltip": "input window", "walkhitch": "movement",
     "diagwalk": "movement", "restpush": "movement", "filepick": "browser input", "moveonly": "anim",

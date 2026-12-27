@@ -46,3 +46,16 @@ window "saywin"
 		anchor1 = 0,0
 		anchor2 = 0,0
 		saved-params = ""
+window "boxwin"
+	elem "boxwin"
+		type = MAIN
+		pos = 300,300
+		size = 300x200
+		title = "Box"
+		is-visible = false
+		saved-params = ""
+		statusbar = false
+	elem "boxinput"
+		type = INPUT
+		pos = 0,0
+		size = 300x20
