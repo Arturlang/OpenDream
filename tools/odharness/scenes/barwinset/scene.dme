@@ -1,0 +1,3 @@
+// titlebar, can-close and can-minimize set by winset
+#include "skin.dmf"
+#include "scene.dm"

@@ -1,0 +1,14 @@
+{
+ "start": {"barpop": ["caption", "sysmenu", "minimize"], "boxwin": ["caption", "sysmenu", "minimize"], "mainwindow": ["caption", "sysmenu", "minimize"], "nobarpop": []},
+ "titlebar=false": {"barpop": ["sysmenu", "minimize"], "boxwin": ["sysmenu", "minimize"], "mainwindow": ["sysmenu", "minimize"], "nobarpop": []},
+ "titlebar=true": {"barpop": ["caption", "sysmenu", "minimize"], "boxwin": ["caption", "sysmenu", "minimize"], "mainwindow": ["caption", "sysmenu", "minimize"], "nobarpop": ["caption"]},
+ "can-close=false": {"barpop": ["caption", "minimize"], "boxwin": ["caption", "minimize"], "mainwindow": ["caption", "minimize"], "nobarpop": ["caption"]},
+ "can-close=true": {"barpop": ["caption", "sysmenu", "minimize"], "boxwin": ["caption", "sysmenu", "minimize"], "mainwindow": ["caption", "sysmenu", "minimize"], "nobarpop": ["caption", "sysmenu"]},
+ "can-minimize=false": {"barpop": ["caption", "sysmenu"], "boxwin": ["caption", "sysmenu"], "mainwindow": ["caption", "sysmenu"], "nobarpop": ["caption", "sysmenu"]},
+ "can-minimize=true": {"barpop": ["caption", "sysmenu", "minimize"], "boxwin": ["caption", "sysmenu", "minimize"], "mainwindow": ["caption", "sysmenu", "minimize"], "nobarpop": ["caption", "sysmenu", "minimize"]},
+ "can-resize=false": {"barpop": ["caption", "sysmenu", "minimize"], "boxwin": ["caption", "sysmenu", "minimize"], "mainwindow": ["caption", "sysmenu", "minimize"], "nobarpop": ["caption", "sysmenu", "minimize"]},
+ "can-resize=true": {"barpop": ["caption", "sysmenu", "minimize"], "boxwin": ["caption", "sysmenu", "minimize"], "mainwindow": ["caption", "sysmenu", "minimize"], "nobarpop": ["caption", "sysmenu", "minimize"]},
+ "titlebar=false;can-close=false": {"barpop": ["minimize"], "boxwin": ["minimize"], "mainwindow": ["minimize"], "nobarpop": ["minimize"]},
+ "browse without options": {"barpop": ["minimize"], "boxwin": ["minimize"], "mainwindow": ["minimize"], "nobarpop": ["minimize"]},
+ "browse with the other titlebar": {"barpop": [], "boxwin": ["minimize"], "mainwindow": ["minimize"], "nobarpop": ["caption", "minimize"]}
+}

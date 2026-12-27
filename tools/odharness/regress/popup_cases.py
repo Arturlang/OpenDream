@@ -1,7 +1,9 @@
 """Second map controls and separate skin windows, like /tg/'s camera console and say box."""
 import ctypes
+import json
 import time
 from ctypes import wintypes
+from pathlib import Path
 
 from PIL import Image
 
@@ -93,64 +95,91 @@ def run_saybar(case, golden, odh, Probe, ProbeError):
     return fails
 
 
-def os_titles(pid):
-    """The titles of a process's windows as the OS has them, hidden windows too"""
-    user32, titles = ctypes.windll.user32, []
+def os_frames(pid):
+    """{title: (caption, sysmenu and minimize if it has them, client size)} of a process's windows, including hidden ones"""
+    user32, frames = ctypes.windll.user32, {}
 
     def add(window, _):
         owner = wintypes.DWORD()
         user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
         if owner.value == pid:
-            text = ctypes.create_unicode_buffer(200)
+            text, area, outer = ctypes.create_unicode_buffer(200), wintypes.RECT(), wintypes.RECT()
             user32.GetWindowTextW(window, text, 200)
-            titles.append(text.value)
+            user32.GetClientRect(window, ctypes.byref(area))
+            user32.GetWindowRect(window, ctypes.byref(outer))
+            style = user32.GetWindowLongW(window, -16)
+            # SDL keeps the caption style on windows without a title bar
+            has = ["caption"] if outer.bottom - outer.top - area.bottom > 20 else []
+            has += [name for name, bit in (("sysmenu", 0x80000), ("minimize", 0x20000)) if style & bit]
+            frames[text.value] = has, (area.right, area.bottom)
         return True
 
     user32.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)(add), 0)
-    return titles
+    return frames
 
 
 def run_titlebar(case, golden, odh, Probe, ProbeError, scene_state):
-    """winset titlebar, can-close and title of a skin window that is shown (boxwin in scenes/sayfocus)"""
+    """titlebar, can-close and can-minimize set by winset and browse() on the main window, a skin window and popups
+    (scenes/barwinset), compared with BYOND's windows"""
+    want = json.loads((Path(__file__).resolve().parent / "golden" / f"client_{case}.json").read_text("utf-8"))
+    scene = Path(__file__).resolve().parent.parent / "scenes" / "barwinset"
+    for old in (*scene.glob("step_*.txt"), scene / "events_od.txt"):
+        old.unlink(missing_ok=True)
     p = Probe("odprobe")
-    odh("scene", "sayfocus", 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    odh("scene", "barwinset", 400, 300, "--od-only", "--wait", 0, "--cvar", p.cvar)
     pid = scene_state().get("scene_od_client")
-    fails = []
+    fails, sizes = [], {}
 
-    def wait(test):
-        end = time.time() + 4
+    def frames():
+        got = {}
+        for title, (has, size) in os_frames(pid).items():
+            name = "mainwindow" if title.startswith("Bars") else {"Box": "boxwin", "Crate": "boxwin"}.get(title)
+            if name:
+                got[name] = has
+                if sizes.setdefault(name, size) != size:
+                    got[name + " size"] = size
+        for pop in p.popups():
+            # Popups are drawn in the game window and have no system menu or minimize button
+            has = ["caption"] if pop["title"] is not None else []
+            got[pop["name"]] = has + (["close"] if pop["close_w"] else [])
+        return got
+
+    def as_od(row):
+        """BYOND's frame as OD reports it. Buttons only show in a title bar, so windows without one have none."""
+        out = {}
+        for name, has in row.items():
+            if "caption" not in has:
+                out[name] = []
+            elif name.endswith("pop"):
+                out[name] = ["caption"] + (["close"] if "sysmenu" in has else [])
+            else:
+                out[name] = has
+        return out
+
+    def settle(step, row):
+        row, end = as_od(row), time.time() + 6
         while time.time() < end:
-            if test():
-                return True
+            got = {n: (h if n.endswith("size") or "caption" in h else []) for n, h in frames().items()}
+            if got == row:
+                return
             time.sleep(0.05)
-        return False
-
-    def shown():
-        return [(w["size"], w["pos"]) for w in p.send("oswindows")["windows"] if w["id"] != 1 and w["visible"]]
-
-    def has_bar():
-        return "boxwin" in p.send("oswindows")["title_bars"]
+        fails.append(f"{case}: {step}: " + ", ".join(f"{n} {got.get(n)}, BYOND {row.get(n)}" for n in {**row, **got} if got.get(n) != row.get(n)))
 
     try:
         p.wait_ready()
-        if not wait(has_bar):
-            fails.append(f"{case}: the window has no title bar at the start")
-        p.command(".winset \"boxwin.pos=350,320;boxwin.size=320x210;boxwin.is-visible=true\"")
-        want = [("320x210", "350,320")]
-        if not wait(lambda: shown() == want):
-            fails.append(f"{case}: the shown windows are {shown()}, want {want}")
-        for option, bar in (("titlebar=false", False), ("titlebar=true", True)):
-            p.command(f".winset boxwin.{option}")
-            if not wait(lambda: has_bar() == bar):
-                fails.append(f"{case}: after winset {option} the window has {'no' if bar else 'a'} title bar")
-            if not wait(lambda: shown() == want):
-                fails.append(f"{case}: after winset {option} the shown windows are {shown()}, want {want}")
-            if not wait(lambda: os_titles(pid).count("Box") == 1):
-                fails.append(f"{case}: after winset {option} the titles are {os_titles(pid)}, want one \"Box\"")
+        for i, (step, row) in enumerate(want.items()):
+            if i:
+                (scene / f"step_{i}.txt").write_text("x")
+            settle(step, row)
         p.command(".winset boxwin.title=Crate")
-        if not wait(lambda: "Crate" in os_titles(pid) and "Box" not in os_titles(pid)):
-            fails.append(f"{case}: after winset title=Crate the titles are {os_titles(pid)}")
-        p.command(".winset boxwin.is-visible=false")
+        end = time.time() + 4
+        while time.time() < end and "Crate" not in os_frames(pid):
+            time.sleep(0.05)
+        if "Crate" not in os_frames(pid):
+            fails.append(f"{case}: after winset title=Crate the titles are {list(os_frames(pid))}")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
+    finally:
+        for old in scene.glob("step_*.txt"):
+            old.unlink(missing_ok=True)
     return fails
