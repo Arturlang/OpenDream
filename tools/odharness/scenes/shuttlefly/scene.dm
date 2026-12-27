@@ -157,6 +157,9 @@ var/list/held = list()
 	var/turn = key_held("q") - key_held("e")
 	ship.set_input(forward, strafe, turn, key_held("space"))
 
+// The right-click menu only lists atoms with a verb
+/mob/verb/look_at(atom/A in view())
+
 /mob/verb/leave()
 	loc = locate(23, 15, 1)
 

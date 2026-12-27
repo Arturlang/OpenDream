@@ -104,6 +104,9 @@ var/datum/od_grid/ship
 	client.fps = 60 // Map frames between server ticks (client.fps 0 draws at world.fps, as BYOND)
 	loc = locate(12, 3, 1)
 
+// The right-click menu only lists atoms with a verb
+/mob/verb/look_at(atom/A in view())
+
 /mob/verb/pose(cx as num, cy as num, a as num)
 	ship_flying = 0
 	ship_place(cx, cy, a)
