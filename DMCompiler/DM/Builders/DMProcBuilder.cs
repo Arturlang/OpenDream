@@ -898,6 +898,7 @@ internal sealed class DMProcBuilder(DMCompiler compiler, DMObject dmObject, DMPr
     private void ProcessStatementTryCatch(DMASTProcStatementTryCatch tryCatch) {
         string catchLabel = proc.NewLabelName();
         string endLabel = proc.NewLabelName();
+        DMASTProcStatementExpression? assignment = null;
 
         if (tryCatch.CatchParameter is DMASTProcStatementVarDeclaration param) {
             if (!proc.TryAddLocalVariable(param.Name, param.Type, param.ValType)) {
@@ -905,6 +906,13 @@ internal sealed class DMProcBuilder(DMCompiler compiler, DMObject dmObject, DMPr
             }
 
             proc.StartTry(catchLabel, proc.GetLocalVariableReference(param.Name, param.Location));
+        } else if (tryCatch.CatchParameter is DMASTProcStatementExpression existing) {
+            // Catch into a local with a name code can't use, then assign it to the var
+            var caught = $"{catchLabel} caught";
+            proc.TryAddLocalVariable(caught, null, DMValueType.Anything);
+            proc.StartTry(catchLabel, proc.GetLocalVariableReference(caught, existing.Location));
+            assignment = new DMASTProcStatementExpression(existing.Location,
+                new DMASTAssign(existing.Location, existing.Expression, new DMASTIdentifier(existing.Location, caught)));
         } else {
             if (tryCatch.CatchParameter != null)
                 compiler.Emit(WarningCode.InvalidVarDefinition, tryCatch.CatchParameter.Location,
@@ -920,6 +928,8 @@ internal sealed class DMProcBuilder(DMCompiler compiler, DMObject dmObject, DMPr
         proc.Jump(endLabel);
 
         proc.AddLabel(catchLabel);
+        if (assignment != null)
+            ProcessStatement(assignment);
         if (tryCatch.CatchBody != null) {
             proc.StartScope();
             ProcessBlockInner(tryCatch.CatchBody);

@@ -1609,11 +1609,17 @@ namespace DMCompiler.Compiler.DM {
             Consume(TokenType.DM_Catch, "Expected catch");
             Whitespace();
 
-            // catch(var/exception/E)
+            // catch(var/exception/E) or catch(E)
             DMASTProcStatement? parameter = null;
             if (Check(TokenType.DM_LeftParenthesis)) {
                 BracketWhitespace();
                 parameter = ProcVarDeclaration(allowMultiple: false);
+                if (parameter == null) {
+                    var expressionLoc = Current().Location;
+                    if (Expression() is { } expression)
+                        parameter = new DMASTProcStatementExpression(expressionLoc, expression);
+                }
+
                 BracketWhitespace();
                 ConsumeRightParenthesis();
                 Whitespace();
