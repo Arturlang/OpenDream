@@ -251,6 +251,25 @@ public sealed partial class AtomManager {
         return whole < 1 ? 32 : (int)Math.Min(whole, 65535);
     }
 
+    /// <summary>What gender, luminosity, infra_luminosity, suffix or text becomes when set to this value</summary>
+    public static DreamValue StoredVar(string varName, DreamValue value) {
+        switch (varName) {
+            case "gender":
+                if (!value.TryGetValueAsString(out var gender) || gender is not ("male" or "female" or "neuter" or "plural"))
+                    throw new DMException("bad gender");
+
+                return value;
+            case "luminosity":
+            case "infra_luminosity":
+                return new(ClampedWhole(value, -127, 127));
+            case "suffix":
+            case "text":
+                return value.TryGetValueAsString(out _) ? value : DreamValue.Null;
+            default:
+                return value;
+        }
+    }
+
     /// <summary>Clamped to [min, max]</summary>
     public static int ClampedWhole(DreamValue value, int min, int max) => (int)Math.Clamp(WholeOrZero(value), min, max);
 

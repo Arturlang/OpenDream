@@ -180,6 +180,13 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 // density is 1 or 0
                 base.SetVar(varName, value.IsTruthy() ? DreamValue.True : DreamValue.False);
                 break;
+            case "gender":
+            case "luminosity":
+            case "infra_luminosity":
+            case "suffix":
+            case "text":
+                base.SetVar(varName, AtomManager.StoredVar(varName, value));
+                break;
             case "appearance":
                 if (!AtomManager.TryCreateAppearanceFor(this, value, out var newAppearance))
                     return; // Ignore attempts to set an invalid appearance

@@ -425,7 +425,8 @@ public sealed class DreamObjectDefinition {
 
     private static readonly FrozenSet<string> AtomSpecialVars = DatumSpecialVars.Concat(AtomManager.AppearanceVarNames).Concat(new[] {
         // DreamObjectAtom
-        "appearance", "density", "filters", "loc", "overlays", "pixloc", "underlays", "verbs", "vis_contents", "vis_locs",
+        "appearance", "density", "filters", "gender", "infra_luminosity", "loc", "luminosity", "overlays", "pixloc", "suffix",
+        "text", "underlays", "verbs", "vis_contents", "vis_locs",
         "x", "y", "z",
         // DreamObjectMovable
         "bound_height", "bound_width", "bound_x", "bound_y", "contents", "desc", "locs", "name", "particles",
