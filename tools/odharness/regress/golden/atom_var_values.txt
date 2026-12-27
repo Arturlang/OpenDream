@@ -1,0 +1,232 @@
+/obj luminosity 2.7	2
+/obj luminosity -2.7	-2
+/obj luminosity 99	99
+/obj luminosity 1000000	127
+/obj luminosity -1000000	-127
+/obj luminosity 1e+30	127
+/obj luminosity 'x'	0
+/obj luminosity '3'	0
+/obj luminosity null	0
+/obj luminosity list	0
+/obj infra_luminosity 2.7	2
+/obj infra_luminosity 1000000	127
+/obj infra_luminosity -1000000	-127
+/obj infra_luminosity 1e+30	127
+/obj infra_luminosity 'x'	0
+/obj infra_luminosity null	0
+/obj gender 'male'	'male'
+/obj gender 'female'	'female'
+/obj gender 'plural'	'plural'
+/obj gender 'neuter'	'neuter'
+/obj gender 'foo'	threw bad gender, 'female'
+/obj gender 'Male'	threw bad gender, 'female'
+/obj gender ''	threw bad gender, 'female'
+/obj gender null	threw bad gender, 'female'
+/obj gender 5	threw bad gender, 'female'
+/obj gender list	threw bad gender, 'female'
+/obj suffix 't'	't'
+/obj suffix ''	''
+/obj suffix 5	null
+/obj suffix null	null
+/obj suffix list	null
+/obj suffix /obj	null
+/obj text 'long'	'long'
+/obj text ''	''
+/obj text 5	null
+/obj text null	null
+/obj text list	null
+/obj text /obj	null
+/mob luminosity 2.7	2
+/mob luminosity -2.7	-2
+/mob luminosity 99	99
+/mob luminosity 1000000	127
+/mob luminosity -1000000	-127
+/mob luminosity 1e+30	127
+/mob luminosity 'x'	0
+/mob luminosity '3'	0
+/mob luminosity null	0
+/mob luminosity list	0
+/mob infra_luminosity 2.7	2
+/mob infra_luminosity 1000000	127
+/mob infra_luminosity -1000000	-127
+/mob infra_luminosity 1e+30	127
+/mob infra_luminosity 'x'	0
+/mob infra_luminosity null	0
+/mob gender 'male'	'male'
+/mob gender 'female'	'female'
+/mob gender 'plural'	'plural'
+/mob gender 'neuter'	'neuter'
+/mob gender 'foo'	threw bad gender, 'female'
+/mob gender 'Male'	threw bad gender, 'female'
+/mob gender ''	threw bad gender, 'female'
+/mob gender null	threw bad gender, 'female'
+/mob gender 5	threw bad gender, 'female'
+/mob gender list	threw bad gender, 'female'
+/mob suffix 't'	't'
+/mob suffix ''	''
+/mob suffix 5	null
+/mob suffix null	null
+/mob suffix list	null
+/mob suffix /obj	null
+/mob text 'long'	'long'
+/mob text ''	''
+/mob text 5	null
+/mob text null	null
+/mob text list	null
+/mob text /obj	null
+/area luminosity 2.7	2
+/area luminosity -2.7	-2
+/area luminosity 99	99
+/area luminosity 1000000	127
+/area luminosity -1000000	-127
+/area luminosity 1e+30	127
+/area luminosity 'x'	0
+/area luminosity '3'	0
+/area luminosity null	0
+/area luminosity list	0
+/area infra_luminosity 2.7	2
+/area infra_luminosity 1000000	127
+/area infra_luminosity -1000000	-127
+/area infra_luminosity 1e+30	127
+/area infra_luminosity 'x'	0
+/area infra_luminosity null	0
+/area gender 'male'	'male'
+/area gender 'female'	'female'
+/area gender 'plural'	'plural'
+/area gender 'neuter'	'neuter'
+/area gender 'foo'	threw bad gender, 'female'
+/area gender 'Male'	threw bad gender, 'female'
+/area gender ''	threw bad gender, 'female'
+/area gender null	threw bad gender, 'female'
+/area gender 5	threw bad gender, 'female'
+/area gender list	threw bad gender, 'female'
+/area suffix 't'	't'
+/area suffix ''	''
+/area suffix 5	null
+/area suffix null	null
+/area suffix list	null
+/area suffix /obj	null
+/area text 'long'	'long'
+/area text ''	''
+/area text 5	null
+/area text null	null
+/area text list	null
+/area text /obj	null
+/image luminosity 2.7	2
+/image luminosity -2.7	-2
+/image luminosity 99	99
+/image luminosity 1000000	127
+/image luminosity -1000000	-127
+/image luminosity 1e+30	127
+/image luminosity 'x'	0
+/image luminosity '3'	0
+/image luminosity null	0
+/image luminosity list	0
+/image infra_luminosity 2.7	2
+/image infra_luminosity 1000000	127
+/image infra_luminosity -1000000	-127
+/image infra_luminosity 1e+30	127
+/image infra_luminosity 'x'	0
+/image infra_luminosity null	0
+/image gender 'male'	'male'
+/image gender 'female'	'female'
+/image gender 'plural'	'plural'
+/image gender 'neuter'	'neuter'
+/image gender 'foo'	threw bad gender, 'female'
+/image gender 'Male'	threw bad gender, 'female'
+/image gender ''	threw bad gender, 'female'
+/image gender null	threw bad gender, 'female'
+/image gender 5	threw bad gender, 'female'
+/image gender list	threw bad gender, 'female'
+/image suffix 't'	't'
+/image suffix ''	''
+/image suffix 5	null
+/image suffix null	null
+/image suffix list	null
+/image suffix /obj	null
+/image text 'long'	'long'
+/image text ''	''
+/image text 5	null
+/image text null	null
+/image text list	null
+/image text /obj	null
+/mutable_appearance luminosity 2.7	2
+/mutable_appearance luminosity -2.7	-2
+/mutable_appearance luminosity 99	99
+/mutable_appearance luminosity 1000000	127
+/mutable_appearance luminosity -1000000	-127
+/mutable_appearance luminosity 1e+30	127
+/mutable_appearance luminosity 'x'	0
+/mutable_appearance luminosity '3'	0
+/mutable_appearance luminosity null	0
+/mutable_appearance luminosity list	0
+/mutable_appearance infra_luminosity 2.7	2
+/mutable_appearance infra_luminosity 1000000	127
+/mutable_appearance infra_luminosity -1000000	-127
+/mutable_appearance infra_luminosity 1e+30	127
+/mutable_appearance infra_luminosity 'x'	0
+/mutable_appearance infra_luminosity null	0
+/mutable_appearance gender 'male'	'male'
+/mutable_appearance gender 'female'	'female'
+/mutable_appearance gender 'plural'	'plural'
+/mutable_appearance gender 'neuter'	'neuter'
+/mutable_appearance gender 'foo'	threw bad gender, 'female'
+/mutable_appearance gender 'Male'	threw bad gender, 'female'
+/mutable_appearance gender ''	threw bad gender, 'female'
+/mutable_appearance gender null	threw bad gender, 'female'
+/mutable_appearance gender 5	threw bad gender, 'female'
+/mutable_appearance gender list	threw bad gender, 'female'
+/mutable_appearance suffix 't'	't'
+/mutable_appearance suffix ''	''
+/mutable_appearance suffix 5	null
+/mutable_appearance suffix null	null
+/mutable_appearance suffix list	null
+/mutable_appearance suffix /obj	null
+/mutable_appearance text 'long'	'long'
+/mutable_appearance text ''	''
+/mutable_appearance text 5	null
+/mutable_appearance text null	null
+/mutable_appearance text list	null
+/mutable_appearance text /obj	null
+turf luminosity 2.7	2
+turf luminosity -2.7	-2
+turf luminosity 99	99
+turf luminosity 1000000	127
+turf luminosity -1000000	-127
+turf luminosity 1e+30	127
+turf luminosity 'x'	0
+turf luminosity '3'	0
+turf luminosity null	0
+turf luminosity list	0
+turf infra_luminosity 2.7	2
+turf infra_luminosity 1000000	127
+turf infra_luminosity -1000000	-127
+turf infra_luminosity 1e+30	127
+turf infra_luminosity 'x'	0
+turf infra_luminosity null	0
+turf gender 'male'	'male'
+turf gender 'female'	'female'
+turf gender 'plural'	'plural'
+turf gender 'neuter'	'neuter'
+turf gender 'foo'	threw bad gender, 'female'
+turf gender 'Male'	threw bad gender, 'female'
+turf gender ''	threw bad gender, 'female'
+turf gender null	threw bad gender, 'female'
+turf gender 5	threw bad gender, 'female'
+turf gender list	threw bad gender, 'female'
+turf suffix 't'	't'
+turf suffix ''	''
+turf suffix 5	null
+turf suffix null	null
+turf suffix list	null
+turf suffix /obj	null
+turf text 'long'	'long'
+turf text ''	''
+turf text 5	null
+turf text null	null
+turf text list	null
+turf text /obj	null
++=	1
++= again	1
+direct	bad gender, plural
+the	the obj their they

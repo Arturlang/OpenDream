@@ -1,0 +1,14 @@
+local	one
+after	one
+typed	two
+braces	three
+braces no semi	three b
+global	four
+none	caught
+var	six
+no throw	three b
+loop	seven
+nested	nested eight
+field	x
+src.field	y
+D.field	z
