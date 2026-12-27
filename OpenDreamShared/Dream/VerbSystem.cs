@@ -80,6 +80,14 @@ public class VerbSystem : EntitySystem {
         public DreamValueType? GetTargetType() =>
             (Arguments.Length != 0 && !Arguments[0].NotMenuTarget) ? Arguments[0].Types : null;
 
+        /// <summary>
+        /// Whether the verb uses "set src in ...". The user picks the src, so the right-click menu lists the verb on it.
+        /// With "set src = ..." the menu lists the verb on valid targets for its first argument instead.
+        /// </summary>
+        [Pure]
+        public bool PicksSrc() => Accessibility is VerbAccessibility.InView or VerbAccessibility.InOView
+            or VerbAccessibility.InRange or VerbAccessibility.InORange or VerbAccessibility.InWorld or VerbAccessibility.InUsr;
+
         public override string ToString() => GetCommandName();
     }
 
@@ -98,6 +106,12 @@ public class VerbSystem : EntitySystem {
         /// <summary>The argument is "in oview()" or "in orange()": usr is not a choice</summary>
         public bool ExcludesUsr;
 
+        /// <summary>The argument is "in usr", so only usr's contents are valid</summary>
+        public bool InUsr;
+
+        /// <summary>The argument is "in usr.loc", so only things on usr's tile are valid</summary>
+        public bool InUsrLoc;
+
         /// <summary>Max distance in tiles for an argument like "in view(1)", or <see cref="VerbInfo.NoRange"/></summary>
         public int Range;
 
@@ -115,6 +129,7 @@ public class VerbSystem : EntitySystem {
         InRange,
         ORange,
         InORange,
+        World,
         InWorld,
         Usr,
         InUsr,

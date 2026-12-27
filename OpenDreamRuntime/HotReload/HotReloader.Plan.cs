@@ -524,6 +524,8 @@ public sealed partial class HotReloader {
                     return false;
                 if ((live.ArgumentsExcludingUsr?[i] ?? false) != args[i].ExcludesUsr)
                     return false;
+                if ((live.ArgumentsIn?[i] ?? VerbArgumentIn.Anything) != args[i].In)
+                    return false;
                 if (live.ArgumentRanges?[i] != args[i].Range)
                     return false;
                 if ((live.ArgumentsNotMenuTarget?[i] ?? false) != args[i].NotMenuTarget)

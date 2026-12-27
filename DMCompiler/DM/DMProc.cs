@@ -137,6 +137,8 @@ internal sealed class DMProc {
                 if (parameter.PossibleValues is DMASTProcCall { Callable: DMASTCallableProcIdentifier { Identifier: "view" or "oview" or "range" or "orange" } } view &&
                     GetViewRange(view) is { } range)
                     _parameterRanges[parameter.Name] = range;
+                if (GetVerbArgumentIn(parameter.PossibleValues) is var argumentIn and not VerbArgumentIn.Anything)
+                    _parametersIn[parameter.Name] = argumentIn;
             }
 
             foreach (var statement in _astDefinition!.Body?.SetStatements ?? Array.Empty<DMASTProcStatementSet>()) {
@@ -235,6 +237,7 @@ internal sealed class DMProc {
                     Name = parameter.Name,
                     Type = argumentType.Type,
                     ExcludesUsr = _parametersExcludingUsr.Contains(parameter.Name),
+                    In = _parametersIn.GetValueOrDefault(parameter.Name),
                     Range = _parameterRanges.TryGetValue(parameter.Name, out var range) ? range : null,
                     // Written "as anything": BYOND does not offer the verb on a clicked atom
                     NotMenuTarget = parameter.ExplicitValueType is { IsAnything: true }
@@ -296,6 +299,20 @@ internal sealed class DMProc {
 
     private readonly HashSet<string> _parametersExcludingUsr = new();
     private readonly Dictionary<string, int> _parameterRanges = new();
+    private readonly Dictionary<string, VerbArgumentIn> _parametersIn = new();
+
+    private static VerbArgumentIn GetVerbArgumentIn(DMASTExpression? values) {
+        switch (values) {
+            case DMASTIdentifier { Identifier: "usr" }:
+                return VerbArgumentIn.Usr;
+            case DMASTDereference { Expression: DMASTIdentifier { Identifier: "usr" }, Operations: [DMASTDereference.FieldOperation { Identifier: "contents" }] }:
+                return VerbArgumentIn.Usr;
+            case DMASTDereference { Expression: DMASTIdentifier { Identifier: "usr" }, Operations: [DMASTDereference.FieldOperation { Identifier: "loc" }] }:
+                return VerbArgumentIn.UsrLoc;
+            default:
+                return VerbArgumentIn.Anything;
+        }
+    }
 
     /// <returns>The distance passed to view() or range(), null if it's missing or not a constant number</returns>
     private static int? GetViewRange(DMASTProcCall view) {

@@ -19,3 +19,12 @@ public enum VerbSrc {
     UsrLoc,
     UsrGroup
 }
+
+/// <summary>
+/// The "in ..." of a verb argument, limited to what the right-click menu needs
+/// </summary>
+public enum VerbArgumentIn {
+    Anything,
+    Usr,
+    UsrLoc
+}

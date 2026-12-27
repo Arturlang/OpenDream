@@ -32,6 +32,9 @@ public struct ProcArgumentJson {
     /// <summary>The argument is "in oview()" or "in orange()": usr is not a choice</summary>
     public bool ExcludesUsr { get; init; }
 
+    /// <summary>"in usr" or "in usr.loc"</summary>
+    public VerbArgumentIn In { get; init; }
+
     /// <summary>The number in "in view(1)"</summary>
     public int? Range { get; init; }
 

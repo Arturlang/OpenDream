@@ -49,6 +49,9 @@ namespace OpenDreamRuntime {
         /// <summary>Per argument: "in oview()" or "in orange()", so usr is not a choice</summary>
         public bool[]? ArgumentsExcludingUsr;
 
+        /// <summary>Per argument: "in usr" or "in usr.loc"</summary>
+        public VerbArgumentIn[]? ArgumentsIn;
+
         /// <summary>Per argument: the number in "in view(1)"</summary>
         public int?[]? ArgumentRanges;
 
