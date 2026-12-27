@@ -128,8 +128,10 @@ public sealed partial class ControlWindow : InterfaceControl {
         // A main window with no bar has the OpenDream menu in its title bar menu
         (InterfaceManager as DreamInterfaceManager)?.OpenDreamMenu?.MarkDirty();
 
-        if (!WindowDescriptor.IsPane.Value && (!WindowDescriptor.IsDefault.Value || _myWindow.clydeWindow != null || _myWindow.osWindow != null))
+        if (!WindowDescriptor.IsPane.Value && (!WindowDescriptor.IsDefault.Value || _myWindow.clydeWindow != null || _myWindow.osWindow != null)) {
+            UpdateTitleBar();
             UpdateWindowAttributes(_myWindow);
+        }
 
         if (WindowDescriptor.IsDefault.Value) {
             Macro?.SetActive();
@@ -163,12 +165,7 @@ public sealed partial class ControlWindow : InterfaceControl {
         if (wants == (_inClient != null))
             return;
 
-        var hadKeys = false;
-        for (var focused = _uiMgr.KeyboardFocused; focused != null; focused = focused.Parent) {
-            if (focused == UIElement)
-                hadKeys = true;
-        }
-
+        var hadKeys = HasKeyboardFocus();
         try {
             MoveHost(wants);
         } finally {
@@ -178,6 +175,54 @@ public sealed partial class ControlWindow : InterfaceControl {
         if (hadKeys && WindowDescriptor.IsVisible.Value)
             FocusFirstControl();
     }
+
+    private bool HasKeyboardFocus() {
+        for (var focused = _uiMgr.KeyboardFocused; focused != null; focused = focused.Parent) {
+            if (focused == UIElement)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// titlebar, can-close or can-minimize changed: the OS window only takes its style when it's made, so the contents
+    /// move to a new one at the same place
+    /// </summary>
+    public void UpdateTitleBar() {
+        if (_myWindow.osWindow is not { ClydeWindow: { } oldWindow } osWindow || _titleBarOptions == TitleBarOptions)
+            return;
+
+        _titleBarOptions = TitleBarOptions;
+        if (osWindow.WindowStyles == GetWindowStyles())
+            return;
+
+        var (position, size, placed) = (oldWindow.Position, oldWindow.Size, _placed);
+        var hadKeys = HasKeyboardFocus();
+        _switchingHost = true;
+        try {
+            UIElement.Orphan();
+            osWindow.Close();
+            _myWindow = (null, _myWindow.clydeWindow);
+            var newWindow = CreateWindow();
+            SetOsWindowSize(newWindow, size);
+            if (placed && newWindow.ClydeWindow != null) {
+                newWindow.ClydeWindow.Position = position;
+                _placed = true;
+            }
+        } finally {
+            _switchingHost = false;
+        }
+
+        if (hadKeys && WindowDescriptor.IsVisible.Value)
+            FocusFirstControl();
+    }
+
+    private (bool, bool, bool) TitleBarOptions =>
+        (WindowDescriptor.TitleBar.Value, WindowDescriptor.CanClose.Value, WindowDescriptor.CanMinimize.Value);
+
+    // Those the OS window was made with
+    private (bool, bool, bool) _titleBarOptions;
 
     private void MoveHost(bool wants) {
         if (wants) {
@@ -256,6 +301,7 @@ public sealed partial class ControlWindow : InterfaceControl {
 
         OSWindow window = new();
         window.WindowStyles = GetWindowStyles();
+        _titleBarOptions = TitleBarOptions;
         if(UIElement.Parent is not null)
             UIElement.Orphan();
         window.Children.Add(UIElement);
