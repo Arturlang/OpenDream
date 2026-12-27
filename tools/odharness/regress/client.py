@@ -18,6 +18,7 @@ SCENES = HERE.parent / "scenes"
 OD_ROOT = Path(os.environ.get("OD_ROOT", HERE.parents[2]))  # as odh.OD; a shard runs from a copy of the harness
 sys.path.insert(0, str(HERE.parent))
 from probe import Probe, ProbeError, slot_name, state_file  # noqa: E402
+import ports  # noqa: E402
 import runcap  # noqa: E402
 
 TOLERANCE = 0.1  # tiles
@@ -7467,7 +7468,7 @@ def run_iframestore(case, golden):
         def log_message(self, *a):
             pass
 
-    port = 26425 + 40 * int(os.environ.get("ODH_SLOT", "0"))
+    port = ports.port(26425)
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = os.environ.get("ODH_IFRAMESTORE_URL") or f"http://localhost:{port}/iframe.html"
@@ -10740,6 +10741,9 @@ def main(a):
         names, code = select_cases(a)
     if names is None:
         return code
+    if "--shards" not in a and ports.problem():
+        print(ports.problem())
+        return 1
     if "--shards" in a:
         import safestart
         safestart.take_lock(f"client.py on slot {os.environ.get('ODH_SLOT', '0')}")

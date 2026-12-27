@@ -188,8 +188,9 @@ def stay(seconds, no_build, server_cvars):
     if not exe.exists() or not (STOCK / "bin" / "Client" / "Resources" / "Assemblies" / "OpenDreamClient.dll").exists():
         print(f"ERROR stay: no official client or no launcher content in {STOCK / 'bin' / 'Client'} (run without --no-build)")
         return 1
-    slot = int(os.environ.get("ODH_SLOT", "0"))
-    port, topic = 26415 + 40 * slot, 26417 + 40 * slot
+    sys.path.insert(0, str(HERE.parent / "odharness"))
+    import ports
+    port, topic = ports.port(26415), ports.port(26417)
     out = OD / "bin" / "stay"
     out.mkdir(parents=True, exist_ok=True)
     server_log, client_log = out / "stay_server.log", out / "stay_client.log"

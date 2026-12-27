@@ -19,6 +19,7 @@ import ctypes, json, os, re, shutil, subprocess, sys, time
 from ctypes import wintypes
 from pathlib import Path
 
+import ports
 from safestart import FLOOR_GB, free_gb, wait_memory
 
 HERE = Path(__file__).resolve().parent
@@ -222,7 +223,14 @@ def run(a, names, quiet, timed, groups):
     slots = [int(x) for x in raw.split(",") if x.strip()] or [slot + 50 * k for k in range(MAX_SHARDS)]
     if slot not in slots:
         slots = [slot] + slots
-    slots = slots[:n]
+    ranges = ports.reserved("tcp") + ports.reserved("udp")
+    blocked = [s for s in slots if len(ports.pick(s, ranges)[0]) < len(ports.MOVES)]
+    if blocked:
+        print(f"shards: left out slots {','.join(map(str, blocked))}: Windows reserves their ports", flush=True)
+    slots = [s for s in slots if s not in blocked][:n]
+    if not slots:
+        print("shards: no slot with free ports, nothing was run")
+        return 1
     n = len(slots)
     passthru = [x for x in a if x in ("--timing", "--no-prestart")]
     times = load_times()

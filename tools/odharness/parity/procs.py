@@ -8,8 +8,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import odh  # noqa: E402
 
-OD_PORT, OD_TOPIC, BY_PORT = (p + 40 * odh.SLOT for p in (26420, 26421, 26020))
-# Slots 3-5 put BY_PORT in a Windows excluded TCP range (26126-26225): ODH_BY_PORT gives another one
+OD_PORT, OD_TOPIC, BY_PORT = map(odh.ports.port, (26420, 26421, 26020))
 BY_PORT = int(os.environ.get("ODH_BY_PORT", BY_PORT))
 STATE = odh.state_file(HERE / "state.json")
 KEYS = ("od_server", "by_server", "od_client", "by_client")

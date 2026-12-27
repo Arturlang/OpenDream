@@ -49,6 +49,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from probe import read_state, state_file, write_state  # noqa: E402
+import ports  # noqa: E402
 import roundlock  # noqa: E402
 import safestart  # noqa: E402
 STATE = state_file(HERE / "state.json")  # one per slot (HARNESS-8)
@@ -63,7 +64,7 @@ SLOT = int(os.environ.get("ODH_SLOT", "0"))
 # ODH_BACKGROUND=0 or 1 sets it by hand. In the environment, so win32.ps1 and child harness scripts see it too.
 if os.environ.get("ODH_BACKGROUND") is None and not (sys.stdout and sys.stdout.isatty()):
     os.environ["ODH_BACKGROUND"] = "1"
-OD_PORT, OD_TOPIC, BY_PORT, METRICS = (p + 40 * SLOT for p in (26400, 26401, 25999, 44880))
+OD_PORT, OD_TOPIC, BY_PORT, METRICS = map(ports.port, (26400, 26401, 25999, 44880))
 # An OD server listens on loopback only: Windows Firewall asks about each new exe path that listens on the
 # network, and its prompt covers the windows the tests click. ODH_PUBLIC=1 lets other machines connect.
 LOCAL_ONLY = [] if os.environ.get("ODH_PUBLIC") else ["--cvar", "net.bindto=127.0.0.1", "--cvar", "status.enabled=false"]
@@ -199,6 +200,8 @@ def spawn(args, log, cwd, env=None, user_config=False):
         except OSError:
             pass
     server = Path(args[0]).name.lower() in ("opendreamserver.exe", "dreamdaemon.exe")
+    if server and ports.problem():
+        raise SystemExit(ports.problem())
     is_round = server and any(safestart.is_round(Path(cwd) / str(x).split("=", 1)[-1]) for x in args[1:])
     locked = is_round and not safestart.by_hand()
     if locked:
@@ -310,7 +313,7 @@ def wait_by_port(port, pid, timeout=30):
 SUB = {}  # finer timings inside scene phases (ODH-TIMING sub_*); not part of the phase sum
 TITLE = None  # --title X on any command targets a popup window by title substring
 PREFIX = ""   # --scene on any command acts on the scene engines instead of the game ones
-SCENE_OD_PORT, SCENE_OD_TOPIC, SCENE_BY_PORT = (p + 40 * SLOT for p in (26410, 26411, 26010))
+SCENE_OD_PORT, SCENE_OD_TOPIC, SCENE_BY_PORT = map(ports.port, (26410, 26411, 26010))
 # Two places for a scene server, so the next scene's server (scene-prestart) can start beside the running one
 SCENE_PORTS = [(SCENE_OD_PORT, SCENE_OD_TOPIC, OUT / "scene_od_server.log"),
                (SCENE_OD_PORT + 20, SCENE_OD_TOPIC + 20, OUT / "scene_od_server2.log")]

@@ -13,7 +13,7 @@ from topic import topic  # noqa: E402
 import odh  # noqa: E402
 
 SLOT = int(os.environ.get("ODH_SLOT", "0"))
-PORT, STATUS, TOPIC = (p + 40 * SLOT for p in (26415, 26416, 26417))
+PORT, STATUS, TOPIC = map(odh.ports.port, (26415, 26416, 26417))
 scene = HERE / "scenes" / "lazyacz"
 log = HERE / "out" / "acz_check_server.log"
 

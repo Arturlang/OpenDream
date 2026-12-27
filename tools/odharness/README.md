@@ -208,8 +208,9 @@ repository): its own ports (+40 a slot) and client data folders. Each slot has i
 `stop` on one slot never stops a process of another slot in the same checkout (HARNESS-8). `stop all` stops this
 slot's game, scenes (a `--reuse` client too) and prestarted scene server; `stop game` only od and by.
 `ODH_STATE_DIR` moves the state files (tests only). Logs in `out/` are still shared by the slots of one checkout.
-Slots 3-5 put the BYOND port of regress.py and parity runs in a Windows excluded TCP range: set `ODH_BY_PORT`
-(for example 26300) for a run that starts BYOND.
+Windows reserves port ranges, and they can change on each start (`netsh int ipv4 show excludedportrange protocol=tcp`,
+and `udp`). If one covers a slot's ports, the slot moves them 14000 or 7000 down and prints a `ports:` line (`ports.py`).
+`ODH_BY_PORT` sets the BYOND port of regress.py and parity runs by hand.
 
 Scenes live in `scenes/<name>/scene.dme`, are compiled by both compilers, run on their own ports
 (OD 26410, BYOND 26010) so a game can stay up, and land in `out/scene_<name>[_DEFINES].png`.
@@ -224,7 +225,7 @@ any Content.Client.zip in bin/Content.Server>.
 
 Each OD server the harness starts gets a guard process (`odh.py logguard`): when the server's log passes
 `ODH_LOG_CAP_MB` (default 1024; 0 turns the guard off) it stops the server and writes a last line in the log.
-`python -I harness_check.py [capcut] [killrun] [roundlock] [memfloor] [suitecount] [failed_play] [logcap] [slots] [badjson] [oldjson] [zerostate] [gatecrash] [noserver] [blackshot] [lockedshot] [storedzoom] [sceneimports] [gamedefines]`
+`python -I harness_check.py [capcut] [killrun] [roundlock] [memfloor] [suitecount] [failed_play] [logcap] [slots] [badjson] [oldjson] [zerostate] [gatecrash] [noserver] [blackshot] [lockedshot] [storedzoom] [sceneimports] [gamedefines] [ports]`
 (ODH_SLOT, about 9 s) checks the harness itself (zerostate, gatecrash, noserver: HARNESS-9, see the docstring);
 capcut (about 13 s): client.py with a 5 s cap and a case hung in a child is cut with exit 124 and the cap report, the
 child is dead; a cap of 45 with no force is refused; a parent's deadline holds. A failed

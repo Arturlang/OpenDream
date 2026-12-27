@@ -23,6 +23,8 @@
   blackshot    a black client frame gives a black shot and a "shot:" line; --os: an all-black OS shot is taken again,
                then filled from the client's own frame (HARNESS-11)
   lockedshot   OD shot / film use the client's own frames (no OS capture): right with the screen locked (HARNESS-12)
+  ports        a slot moves out of a port range Windows reserves and says so, or stops with a message if it can't,
+               no two slots share a port, child processes use the same ports
   storedzoom   no CEF cache folder keeps a per-host page zoom (read only) (HARNESS-11)
   sceneimports scene helper modules of the same name load apart in one client.py run (movestate after kingbeam)
   resetclient  a reused scene client starts a case with the OpenDream options and probe-set cvars at start values, no
@@ -1178,7 +1180,52 @@ def case_categories():
     return "; ".join(faults[:10]) + (f" (+{len(faults) - 10})" if len(faults) > 10 else "") or None
 
 
-CASES = {"capcut": case_capcut, "killrun": case_killrun, "roundlock": case_roundlock, "memfloor": case_memfloor,
+def case_ports():
+    import socket
+    import ports
+    kinds = {"game": ports.GAME, "metrics": ports.METRICS}
+    used = lambda g, m, s: {p + m + ports.STEP * s for p in g}  # noqa: E731
+    if ports.pick(99, [(5357, 5357)]) != ({g: 0 for g in ports.MOVES}, []):
+        return "a slot with free ports moved"
+    for name, group in kinds.items():
+        for port in (min(used(group, 0, 99)), max(used(group, 0, 99))):
+            moves, told = ports.pick(99, [(port - 50, port + 50)])
+            if not moves.get(group) or len(told) != 1 or f"{port - 50}-{port + 50}" not in told[0]:
+                return f"{name}: port {port} reserved: moves {moves.get(group)}, told {told}"
+            if ports.hit(used(group, moves[group], 99), [(port - 50, port + 50)]):
+                return f"{name}: moved into the reserved range"
+    moves, told = ports.pick(99, [(1, 65535)])
+    if moves or not all("Use another ODH_SLOT" in t for t in told):
+        return f"everything reserved: moves {moves}, told {told}"
+    # No two slots share a port, whether they moved or not
+    spans = [(name, m, min(used(g, m, 0)), max(used(g, m, 160))) for name, g in kinds.items() for m in ports.MOVES[g]]
+    for i, a in enumerate(spans):
+        for b in spans[i + 1:]:
+            if a[2] <= b[3] and b[2] <= a[3]:
+                return f"ports of {a} and {b} meet"
+    # Child processes use the parent's answer and print nothing. A shard has another slot and checks for itself.
+    script = "import sys; sys.path.insert(0, sys.argv[1]); import ports; print(ports.port(26400), ports.problem())"
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "child.py"
+        f.write_text(script, "utf-8")
+        for slot, moved, want in ((99, "99:-14000:0", "16360 None"), (99, "99::0", "30360 slot 99 has no free ports")):
+            r = subprocess.run([sys.executable, "-I", str(f), str(HERE)], capture_output=True, text=True,
+                               env={**os.environ, "ODH_SLOT": str(slot), "ODH_PORT_MOVES": moved})
+            if not r.stdout.startswith(want) or r.stderr:
+                return f"child with {moved}: {r.stdout} {r.stderr}"
+    # Bind this slot's real ports. One in use by a program is fine, one refused by Windows (10013) isn't.
+    for kind, bases in ((socket.SOCK_STREAM, ports.GAME + ports.METRICS), (socket.SOCK_DGRAM, range(26400, 26440))):
+        for base in bases:
+            with socket.socket(socket.AF_INET, kind) as s:
+                try:
+                    s.bind(("127.0.0.1", ports.port(base)))
+                except OSError as e:
+                    if e.winerror == 10013:
+                        return f"port {ports.port(base)} is refused: {e}"
+    return None
+
+
+CASES = {"ports": case_ports, "capcut": case_capcut, "killrun": case_killrun, "roundlock": case_roundlock, "memfloor": case_memfloor,
          "suitecount": case_suitecount,
          "categories": case_categories, "hostchild": case_hostchild, "userconfig": case_userconfig, "resetclient": case_resetclient, "failed_play": case_failed_play, "logcap": case_logcap, "slots": case_slots, "badjson": case_badjson,
          "oldjson": case_oldjson, "zerostate": case_zerostate, "gatecrash": case_gatecrash, "gateknown": case_gateknown,
