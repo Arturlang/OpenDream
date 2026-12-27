@@ -1,16 +1,20 @@
 // NOBYOND
+var/deleted = 0
+
 /datum/qdel_marked_ref_drop
 	var/gc_destroyed
 	var/datum/held_ref
 
 /datum/qdel_marked_ref_drop/Del()
-	CRASH("qdel-marked object was deleted by refcount cleanup")
+	deleted++
+	..()
 
 /obj/qdel_marked_ref_drop
 	var/gc_destroyed
 
 /obj/qdel_marked_ref_drop/Del()
-	CRASH("qdel-marked movable was deleted by refcount cleanup")
+	deleted++
+	..()
 
 /obj/qdel_marked_ref_drop/Destroy()
 	loc = null
@@ -49,6 +53,7 @@
 	ASSERT(refcount(held) == held_baseline + 1)
 	target.gc_destroyed = -2
 	target = null
+	ASSERT(deleted == 1)
 	ASSERT(refcount(held) == held_baseline)
 	ASSERT(isnull(locate(target_ref)))
 
@@ -66,6 +71,7 @@
 	movable.gc_destroyed = -2
 	movable.loc = null
 	movable = null
+	ASSERT(deleted == 2)
 	ASSERT(isnull(locate(movable_ref)))
 
 	var/obj/qdel_marked_ref_drop/queued = new(locate(1, 1, 1))

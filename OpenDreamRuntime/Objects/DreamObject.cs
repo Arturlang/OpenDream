@@ -289,14 +289,7 @@ public class DreamObject {
             return;
         }
 
-        if (IsManagedByQdel()) {
-            // A turf stays on the map: no refs is not an end for it, also after qdel
-            if (!ShouldDelete())
-                return;
-
-            Deleting = true;
-            HandleDeletion();
-        } else if (ShouldGarbageCollect && (_state & State.DelRan) == 0) {
+        if (ShouldGarbageCollect && (_state & State.DelRan) == 0) {
             // Areas opt out of collection entirely (upstream #2679).
             if (!TryGetDelOverride(out var delProc)) {
                 DefaultDel();
@@ -306,20 +299,6 @@ public class DreamObject {
             _state |= State.DelRan;
             RunDel(delProc);
         }
-    }
-
-    private bool IsManagedByQdel() {
-        var slot = ObjectDefinition.GetGcDestroyedSlot(out var defaultTruthy);
-        if (slot < 0)
-            return false;
-
-        if (_varSlots != null) {
-            var index = IndexOfSlot(slot);
-            if (index >= 0)
-                return StoredValues![index].Type == 0 || StoredValues[index].IsTruthy(); // Type 0: a list, see StoredAt()
-        }
-
-        return defaultTruthy;
     }
 
     private void TraceRefChange(string op, int oldRefCount, int newRefCount, int stackSkip = 2) {
@@ -449,10 +428,6 @@ public class DreamObject {
 
     /// <summary>What it holds is deleted after its Del() and before it goes itself</summary>
     protected virtual void DeleteContents() {
-    }
-
-    protected virtual bool ShouldDelete() {
-        return true;
     }
 
     public bool IsSubtypeOf(TreeEntry ancestor) {

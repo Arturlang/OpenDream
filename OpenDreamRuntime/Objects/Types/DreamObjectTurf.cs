@@ -61,10 +61,6 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
     // Turfs exist without any refs
     public override bool ShouldGarbageCollect => false;
 
-    protected override bool ShouldDelete() {
-        return false;
-    }
-
     /// <summary>del() replaces it with a new world.turf, no matter what its Del() does</summary>
     public override void Delete() {
         if (!Deleting && !Deleted)

@@ -236,7 +236,6 @@ public sealed class DreamObjectDefinition {
         }
 
         SetDefault(slot, value);
-        _gcDestroyedSlot = GcDestroyedUnknown;
     }
 
     private void SetDefault(int slot, DreamValue value) {
@@ -295,28 +294,6 @@ public sealed class DreamObjectDefinition {
             yield return new(name, GetSlotDefault(slot));
             slot++;
         }
-    }
-
-    private const int GcDestroyedUnknown = -2;
-    private int _gcDestroyedSlot = GcDestroyedUnknown;
-    private bool _gcDestroyedDefaultTruthy;
-
-    /// <summary>
-    /// The slot of the gc_destroyed var qdel() sets, or -1 if this type has none. Every datum checks it when its
-    /// last reference goes away, so it is resolved once per type instead of by name each time.
-    /// </summary>
-    public int GetGcDestroyedSlot(out bool defaultTruthy) {
-        if (_gcDestroyedSlot == GcDestroyedUnknown) {
-            if (_layout.TryGetSlot("gc_destroyed", out var slot)) {
-                _gcDestroyedSlot = slot;
-                _gcDestroyedDefaultTruthy = GetSlotDefault(slot).IsTruthy();
-            } else {
-                _gcDestroyedSlot = -1;
-            }
-        }
-
-        defaultTruthy = _gcDestroyedDefaultTruthy;
-        return _gcDestroyedSlot;
     }
 
     /// <summary>Slot for a variable this type declares, or one that was set at runtime without a declaration.</summary>
@@ -688,7 +665,6 @@ public sealed class DreamObjectDefinition {
     /// <summary>A hot reload changed procs or vars: constructors and var caches are worked out again</summary>
     public void HotReloadReset() {
         _noConstructors = null;
-        _gcDestroyedSlot = GcDestroyedUnknown;
         InvalidateVarCaches();
     }
 
