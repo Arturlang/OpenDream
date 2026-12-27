@@ -833,6 +833,34 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// <summary>An animate() step is still to run</summary>
     public bool Animating => _appearanceAnimations is { Count: > 0 };
 
+    /// <summary>
+    /// When the short transform animation ends, like the one for putting an item on a table. Zero if there's none or
+    /// if a longer one is turning it too.
+    /// </summary>
+    public TimeSpan ShortTurnEnd {
+        get {
+            if (_visSource != null)
+                return _visSource.ShortTurnEnd;
+
+            var end = TimeSpan.Zero;
+            if (_appearanceAnimations == null)
+                return end;
+            foreach (var animation in _appearanceAnimations) {
+                if ((animation.Vars & AnimatedVars.Transform) == 0)
+                    continue;
+                var sequence = animation.Sequence;
+                if (sequence.Loops != 0 || sequence.End - sequence.Start > MaxShortTurn)
+                    return TimeSpan.Zero;
+                if (sequence.End > end)
+                    end = sequence.End;
+            }
+
+            return end;
+        }
+    }
+
+    private static readonly TimeSpan MaxShortTurn = TimeSpan.FromSeconds(1);
+
     /// <summary>It, or the vis_contents item it copies, has an animate() running</summary>
     public bool LookAnimates => Animating || _visSource?.Animating == true;
 

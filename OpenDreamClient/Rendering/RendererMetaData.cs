@@ -34,6 +34,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public ColorMatrix ColorMatrixToApply;
     public float AlphaToApply;
     public Matrix3x2 TransformToApply;
+    /// <summary>When the current short turn animation ends (DreamIcon.ShortTurnEnd)</summary>
+    public TimeSpan ShortTurnEnd;
     public string? RenderSource;
     public string? RenderTarget;
     public List<RendererMetaData>? KeepTogetherGroup;
@@ -185,6 +187,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         ColorMatrixToApply = ColorMatrix.Identity;
         AlphaToApply = 1.0f;
         TransformToApply = Matrix3x2.Identity;
+        ShortTurnEnd = TimeSpan.Zero;
         RenderSource = "";
         RenderTarget = "";
         ReturnGroup(KeepTogetherGroup);
@@ -242,6 +245,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         ColorMatrixToApply = o.ColorMatrixToApply;
         AlphaToApply = o.AlphaToApply;
         TransformToApply = o.TransformToApply;
+        ShortTurnEnd = o.ShortTurnEnd;
         RenderSource = o.RenderSource;
         RenderTarget = o.RenderTarget;
         AppearanceFlags = o.AppearanceFlags;

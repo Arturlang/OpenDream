@@ -159,7 +159,13 @@ internal sealed partial class DreamViewOverlay {
         return !axis && !quarter;
     }
 
-    /// <summary>After the sprites are collected: a turned one keeps the map at scale for a while</summary>
+    /// <summary>Set by the test probe's "shortturns on". Counts sprites that only turn for a moment.</summary>
+    public static bool CountShortTurns;
+
+    /// <summary>
+    /// Keeps the map scaled up for a while after a turned sprite was drawn. Short turns don't count, since /tg/ turns
+    /// every item that's picked up or dropped and every mob that attacks.
+    /// </summary>
     private void NoteTurnedSprites() {
         if (!SmoothRotate)
             return;
@@ -167,6 +173,8 @@ internal sealed partial class DreamViewOverlay {
         var turned = 0;
         foreach (var sprite in _spriteContainer) {
             if (!Turns(sprite))
+                continue;
+            if (!CountShortTurns && (sprite.AlphaToApply <= 0 || _gameTiming.CurTime < sprite.ShortTurnEnd))
                 continue;
 
             _turnedUntil = _gameTiming.RealTime + TurnedHold;
@@ -276,6 +284,8 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Test probe (perf): the main map's last viewport render scale, map scale, plane images at scale</summary>
     public static int ProbeViewportScale, ProbeMapScale, ProbeScaledPlanes, ProbeTurnedSprites;
     public static string? ProbeTurnedExample;
+    /// <summary>For the test probe. Number of frames drawn with the map scaled up.</summary>
+    public static long ProbeScaledFrames;
 
     private int MapScaleFor(in OverlayDrawArgs args, string? mapControlId) {
         if (mapControlId != null)

@@ -1004,6 +1004,11 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, options);
                         break;
                     }
+                    case "shortturns":
+                        // shortturns on|off: whether short turns also scale up the map with Smooth rotations
+                        SetSwitch("DreamViewOverlay.CountShortTurns", DreamViewOverlay.CountShortTurns, v => DreamViewOverlay.CountShortTurns = v, parts[2] == "on");
+                        Write(resources, root, id, new() { ["on"] = DreamViewOverlay.CountShortTurns });
+                        break;
                     case "mapzoom": {
                         // mapzoom N: the main map's zoom now (0 fits). A winset of zoom shows at the next view change.
                         // MISC-54: a 4K-sized map in a window this PC's screens can hold (the shown part is cut).
@@ -1030,6 +1035,7 @@ internal static partial class TestProbeHook {
                         perfInfo["viewport_scale"] = DreamViewOverlay.ProbeViewportScale;
                         perfInfo["map_scale"] = DreamViewOverlay.ProbeMapScale;
                         perfInfo["scaled_planes"] = DreamViewOverlay.ProbeScaledPlanes;
+                        perfInfo["scaled_frames"] = DreamViewOverlay.ProbeScaledFrames;
                         perfInfo["turned_sprites"] = DreamViewOverlay.ProbeTurnedSprites;
                         perfInfo["turned_example"] = DreamViewOverlay.ProbeTurnedExample;
                         Write(resources, root, id, perfInfo);

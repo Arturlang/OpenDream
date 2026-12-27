@@ -1425,6 +1425,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             icon.Appearance.Transform[2], icon.Appearance.Transform[3],
             icon.Appearance.Transform[4], icon.Appearance.Transform[5]
         );
+        current.ShortTurnEnd = icon.ShortTurnEnd;
 
         if (parentIcon != null) {
             current.ClickUid = parentIcon.ClickUid;
@@ -1450,6 +1451,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 current.TransformToApply = iconAppearanceTransformMatrix;
             else
                 current.TransformToApply = iconAppearanceTransformMatrix * parentIcon.TransformToApply;
+            if (current.ShortTurnEnd < parentIcon.ShortTurnEnd)
+                current.ShortTurnEnd = parentIcon.ShortTurnEnd;
 
             // PLANE_MASTER works only on an object in client.screen. Goonstation copies a plane master's flags to the
             // vis_contents item that shows its image (ambient light). BYOND draws that item as a normal icon on the
@@ -2558,6 +2561,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         ProbeMapScale = MapScale;
+        if (MapScale != 1)
+            ProbeScaledFrames++;
         ProbeScaledPlanes = MapScale != 1 ? Planes.Count : 0;
         _drawScale = MapScale;
         try {
