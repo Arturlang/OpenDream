@@ -1,7 +1,7 @@
-// How far a verb in the right-click menu reaches: "set src in view(1)" and "obj/O in view(2)". OD offered them on every
-// atom in view, and listed atoms with no verb at all. After the DM reference and view() on BYOND, the menu itself isn't
-// recorded. The player stands at (5,5), "near", "two" and "three" are 1, 2 and 3 tiles to the right and
-// "plain", with no verbs of its own, is 3 tiles up, and "wide" starts 3 tiles to the left and is 3 tiles wide. "held" is on the screen at (1,1).
+// The range of verbs in the right-click menu, with "set src in view(1)" and "obj/O in view(2)". scenes/menuverbs has the
+// full set, recorded on BYOND. The player stands at (5,5). "near", "two" and "three" are 1, 2 and 3 tiles to the right and
+// "plain", which has no verbs, is 3 tiles up. "wide" starts 3 tiles to the left and is 3 tiles wide. "held" is on the
+// screen at (1,1).
 /world
 	view = 4
 	maxx = 9
@@ -63,7 +63,3 @@
 	held.loc = src
 	held.screen_loc = "1,1"
 	client.screen += held
-
-/mob/verb/hide()
-	var/obj/closet = thing("closet", /obj/thing, 5, 5)
-	loc = closet

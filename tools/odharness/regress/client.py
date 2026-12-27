@@ -10522,6 +10522,7 @@ CASES["turfbakecount"] = lambda case, golden: bake_cases.run_turfbakecount(case,
 import click_cases  # noqa: E402
 CASES["xenoclick"] = lambda case, golden: click_cases.run_xenoclick(case, golden, odh, Probe, ProbeError)
 CASES["lyingclick"] = lambda case, golden: click_cases.run_lyingclick(case, golden, odh, Probe, ProbeError)
+CASES["menuverbs"] = lambda case, golden: click_cases.run_menuverbs(case, golden, odh, Probe, ProbeError)
 CASES["verbrange"] = lambda case, golden: click_cases.run_verbrange(case, golden, odh, Probe, ProbeError)
 CASES["menuparts"] = lambda case, golden: click_cases.run_grid(case, golden, odh, Probe, ProbeError)
 CASES["menugroups"] = CASES["menuparts"]

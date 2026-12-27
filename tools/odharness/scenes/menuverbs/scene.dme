@@ -1,0 +1,3 @@
+// Which verbs the right-click menu lists on which atom
+#include "skin.dmf"
+#include "scene.dm"

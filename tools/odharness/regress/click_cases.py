@@ -293,18 +293,54 @@ def run_verbrange(case, golden, odh, Probe, ProbeError):
             if got != want:
                 fails.append(f"{case}: {label}: menu {got}, want {want}")
             p.context_close()
-        # In a closet only the closet is near
-        p.command("hide")
-        want, end = ["in view"], time.time() + 4
-        while time.time() < end:
-            menu = p.context(s["width"] / 2 + 32, s["height"] / 2)
-            got = p.context_item(0).get("verbs") if menu.get("items") else []
-            p.context_close()
-            if got == want:
-                break
-            time.sleep(0.1)
-        if got != want:
-            fails.append(f"{case}: near, from in a closet: verbs {got}, want {want}")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+# BYOND only lists a turf's verb without "set src" when the player is in a closet on that turf
+MENUVERBS_KNOWN = {("hidden", "144,144", "floor"): ["none"]}
+
+
+def run_menuverbs(case, golden, odh, Probe, ProbeError):
+    """Compares every verb in the right-click menu of scenes/menuverbs with BYOND's menu"""
+    want = json.loads((Path(__file__).resolve().parent / "golden" / f"client_{case}.json").read_text("utf-8"))
+    scene = Path(__file__).resolve().parent.parent / "scenes" / case
+    events, hide = scene / "events_od.txt", scene / "hide.txt"
+    events.unlink(missing_ok=True)
+    hide.unlink(missing_ok=True)
+    p = Probe("odprobe")
+    odh("scene", case, 288, 288, "--od-only", "--wait", 1, "--cvar", p.cvar)
+    fails = []
+
+    def menu(point):
+        x, y = (int(v) for v in point.split(","))
+        items = p.context(x, y).get("items") or []
+        got = {name: p.context_item(i).get("verbs") for i, name in enumerate(items)}
+        p.context_close()
+        return got
+
+    try:
+        p.wait_ready()
+        for phase, points in want.items():
+            if phase == "hidden":
+                hide.write_text("x")
+                end = time.time() + 5
+                while time.time() < end and "closet" not in menu("144,144"):
+                    time.sleep(0.1)
+            for point, entries in points.items():
+                got = menu(point)
+                if list(got) != list(entries):
+                    fails.append(f"{case}: {phase} {point}: entries {list(got)}, BYOND {list(entries)}")
+                for name, verbs in entries.items():
+                    known = MENUVERBS_KNOWN.get((phase, point, name), [])
+                    verbs = [v for v in verbs if v not in known]
+                    have = got.get(name) or []
+                    if have != verbs:
+                        fails.append(f"{case}: {phase} {point} {name}: not on BYOND {[v for v in have if v not in verbs]}, "
+                                     f"missing {[v for v in verbs if v not in have]}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        hide.unlink(missing_ok=True)
     return fails
