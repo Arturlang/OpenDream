@@ -333,7 +333,21 @@ public class DreamObjectMovable : DreamObjectAtom {
         if (loc is DreamObjectTurf toTurf && DreamMapManager.HasMovingGrids && DreamMapManager.OffHullTurf(toTurf, this) is { } worldTurf)
             loc = worldTurf;
 
+        // BYOND ignores a loc that is the movable itself or something in it
+        for (var holder = loc as DreamObjectMovable; holder != null; holder = holder.Loc as DreamObjectMovable) {
+            if (holder == this)
+                return;
+        }
+
         var oldLoc = Loc;
+        try {
+            ChangeLoc(oldLoc, loc);
+        } finally {
+            oldLoc?.DecRef(); // Do this last, it can delete the old loc and everything still in it
+        }
+    }
+
+    private void ChangeLoc(DreamObjectAtom? oldLoc, DreamObjectAtom? loc) {
         var oldMapCell = oldLoc is DreamObjectTurf oldTurf ? oldTurf.Cell : null;
         // PHYS-2: a move ends a rest between tiles (the client's glide starts at the drawn place: it eases back onto
         // the grid); where a drift that starts now takes the step's glide from
@@ -348,7 +362,6 @@ public class DreamObjectMovable : DreamObjectAtom {
         }
 
         loc?.IncRef();
-        Loc?.DecRef();
         Loc = loc;
         if (oldLoc is DreamObjectMovable oldHolder)
             oldHolder.Inside?.Leave(this);
