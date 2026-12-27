@@ -270,6 +270,8 @@ PATH_CATS = [
     ("tools/odharness/roundlock.py", "full"),
     ("tools/odharness/safestart.py", "full"),
     ("tools/odharness/regress/still.py", "light sight render"),
+    ("tools/odharness/regress/held.py", "movement"),
+    ("tools/odharness/ports.py", "full"),
     ("tools/odharness/fingerprint.py", "full"),
     ("*.gitignore", "none"),
     ("Content.Tests/*", "none"),
