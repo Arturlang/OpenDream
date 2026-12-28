@@ -1,0 +1,74 @@
+text2path '/proc/called'	/proc/called
+call '/proc/called'	called(-1, null)
+text2path 'called'	null
+call 'called'	ERR bad proc
+text2path 'proc/called'	null
+call 'proc/called'	ERR bad proc
+text2path '/called'	null
+call '/called'	ERR bad proc
+text2path '/proc/called/'	null
+call '/proc/called/'	ERR bad proc
+text2path ' /proc/called'	null
+call ' /proc/called'	ERR bad proc
+text2path '/PROC/called'	null
+call '/PROC/called'	ERR bad proc
+text2path '/proc/Called'	null
+call '/proc/Called'	ERR bad proc
+text2path '//proc/called'	null
+call '//proc/called'	ERR bad proc
+text2path '/proc//called'	null
+call '/proc//called'	ERR bad proc
+text2path '/proc/abs'	null
+call '/proc/abs'	ERR bad proc
+text2path 'abs'	null
+call 'abs'	ERR bad proc
+text2path '/proc/json_encode'	null
+call '/proc/json_encode'	ERR bad proc
+text2path '/proc/text2num'	null
+call '/proc/text2num'	ERR bad proc
+text2path '/proc/jointext'	null
+call '/proc/jointext'	ERR bad proc
+text2path '/proc/no_such'	null
+call '/proc/no_such'	ERR bad proc
+text2path '/proc/'	null
+call '/proc/'	ERR bad proc
+text2path '/proc'	null
+call '/proc'	ERR bad proc
+text2path ''	null
+call ''	ERR bad proc
+text2path '/verb/called_verb'	/verb/called_verb
+call '/verb/called_verb'	called_verb
+text2path '/proc/called_verb'	null
+call '/proc/called_verb'	ERR bad proc
+text2path '/verb/called'	null
+call '/verb/called'	ERR bad proc
+text2path '/world/proc/world_called'	/world/proc/world_called
+call '/world/proc/world_called'	world_called -1 0
+text2path '/world/world_called'	null
+call '/world/world_called'	ERR bad proc
+text2path '/proc/world_called'	null
+call '/proc/world_called'	ERR bad proc
+text2path '/datum/thing/proc/on_thing'	/datum/thing/proc/on_thing
+call '/datum/thing/proc/on_thing'	on_thing -1 src=null
+text2path '/datum/thing/on_thing'	null
+call '/datum/thing/on_thing'	ERR bad proc
+text2path '/datum/thing/child/proc/on_thing'	null
+call '/datum/thing/child/proc/on_thing'	ERR bad proc
+text2path '/datum/thing/verb/thing_verb'	/datum/thing/verb/thing_verb
+call '/datum/thing/verb/thing_verb'	thing_verb
+text2path '/datum/thing/proc/thing_verb'	null
+call '/datum/thing/proc/thing_verb'	ERR bad proc
+call(/proc/called)	called(-1, null)
+call(/verb/called_verb)	called_verb
+call(/datum/thing/proc/on_thing)	on_thing -1 src=null
+path value in a datum	on_thing -1 src=null
+text path in a datum	on_thing -1 src=null
+path value on a datum	on_thing 1 src=/datum/thing/child
+arglist	called(1, 2)
+arglist by name	called(2, 1)
+named argument	called(null, 3)
+hascall '/proc/called'	0
+hascall 'called'	0
+hascall 'on_thing'	1
+hascall 'thing_verb'	1
+hascall '/datum/thing/proc/on_thing'	0
