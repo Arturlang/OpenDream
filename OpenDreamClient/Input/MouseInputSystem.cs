@@ -40,7 +40,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     // channel, and a press after them waited behind any lost one. A held one goes out before any other input.
     private MouseMoveEvent? _pendingMove;
     private MouseDragEvent? _pendingDrag;
-    private TimeSpan _lastMoveSent, _lastDragSent;
+    private TimeSpan _lastMoveSent, _lastDragSent, _lastHeldCheck;
     private bool _mergeMoves;
     private static MouseInputSystem? _instance;
 
@@ -61,6 +61,10 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         // The last MouseDrag sent, so one is sent only when the atom or the place under the mouse changes
         public ClientObjectReference? LastDragOver;
         public string? LastDragLoc;
+        // Current mouse position, used to update the aim when the view moves
+        public required ScalingViewport Viewport;
+        public Vector2 MouseRelative;
+        public ScreenCoordinates MouseGlobal;
     }
 
     public override void Initialize() {
@@ -99,6 +103,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     }
 
     public override void FrameUpdate(float frameTime) {
+        AimHeldButton();
+
         if (_pendingMove == null && _pendingDrag == null)
             return;
 
@@ -374,7 +380,12 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         var atom = underMouse.Value.Atom;
         var clickParams = CreateClickParams(viewport, args, underMouse.Value.IconPosition, underMouse.Value.VisPosition); // If client.show_popup_menu is disabled, this will handle sending right clicks
 
-        _selectedEntity = new(atom, args.PointerLocation, clickParams) { PressRelative = args.RelativePixelPosition };
+        _selectedEntity = new(atom, args.PointerLocation, clickParams) {
+            PressRelative = args.RelativePixelPosition,
+            Viewport = viewport,
+            MouseRelative = args.RelativePixelPosition,
+            MouseGlobal = args.PointerLocation
+        };
         if (HasMouseEventEnabled(atom, AtomMouseEvents.Down))
             Send(new MouseDownEvent(atom, clickParams));
         return true;
@@ -384,22 +395,48 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     /// The mouse moved over the map. With a button held after a press, this is client.MouseDrag(): the pressed atom,
     /// the atom under the mouse now, and the held button in the params.
     /// </summary>
-    public void HandleDragMove(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference? over, Vector2i iconPos, Vector2i? vis = null) {
+    public void HandleDragMove(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates globalPos, ClientObjectReference? over, Vector2i iconPos, Vector2i? vis = null) {
         if (_selectedEntity is not { } selected)
             return;
+
+        selected.Viewport = viewport;
+        selected.MouseRelative = relativePos;
+        selected.MouseGlobal = globalPos;
         // BYOND: a drag starts over another atom. A move inside the pressed one (a HUD button, an item) is still a
         // click; TGMC turns a drop on itself into ClickOn(), which does nothing for a HUD slot (UI-37).
         if (!selected.IsDrag && (relativePos - selected.PressRelative).Length() > 3f && !Equals(over, selected.Atom)) {
             selected.IsDrag = true;
             UpdateMouseCursor(viewport, selected.Atom);
         }
-        if (!selected.IsDrag)
+        if (selected.IsDrag)
+            SendDragOver(selected, over, iconPos, vis);
+    }
+
+    /// <summary>Sends MouseDrag when the view moves under a still mouse. Releasing is still a click.</summary>
+    private void AimHeldButton() {
+        if (_selectedEntity is not { } selected)
             return;
+        // Games take a middle drag with no drop after it for an aimbot
+        if (selected.ClickParams.Button == MouseButton.Middle)
+            return;
+
+        var now = _timing.RealTime;
+        if (now - _lastHeldCheck < _timing.TickPeriod)
+            return;
+        _lastHeldCheck = now;
+
+        if (GetAtomUnderMouse(selected.Viewport, selected.MouseRelative, selected.MouseGlobal) is not { } under)
+            return;
+        if (!Equals(under.Atom, selected.LastDragOver ?? selected.Atom))
+            SendDragOver(selected, under.Atom, under.IconPosition, under.VisPosition);
+    }
+
+    private void SendDragOver(EntityClickInformation selected, ClientObjectReference? over, Vector2i iconPos, Vector2i? vis) {
         if (!HasMouseEventEnabled(selected.Atom, AtomMouseEvents.Drag))
             return;
 
         var held = selected.ClickParams;
-        var now = CreateClickParams(viewport, relativePos, iconPos, vis);
+        var now = CreateClickParams(selected.Viewport, selected.MouseRelative, iconPos, vis);
         var loc = now.ScreenLoc.ToCoordinates();
         if (selected.LastDragLoc == loc && Equals(selected.LastDragOver, over))
             return;

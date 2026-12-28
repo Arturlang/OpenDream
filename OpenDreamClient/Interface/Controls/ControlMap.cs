@@ -130,7 +130,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
 
         var underMouse = _mouseInput.GetAtomUnderMouse(Viewport, relativePos, globalPos);
         UpdateAtomUnderMouse(underMouse?.Atom, relativePos, underMouse?.IconPosition ?? Vector2i.Zero, underMouse?.VisPosition);
-        _mouseInput.HandleDragMove(Viewport, relativePos, underMouse?.Atom, underMouse?.IconPosition ?? Vector2i.Zero, underMouse?.VisPosition);
+        _mouseInput.HandleDragMove(Viewport, relativePos, globalPos, underMouse?.Atom, underMouse?.IconPosition ?? Vector2i.Zero, underMouse?.VisPosition);
     }
 
     /// <summary>A left button press or release at this point of the viewport, as a real one. The test probe calls it.</summary>
