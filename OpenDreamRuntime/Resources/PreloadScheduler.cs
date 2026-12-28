@@ -78,8 +78,8 @@ public sealed class PreloadScheduler<TClient> where TClient : notnull {
 
     /// <summary>Halves the client's rate while its ping is high, then slowly raises it again</summary>
     private static void SetPace(Preload preload, int ping, double seconds) {
-        // 0 until the first pong
-        if (ping <= 0)
+        // Negative until the first pong
+        if (ping < 0)
             return;
 
         preload.LowPing = Math.Min(preload.LowPing, ping);

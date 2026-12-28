@@ -128,6 +128,24 @@ public sealed class PreloadSchedulerTests {
         Assert.That(scheduler.FilesLeft("a"), Is.EqualTo(101 - sent.Count));
     }
 
+    /// <summary>On a LAN the ping rounds to 0 ms</summary>
+    [Test]
+    public void GetsItsWholeRateAtNoPing() {
+        var scheduler = new PreloadScheduler<string>();
+        scheduler.Start("a", Files(100000));
+        long bytes = 0;
+        for (var tick = 0; tick < 400; tick++) {
+            if (tick == 300)
+                bytes = 0;
+            scheduler.Update(0.05, 1024 * 1024, 0, Read, (_, _, data) => {
+                bytes += data.Length;
+                return true;
+            }, pingOf: _ => 0);
+        }
+
+        Assert.That(bytes / 1024.0 / 5, Is.EqualTo(1024).Within(60));
+    }
+
     /// <summary>The rate drops when a download fills the client's link and raises its ping, then recovers</summary>
     [Test]
     public void SlowsDownWhilePingIsUp() {
