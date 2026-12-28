@@ -66,6 +66,38 @@ public sealed partial class LoginManager {
         };
     }
 
+    /// <summary>The name to show in the menu for this address</summary>
+    public string LastName(string address) {
+        var login = _cfg.GetCVar(OpenDreamCVars.LastLoginName);
+        if (login.Length > 0 && address.Trim() == _cfg.GetCVar(OpenDreamCVars.LastConnectAddress))
+            return login;
+        return _cfg.GetCVar(Robust.Shared.CVars.PlayerName);
+    }
+
+    public bool IsLastLogin(string address, string user) =>
+        user.Length > 0 && user == _cfg.GetCVar(OpenDreamCVars.LastLoginName) && address.Trim() == _cfg.GetCVar(OpenDreamCVars.LastConnectAddress);
+
+    /// <summary>Saves what the menu shows next time. Done before connecting, so a crash can't lose it</summary>
+    public void RememberJoin(string address, string name) {
+        address = address.Trim();
+        name = name.Trim();
+        if (address.Length > 0)
+            _cfg.SetCVar(OpenDreamCVars.LastConnectAddress, address);
+        if (name.Length > 0)
+            _cfg.SetCVar(Robust.Shared.CVars.PlayerName, name);
+        _cfg.SetCVar(OpenDreamCVars.LastLoginName, string.Empty);
+        _cfg.SaveToFile();
+    }
+
+    // Not saved as the player name because that is sent unencrypted
+    private void RememberLogin(string user) {
+        if (_cfg.GetCVar(OpenDreamCVars.LastLoginName) == user)
+            return;
+
+        _cfg.SetCVar(OpenDreamCVars.LastLoginName, user);
+        _cfg.SaveToFile();
+    }
+
     public static void MakePasswordBox(LineEdit box) => box.IsPassword = true;
 
     public bool JoinWithPassword(string user, string password, out string? problem) {
@@ -87,6 +119,8 @@ public sealed partial class LoginManager {
         _asking.User = user;
         _asking.Token = null;
         _asking.Stay = Stay;
+        if (_servers.GetValueOrDefault(_asking.Address) == _asking)
+            Save();
         Join(_asking);
         return true;
     }
@@ -146,7 +180,7 @@ public sealed partial class LoginManager {
             return true;
         }
 
-        var server = known ?? new Server { Address = address, Key = key, User = _cfg.GetCVar(Robust.Shared.CVars.PlayerName) };
+        var server = known ?? new Server { Address = address, Key = key, User = LastName(_cfg.GetCVar(OpenDreamCVars.LastConnectAddress)) };
         switch (kind) {
             case NetLogin.RefusedNeeded when trying == null && server.Token != null:
                 Join(server);
@@ -190,6 +224,7 @@ public sealed partial class LoginManager {
 
     // Deferred because the failed attempt is still being cleaned up at this point
     private void Join(Server server) {
+        RememberLogin(server.User);
         _taskManager.RunOnMainThread(() => {
             if (_client.RunLevel != ClientRunLevel.Initialize)
                 return;
@@ -229,7 +264,10 @@ public sealed partial class LoginManager {
                 Save();
                 MainMenuState.ShowMessage("WARNING: This server no longer asks you to log in. It may be a fake server.");
             });
+            return;
         }
+
+        RememberLogin(string.Empty);
     }
 
     private (string User, string Password)? ReadLoginFile() {

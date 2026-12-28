@@ -4,7 +4,6 @@ using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.UserInterface.XAML;
-using Robust.Shared;
 using Robust.Shared.Configuration;
 using Robust.Shared.Timing;
 
@@ -103,8 +102,6 @@ public sealed partial class MainMenuControl : Control {
         var logoTexture = resCache.GetResource<TextureResource>("/OpenDream/Logo/logo.png");
         Logo.Texture = logoTexture;
 
-        var currentUserName = configMan.GetCVar(CVars.PlayerName);
-        UserNameBox.Text = currentUserName;
         OpenDreamClient.Login.LoginManager.MakePasswordBox(PasswordBox);
 
         AddressBoxProtected.Text = configMan.GetCVar(OpenDreamShared.OpenDreamCVars.LastConnectAddress);

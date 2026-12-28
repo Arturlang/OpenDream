@@ -883,8 +883,8 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     case "mainmenu": {
-                        // mainmenu [ADDRESS]: the connect screen's state and address field; with ADDRESS, type it and
-                        // connect as the Connect button does (MISC-55)
+                        // mainmenu [ADDRESS [NAME]]: returns the connect screen's state and text boxes.
+                        // With ADDRESS it fills them in and connects like the Connect button.
                         var state = IoCManager.Resolve<Robust.Client.State.IStateManager>().CurrentState;
                         if (state is not OpenDreamClient.States.MainMenu.MainMenuState menu) {
                             Write(resources, root, id, new() { ["state"] = state?.GetType().Name });
@@ -892,8 +892,8 @@ internal static partial class TestProbeHook {
                         }
 
                         if (parts.Length > 2)
-                            menu.TestConnect(parts[2]);
-                        Write(resources, root, id, new() { ["state"] = "MainMenuState", ["address"] = menu.TestAddress });
+                            menu.TestConnect(parts[2], parts.Length > 3 ? parts[3] : null);
+                        Write(resources, root, id, new() { ["state"] = "MainMenuState", ["address"] = menu.TestAddress, ["name"] = menu.TestName });
                         break;
                     }
                     case "disconnect":

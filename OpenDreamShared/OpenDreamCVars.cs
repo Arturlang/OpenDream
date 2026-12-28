@@ -833,11 +833,17 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.shuttle_camera", 0, CVar.CLIENT | CVar.ARCHIVE | CVar.REPLICATED);
 
     /// <summary>
-    /// MISC-55: the address of the last connect from the connect screen; the screen shows it next time. First run: the
-    /// packed server's port on this machine. A command-line connect does not change it.
+    /// The address of the last connect from the main menu or the command line, which the menu shows next time. The
+    /// default is the packed server's port on this machine.
     /// </summary>
     public static readonly CVarDef<string> LastConnectAddress =
         CVarDef.Create("opendream.last_connect_address", "127.0.0.1:26400", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// The user name of the last login (auth.mode 3) at opendream.last_connect_address, empty if that server asked for none.
+    /// </summary>
+    public static readonly CVarDef<string> LastLoginName =
+        CVarDef.Create("opendream.last_login_name", string.Empty, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Path to the server's login key, od_login_key.txt in the data folder if empty. Stored passwords stop working without it.

@@ -4,7 +4,6 @@ using Robust.Client.ResourceManagement;
 using Robust.Client.State;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
-using Robust.Shared;
 using Robust.Shared.AuthLib;
 using Robust.Shared.Configuration;
 using Robust.Shared.Network;
@@ -23,6 +22,8 @@ public sealed partial class MainMenuState : State {
 
     private MainMenuControl _mainMenuControl = default!;
     private bool _isConnecting;
+    /// <summary>The name we filled in, as opposed to one the player typed</summary>
+    private string _filledName = string.Empty;
 
     // ReSharper disable once InconsistentNaming
     private static readonly Regex IPv6Regex = new(@"\[(.*:.*:.*)](?::(\d+))?");
@@ -48,14 +49,13 @@ public sealed partial class MainMenuState : State {
     protected override void Startup() {
         _mainMenuControl = new MainMenuControl(_resourceCache, _configurationManager);
         _userInterfaceManager.StateRoot.AddChild(_mainMenuControl);
+        FillName();
         _shown = this;
         _mainMenuControl.SetMessage(LastMessage);
 
         _mainMenuControl.QuitButton.OnPressed += QuitButtonPressed;
         _mainMenuControl.ConnectButton.OnPressed += ConnectButtonPressed;
         _mainMenuControl.AddressBox.OnTextEntered += AddressBoxEntered;
-        _mainMenuControl.UserNameBox.OnTextChanged += UsernameBoxChanged;
-
         _mainMenuControl.AddressBox.OnTextChanged += AddressBoxChanged;
         _mainMenuControl.PasswordBox.OnTextEntered += _ => ConnectButtonPressed(null);
         _mainMenuControl.StayButton.OnPressed += _ => {
@@ -82,6 +82,8 @@ public sealed partial class MainMenuState : State {
 
     private void ShowLogin() {
         _mainMenuControl.ShowLogin(_login);
+        if (_login.Asking)
+            _filledName = _login.AskedUser;
         if (_login is { Asking: true, KeyChanged: false })
             _mainMenuControl.PasswordBox.GrabKeyboardFocus();
     }
@@ -91,13 +93,13 @@ public sealed partial class MainMenuState : State {
         if (_login.Asking && args.Text.Trim() != _login.AskedAddress)
             _login.StopAsking();
         _mainMenuControl.ShowLogOut(_login);
+        if (!_login.Asking && _mainMenuControl.UserNameBox.Text == _filledName)
+            FillName();
     }
 
-    private void UsernameBoxChanged(LineEdit.LineEditEventArgs args) {
-        if (_login.Asking) // Login names don't have to be valid player names
-            return;
-
-        _configurationManager.SetCVar(CVars.PlayerName, _mainMenuControl.UserNameBox.Text);
+    private void FillName() {
+        _filledName = _login.LastName(_mainMenuControl.AddressBox.Text);
+        _mainMenuControl.UserNameBox.Text = _filledName;
     }
 
     private void RunLevelChanged(object? obj, RunLevelChangedEventArgs args) {
@@ -110,9 +112,14 @@ public sealed partial class MainMenuState : State {
     /// <summary>Test probe: the address field</summary>
     public string TestAddress => _mainMenuControl.AddressBox.Text;
 
-    /// <summary>Test probe: type an address and connect, as the Connect button does</summary>
-    public void TestConnect(string address) {
-        _mainMenuControl.AddressBox.Text = address;
+    /// <summary>The name field, for the test probe</summary>
+    public string TestName => _mainMenuControl.UserNameBox.Text;
+
+    /// <summary>For the test probe. Fills in the address and name and connects like the Connect button.</summary>
+    public void TestConnect(string address, string? name) {
+        _mainMenuControl.AddressBox.SetText(address, invokeEvent: true);
+        if (name != null)
+            _mainMenuControl.UserNameBox.SetText(name, invokeEvent: true);
         TryConnect(address);
     }
 
@@ -159,7 +166,11 @@ public sealed partial class MainMenuState : State {
 
     private void TryConnect(string address) {
         var inputName = _mainMenuControl.UserNameBox.Text.Trim();
-        if (!UsernameHelpers.IsNameValid(inputName, out var reason)) {
+        // Login names don't have to be valid player names
+        var isLogin = _login.IsLastLogin(address, inputName);
+        if (!isLogin)
+            _login.RememberJoin(address, inputName);
+        if (!isLogin && !UsernameHelpers.IsNameValid(inputName, out var reason)) {
             var invalidReason = Loc.GetString(reason.ToText());
             _userInterfaceManager.Popup(
                 Loc.GetString("main-menu-invalid-username-with-reason", ("invalidReason", invalidReason)),
@@ -167,22 +178,13 @@ public sealed partial class MainMenuState : State {
             return;
         }
 
-        var configName = _configurationManager.GetCVar(CVars.PlayerName);
-        if (_mainMenuControl.UserNameBox.Text != configName) {
-            _configurationManager.SetCVar(CVars.PlayerName, inputName);
-            _configurationManager.SaveToFile();
-        }
+        // The name in the box overrides --username
+        _client.PlayerNameOverride = null;
 
         _setConnectingState(true);
         _netManager.ConnectFailed += _onConnectFailed;
         try {
             ParseAddress(address, out var ip, out var port);
-            // MISC-55: the screen shows this address next time
-            var trimmed = address.Trim();
-            if (_configurationManager.GetCVar(OpenDreamShared.OpenDreamCVars.LastConnectAddress) != trimmed) {
-                _configurationManager.SetCVar(OpenDreamShared.OpenDreamCVars.LastConnectAddress, trimmed);
-                _configurationManager.SaveToFile();
-            }
             _client.ConnectToServer(ip, port);
         } catch (ArgumentException e) {
             _userInterfaceManager.Popup($"Unable to connect: {e.Message}", "Connection error.");

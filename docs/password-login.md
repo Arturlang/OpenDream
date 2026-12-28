@@ -99,7 +99,7 @@ the key and the token of each server in `od_logins.txt` in its data folder; the 
 for such files. With "Remember me: off", the token is only in memory (enough for a reconnect and for
 a round restart). The password is never stored. For a start by script: `--cvar opendream.login_file=NAME`, a file in the
 client's data folder with the user name and the password on two lines. "Log out" in the menu forgets the saved login of
-the address, to log in as someone else.
+the address, to log in as someone else. The menu still fills in the user name of the last login.
 
 A client from the SS14 launcher cannot join such a server; it shows why.
 

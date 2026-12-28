@@ -4,6 +4,9 @@ using OpenDreamClient.States.Connecting;
 using OpenDreamClient.States.MainMenu;
 using Robust.Client;
 using Robust.Client.State;
+using Robust.Shared;
+using Robust.Shared.Configuration;
+using Robust.Shared.Timing;
 
 namespace OpenDreamClient.States;
 
@@ -18,6 +21,8 @@ public sealed partial class DreamUserInterfaceStateManager {
     [Dependency] private IDreamInterfaceManager _dreamInterfaceManager = default!;
     [Dependency] private Robust.Shared.Network.IClientNetManager _netManager = default!;
     [Dependency] private Login.LoginManager _login = default!;
+    [Dependency] private IConfigurationManager _cfg = default!;
+    [Dependency] private IGameTiming _timing = default!;
 
     public void Initialize() {
         _login.Initialize();
@@ -80,6 +85,14 @@ public sealed partial class DreamUserInterfaceStateManager {
                 case ClientRunLevel.Connecting:
                     // A new join: the last one's reason is old news
                     MainMenuState.ClearMessage();
+                    // Only --connect can join before the first frame
+                    if (_timing.CurFrame == 1 && _gameController.LaunchState.ConnectAddress is { } address) {
+                        var scheme = address.IndexOf("://", StringComparison.Ordinal);
+                        if (scheme >= 0)
+                            address = address[(scheme + 3)..];
+                        _login.RememberJoin(address.TrimEnd('/'), _client.PlayerNameOverride ?? _cfg.GetCVar(CVars.PlayerName));
+                    }
+
                     _stateManager.RequestStateChange<ConnectingState>();
                     break;
             }
