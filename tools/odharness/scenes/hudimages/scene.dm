@@ -74,8 +74,19 @@ var/list/others = list()
 	I.icon_state = "ghost"
 
 /mob/verb/watch()
+	var/mob/other/watched = others["watched"]
+	var/refs = refcount(watched)
 	client.perspective = EYE_PERSPECTIVE
-	client.eye = others["watched"]
+	client.eye = watched
+	watched.hud.name = "hud_watched refs+[refcount(watched) - refs]"
+
+// Only visible through its image
+/mob/verb/bare()
+	var/obj/O = new(locate(x - 1, y + 1, z))
+	var/image/I = image('ghost.dmi', O, "")
+	client.images |= I
+	I.name = "hud_bare"
+	I.overlays += "ghost"
 
 /mob/verb/stopwatch()
 	client.eye = client.mob

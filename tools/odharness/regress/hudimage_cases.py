@@ -27,15 +27,17 @@ def run_hudimages(case, golden, odh, Probe, ProbeError):
         time.sleep(1)  # The scene changes the images half a second after login
         p.command("order")
         expect("an order made beside the player", {"hud_order": 1})
+        p.command("bare")
+        expect("an image on an obj with no icon", {"hud_order": 1, "hud_bare": 1})
         p.command("watch")
-        expect("eye on a mob of another level", {"hud_watched": 1})
+        expect("eye on a mob of another level, which the client holds once", {"hud_watched refs+1": 1})
         p.command("stopwatch")
-        expect("eye back", {"hud_order": 1})
+        expect("eye back", {"hud_order": 1, "hud_bare": 1})
         p.command("gofar")
         far = {"hud_plain": 1, "hud_again": 1, "hud_from": 1}
         expect("at the far mobs", far)
         p.command("gonear")
-        expect("back at the order", {"hud_order": 1})
+        expect("back at the order", {"hud_order": 1, "hud_bare": 1})
         p.command("gofar")
         expect("at the far mobs again", far)
     except ProbeError as e:
