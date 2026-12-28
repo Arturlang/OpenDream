@@ -67,7 +67,7 @@ CASE_CATS = {
     "tgnightvis": "light render", "visinherit": "render anim", "visshared": "render net", "thermals": "sight",
     "overrideimg": "sight render", "eyesight": "sight", "invisimage": "sight", "goonlight": "light render",
     "ktvis": "render", "rtshadow": "render", "outlines": "render", "bubberchat": "text render",
-    "maptexticon": "text", "fontcache": "text", "heightfx": "render", "heightturn": "render", "heightwear": "render", "emisturn": "render light", "ktshadow": "render", "mugshot": "render text",
+    "maptexticon": "text", "fontcache": "text", "heightfx": "render", "heightturn": "render", "heightwear": "render", "emisturn": "render light", "filterturn": "render anim input", "ktshadow": "render", "mugshot": "render text",
     "clientpixel": "render window", "planetinv": "render", "seethrough": "sight render", "animstart": "anim",
     "animloop": "anim", "cmdbar": "input", "menukeys": "input", "jitter": "anim", "mobswap": "resources",
     "bodyswap": "resources", "coldrsc": "resources net", "rscfill": "resources net sound", "rscslow": "resources net", "mapfont": "text resources", "preload": "resources net",

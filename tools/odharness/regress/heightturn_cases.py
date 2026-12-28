@@ -82,10 +82,12 @@ def check_on(img, want, crisp, sharp):
     return fails
 
 
-def run_pictures(case, odh, Probe, ProbeError, window, size, view, columns, lying, soft):
-    """A scene of 32x32 mobs on every second tile at map zoom 1, each compared with BYOND's picture.
-    lying: the columns or rows that must match with "Smooth rotations" on too, soft: the cells drawn bilinear (BYOND
-    darkens the edge of a stretched icon, OpenDream doesn't): only their place is compared"""
+def run_pictures(case, odh, Probe, ProbeError, window, size, view, columns, lying, soft, place=middle, also=None):
+    """Compares each mob of a scene with BYOND's picture. The mobs are 32x32, on every second tile, at map zoom 1.
+    lying: columns or rows that must also match with "Smooth rotations" on
+    soft: cells drawn bilinear. Only their position is compared, since BYOND darkens the edge of a stretched icon
+    place: finds the middle of a mob
+    also(probe, BYOND's picture): extra checks after the pictures"""
     w, h = size
     p = Probe("odprobe", timeout=10)
     odh("scene", case, *window, "--od-only", "--wait", 0, "--cvar", p.cvar)
@@ -99,7 +101,7 @@ def run_pictures(case, odh, Probe, ProbeError, window, size, view, columns, lyin
                 a, b = (i[64 * r + 16:64 * r + 80, 64 * c + 16:64 * c + 80] for i in (img, want))
                 n, turn = unlike_all(a, b), columns(r, c)
                 if turn in soft or (r, c) in soft or (on and turn not in lying):
-                    d = np.abs(middle(a) - middle(b)).max() * 2
+                    d = np.abs(place(a) - place(b)).max() * 2
                     if d > 0.75:
                         bad.append(f"row {r + 1} column {c + 1}, {turn}: {d:.1f} px off")
                 elif n > (160 if turn == "scaled" else 3):
@@ -122,6 +124,8 @@ def run_pictures(case, odh, Probe, ProbeError, window, size, view, columns, lyin
             label = f"smooth rotations {'on' if on else 'off'}"
             print(f"  {case}: {label}: {len(bad)} mobs wrong")
             fails += [f"{case}: {label}: {b}" for b in bad]
+        if also:
+            fails += [f"{case}: clicks: {b}" for b in also(p, want)]
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
@@ -179,3 +183,43 @@ def run_heightturn(case, golden, odh, Probe, ProbeError):
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
+
+
+# The cells of scenes/filterturn that are clicked: a shadow, a shadow to the side, an alpha mask, the objectify smite
+CLICKED = [(r, c) for r in (1, 4, 5, 7) for c in (1, 2, 3, 5, 7, 11, 12)
+           if r > 4 or c < 12]  # the shadow is clickable on mobs drawn from a render target
+
+
+def middle_unshadowed(a):
+    """The middle of the mob, ignoring the soft edge of its shadow"""
+    ys, xs = np.nonzero(a.max(axis=2) > 100)
+    return np.array((xs.mean(), ys.mean())) / 2 if len(xs) else np.array((0.0, 0.0))
+
+
+def clicks_like_picture(p, want):
+    """Clicks must hit the mob where BYOND draws it and nowhere else (the shadow isn't clickable)"""
+    drawn = want.max(axis=2) > 100
+    fails = []
+    for r, c in CLICKED:
+        left, top, step = 64 * (c - 1) + 16, 64 * (r - 1) + 16, 3
+        names = iter(p.pickgrid(left + 1, top + 1, left + 63, top + 63, step))
+        missed = stray = body = 0
+        for y in range(top + 1, top + 63, step):
+            for x in range(left + 1, left + 63, step):
+                hit = next(names, None) == f"f{r}_{c}"
+                near = drawn[y - 1:y + 2, x - 1:x + 2]
+                body += near.all()
+                missed += near.all() and not hit
+                stray += hit and not near.any()
+        if missed or stray or not body:
+            fails.append(f"row {r} column {c}: {missed} of {body} points on the mob miss it, {stray} points off it take it")
+    print(f"  filterturn: clicks: {len(fails)} of {len(CLICKED)} mobs wrong")
+    return fails
+
+
+def run_filterturn(case, golden, odh, Probe, ProbeError):
+    """Drop shadows, alpha masks and pixel offsets, still and animated, on lying mobs: TGMC's jump, /tg/'s objectify"""
+    def turn(r, c):
+        return {4: "upside down", 9: "turned 30", 10: "scaled"}.get(c, "plain" if c in (0, 5) else "lying")
+    return run_pictures(case, odh, Probe, ProbeError, (880, 583), (864, 544), (27, 17), turn,
+                        ("plain", "lying", "upside down"), set(), middle_unshadowed, clicks_like_picture)

@@ -10304,6 +10304,7 @@ CASES["shuttlewalk"] = lambda case, golden: walk_cases.run_shuttlewalk(case, gol
 import heightturn_cases  # noqa: E402
 CASES["heightturn"] = lambda case, golden: heightturn_cases.run_heightturn(case, golden, odh, Probe, ProbeError)
 CASES["heightwear"] = lambda case, golden: heightturn_cases.run_heightwear(case, golden, odh, Probe, ProbeError)
+CASES["filterturn"] = lambda case, golden: heightturn_cases.run_filterturn(case, golden, odh, Probe, ProbeError)
 CASES["emisturn"] = lambda case, golden: heightturn_cases.run_emisturn(case, golden, odh, Probe, ProbeError)
 import smooth_cases  # noqa: E402
 CASES["smoothrot"] = lambda case, golden: smooth_cases.run_smoothrot(case, golden, odh, Probe, ProbeError)

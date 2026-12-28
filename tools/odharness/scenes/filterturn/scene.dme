@@ -1,0 +1,5 @@
+// Upright and lying mobs with animated filters and offsets. See effect() for the rows and lie() for the columns. Map zoom 1.
+// Animations that need to show a middle value start there and run for hours. byond.png is from DreamSeeker 516 with a
+// 880x583 window.
+#include "skin.dmf"
+#include "scene.dm"
