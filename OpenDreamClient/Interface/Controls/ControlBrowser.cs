@@ -1435,7 +1435,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
             if (newUri is {Scheme: "http", Host: "127.0.0.1"}) {
                 var resource = new ResPath(newUri.AbsolutePath);
-                var path = HttpUtility.UrlDecode(resource.CanonPath); // files are saved in decoded form
+                var path = Uri.UnescapeDataString(resource.CanonPath); // Files are saved under decoded names. Keeps "+".
                 var iconUrl = newUri.Query != string.Empty && TryParseResourceRef(newUri.AbsolutePath, out _);
                 var now = resource.Filename.Equals("favicon.ico", StringComparison.OrdinalIgnoreCase) ||
                           (!iconUrl && _resourceManager.UserData.Exists(_dreamResource.GetCacheFilePath(path)));
