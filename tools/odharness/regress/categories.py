@@ -108,7 +108,8 @@ CASE_CATS = {
     "watchdogstop": "net window", "sleepoffline": "net",
     "dragclick": "input", "heldaim": "input", "keylayout": "input browser",
     "rwhudgap": "window input", "cursorhot": "window input", "viewvalue": "window sight",
-    "caminvis": "render sight", "hudimages": "render net", "saybar": "window", "titlebar": "window",
+    "caminvis": "render sight", "hudimages": "render net", "watcheye": "sight net",
+    "saybar": "window", "titlebar": "window",
     "sendbuf": "net", "pvschurn": "net perf", "lossyenter": "net", "zup": "net render",
     # sight_cases.py, lines, remote, beam, area, cefthread, windpi, paint
     "shuttlesight": "sight shuttle", "raysight": "sight shuttle", "driftsight": "sight movement",
