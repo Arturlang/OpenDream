@@ -1,0 +1,3 @@
+// Tests client/MouseDown, MouseUp, MouseDrag, MouseDrop and Click and their control argument
+#include "skin.dmf"
+#include "scene.dm"

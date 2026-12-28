@@ -10485,6 +10485,9 @@ CASES["watchdogstop"] = lambda case, golden: reboot_cases.run_watchdogstop(case,
                                                                            server_log, scene_state)
 CASES["sleepoffline"] = lambda case, golden: reboot_cases.run_sleepoffline(case, golden, server_log)
 CASES["dragclick"] = lambda case, golden: drag_cases.run_dragclick(case, golden, odh, Probe, ProbeError, server_log)
+CASES["heldaim"] = lambda case, golden: drag_cases.run_heldaim(case, golden, odh, Probe, ProbeError, SCENES)
+import key_cases  # noqa: E402
+CASES["keylayout"] = lambda case, golden: key_cases.run_keylayout(case, golden, odh, Probe, ProbeError, server_log)
 import hudgap_cases  # noqa: E402
 CASES["rwhudgap"] = lambda case, golden: hudgap_cases.run_rwhudgap(case, golden, odh, Probe, ProbeError)
 CASES["cursorhot"] = lambda case, golden: hudgap_cases.run_cursorhot(case, golden, odh, Probe, ProbeError)

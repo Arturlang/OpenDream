@@ -1,0 +1,25 @@
+macro "default"
+	elem
+		name = "Any"
+		command = "keyDown [[*]]"
+
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 480x360
+		is-default = true
+		macro = "default"
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 480x280
+		anchor1 = 0,0
+		anchor2 = 100,80
+		is-default = true
+	elem "bindbrowser"
+		type = BROWSER
+		pos = 0,280
+		size = 480x80
+		anchor1 = 0,80
+		anchor2 = 100,100

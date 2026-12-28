@@ -553,6 +553,20 @@ internal static partial class TestProbeHook {
                         Write(resources, root, id, new() { ["done"] = "mousepos" });
                         break;
                     }
+                    case "mousemove": {
+                        // mousemove X Y: moves the mouse to that map point like the OS would, until "mousepos off".
+                        // Use keydown/keyup MouseLeft to hold a button.
+                        if (MapPoint(interfaceManager, float.Parse(parts[2], CultureInfo.InvariantCulture),
+                                float.Parse(parts[3], CultureInfo.InvariantCulture)) is not { } movePoint) {
+                            Write(resources, root, id, Error("no default map"));
+                            break;
+                        }
+
+                        IoCManager.Resolve<Robust.Client.Input.IInputManager>().TestMousePosition = movePoint.Global;
+                        IoCManager.Resolve<Robust.Client.UserInterface.IUserInterfaceManager>().TestMouseMove(movePoint.Global);
+                        Write(resources, root, id, new() { ["done"] = "mousemove" });
+                        break;
+                    }
                     case "popupresize": {
                         // popupresize NAME W H: a browse() popup's edge drag to that size (UI units, title bar included)
                         if (interfaceManager is DreamInterfaceManager rsManager && rsManager.TryGetBrowsePopup(parts[2], out var rsPopup)) {

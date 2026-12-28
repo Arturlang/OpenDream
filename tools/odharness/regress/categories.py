@@ -106,7 +106,8 @@ CASE_CATS = {
     "bannedpaused": "net", "soundburst": "sound perf",
     "glideburst": "movement perf", "noconsole": "net window", "reboot": "net window", "rebootstop": "net window",
     "watchdogstop": "net window", "sleepoffline": "net",
-    "dragclick": "input", "rwhudgap": "window input", "cursorhot": "window input", "viewvalue": "window sight",
+    "dragclick": "input", "heldaim": "input", "keylayout": "input browser",
+    "rwhudgap": "window input", "cursorhot": "window input", "viewvalue": "window sight",
     "caminvis": "render sight", "saybar": "window", "titlebar": "window",
     "sendbuf": "net", "pvschurn": "net perf", "lossyenter": "net", "zup": "net render",
     # sight_cases.py, lines, remote, beam, area, cefthread, windpi, paint

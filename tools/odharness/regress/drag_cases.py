@@ -47,3 +47,96 @@ def run_dragclick(case, golden, odh, Probe, ProbeError, server_log):
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
+
+
+def run_heldaim(case, golden, odh, Probe, ProbeError, scenes):
+    """A button held on the map while the player walks, the mouse still (scenes/heldaim): each new atom under the
+    mouse is a MouseDrag(), so a TGMC gun's aim follows. OD sent none until the mouse moved, and the gun fired at the
+    first tile. The release stays a Click(). Through the input manager, with and without Ctrl."""
+    p = Probe("odprobe")
+    events, cmd_file = scenes / case / "events_od.txt", scenes / case / "go.txt"
+    odh("scene", case, 288, 288, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails, sent = [], [0]
+
+    def text():
+        return events.read_text("utf-8", "replace") if events.exists() else ""
+
+    def wait_for(part, start=0, secs=8):
+        end = time.time() + secs
+        while time.time() < end:
+            if part in text()[start:]:
+                return True
+            time.sleep(0.03)
+        return False
+
+    def cmd(what):
+        sent[0] += 1
+        cmd_file.write_text(f"{sent[0]} {what}", "utf-8")
+        if not wait_for(f"done {sent[0]}\n"):
+            raise ProbeError(f"the scene did not do '{what}'")
+
+    def held(at, *acts, ctrl=False, button="MouseLeft"):
+        """Press at a view pixel, do the acts (a scene command, or a point to move to), release: the lines"""
+        cmd("start")
+        start = len(text())
+        p.send("mousemove", *at)
+        if ctrl:
+            p.send("keydown", "Control")
+        p.send("keydown", button)
+        wait_for("MouseDown", start)
+        for act in acts:
+            if isinstance(act, str):
+                cmd(act)
+            else:
+                p.send("mousemove", *act)
+                time.sleep(0.15)
+        p.send("keyup", button)
+        if ctrl:
+            p.send("keyup", "Control")
+        wait_for("MouseUp", start)
+        time.sleep(0.2)
+        return [ln.split(" ", 1)[1] for ln in text()[start:].splitlines()]
+
+    def overs(lines):
+        return [ln.split("over=")[1].split(" ")[0] for ln in lines if ln.startswith("MouseDrag")]
+
+    tile, box = (208, 144), (208, 112)  # view pixels. The tile is 2 east of the mob, the box one north of that
+    walk = ["13,6", "14,6", "15,6", "16,6", "17,6"]
+    tries = [("walk", (tile, "east"), {}, walk), ("walk with ctrl", (tile, "east"), {"ctrl": True}, walk),
+             ("walk off the box", (box, "east"), {}, [t.replace(",6", ",7") for t in walk]),
+             ("on the hud", ((240, 48), "east"), {}, []),
+             ("middle button", (tile, "east"), {"button": "MouseMiddle"}, []),
+             ("nothing moves", (tile, "wait"), {}, [])]
+    try:
+        p.wait_ready()
+        if not wait_for("ready", 0, 10):
+            return [f"{case}: scene not ready"]
+        for name, args, how, want in tries:
+            lines = held(*args, **how)
+            got = overs(lines)
+            print(f"  {case}: {name}: over {got}")
+            if got != want:
+                fails.append(f"{case}: {name}: MouseDrag over {got}, want {want}")
+            if not lines[-1].startswith("Click "):
+                fails.append(f"{case}: {name}: the release gave {lines[-1]}, want a Click")
+            drags = [ln for ln in lines if ln.startswith("MouseDrag")]
+            bad = [ln for ln in drags if "screen-loc=7:17," not in ln or ("ctrl=1" in ln) != ("ctrl" in how)]
+            if bad:
+                fails.append(f"{case}: {name}: wrong params: {bad[0]}")
+        # Another object moves under the mouse and away again
+        got = overs(held(box, "east", "box"))
+        print(f"  {case}: the box under the mouse: over {got[-3:]}")
+        if got[-3:] != ["17,7", "box", "17,7"]:
+            fails.append(f"{case}: the box came under the mouse: over {got}, want ..., 17,7, box, 17,7")
+        # A real drag still ends in a drop
+        lines = held(tile, (240, 144), "east")
+        if overs(lines)[-1:] != ["18,6"] or not lines[-1].startswith("MouseDrop"):
+            fails.append(f"{case}: a drag, then a walk: over {overs(lines)}, last {lines[-1]}, want 18,6 and MouseDrop")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        try:
+            p.send("mousepos", "off")
+        except ProbeError:
+            pass
+    return fails
