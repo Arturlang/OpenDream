@@ -22,6 +22,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     [Dependency] private EntityLookupSystem _lookupSystem = default!;
     [Dependency] private TransformSystem _transformSystem = default!;
     [Dependency] private ClientScreenOverlaySystem _screenOverlaySystem = default!;
+    [Dependency] private ClientImagesSystem _imagesSystem = default!;
     [Dependency] private OpenDreamShared.Dream.DreamLevelSystem _levelSystem = default!;
 
     public RenderTargetPool RenderTargetPool = default!;
@@ -201,6 +202,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         component.Icon = new DreamIcon(RenderTargetPool, _interfaceManager, _gameTiming, _clyde, _appearanceSystem) {
             SizeOwner = uid
         };
+        _imagesSystem.HolderAdded(uid);
         SpriteChanges.Entity(uid, SpriteChanges.Source.State);
     }
 
@@ -365,6 +367,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
     private void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {
         SpritesRemoved++;
+        _imagesSystem.HolderRemoved(uid);
         SpriteChanges.Entity(uid, SpriteChanges.Source.Removed);
         if (component.Icon.Appearance?.Opacity is true) {
             DirtyOpacityAt(uid, 3);

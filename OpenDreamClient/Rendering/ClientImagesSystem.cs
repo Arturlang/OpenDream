@@ -8,6 +8,8 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
 
     private readonly Dictionary<Vector3, List<NetEntity>> _turfClientImages = new();
     private readonly Dictionary<EntityUid, List<NetEntity>> _amClientImages = new();
+    // Images on atoms the client doesn't have, because they're out of view or on another level
+    private readonly Dictionary<NetEntity, List<NetEntity>> _waitingImages = new();
 
     public override void Initialize() {
         SubscribeNetworkEvent<ClientImagesEvent>(OnClientImages);
@@ -25,6 +27,7 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
     public override void Shutdown() {
         _turfClientImages.Clear();
         _amClientImages.Clear();
+        _waitingImages.Clear();
     }
 
     /// <summary>Test probe: each holder (entity or turf) and its image entities</summary>
@@ -50,39 +53,53 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
     private static void MarkTurf(Vector3 turf) =>
         TileMarks.Shared.Mark(new Vector2i((int)turf.X, (int)turf.Y), (int)turf.Z);
 
+    /// <summary>Attaches the images that were waiting for this atom</summary>
+    public void HolderAdded(EntityUid holder) {
+        if (_waitingImages.Count > 0 && _waitingImages.Remove(GetNetEntity(holder), out var images))
+            _amClientImages[holder] = images;
+    }
+
+    /// <summary>Saves the atom's images, since a full state can recreate it as a new entity</summary>
+    public void HolderRemoved(EntityUid holder) {
+        if (_amClientImages.Remove(holder, out var images) && GetNetEntity(holder) is { Valid: true } netHolder)
+            _waitingImages[netHolder] = images;
+    }
+
     private void OnAddClientImage(ClientImageOp e) {
-        EntityUid ent = _entityManager.GetEntity(e.AttachedEntity);
-        if (ent == EntityUid.Invalid) {
+        if (!e.AttachedEntity.IsValid()) {
             MarkTurf(e.TurfCoords);
-            if (!_turfClientImages.TryGetValue(e.TurfCoords, out var iconList))
-                iconList = new List<NetEntity>();
-            iconList.Add(e.ImageEntity);
-            _turfClientImages[e.TurfCoords] = iconList;
+            AddTo(_turfClientImages, e.TurfCoords, e.ImageEntity);
+        } else if (_entityManager.TryGetEntity(e.AttachedEntity, out var holder)) {
+            SpriteChanges.Entity(holder.Value, SpriteChanges.Source.Image);
+            AddTo(_amClientImages, holder.Value, e.ImageEntity);
         } else {
-            SpriteChanges.Entity(ent, SpriteChanges.Source.Image);
-            if (!_amClientImages.TryGetValue(ent, out var iconList))
-                iconList = new List<NetEntity>();
-            iconList.Add(e.ImageEntity);
-            _amClientImages[ent] = iconList;
+            AddTo(_waitingImages, e.AttachedEntity, e.ImageEntity);
         }
     }
 
     private void OnRemoveClientImage(ClientImageOp e) {
-        EntityUid ent = _entityManager.GetEntity(e.AttachedEntity);
-        if (ent == EntityUid.Invalid) {
+        if (!e.AttachedEntity.IsValid()) {
             MarkTurf(e.TurfCoords);
-            if (!_turfClientImages.TryGetValue(e.TurfCoords, out var iconList))
-                return;
-            iconList.Remove(e.ImageEntity);
-            if (iconList.Count == 0)
-                _turfClientImages.Remove(e.TurfCoords);
+            RemoveFrom(_turfClientImages, e.TurfCoords, e.ImageEntity);
+        } else if (_entityManager.TryGetEntity(e.AttachedEntity, out var holder)) {
+            SpriteChanges.Entity(holder.Value, SpriteChanges.Source.Image);
+            RemoveFrom(_amClientImages, holder.Value, e.ImageEntity);
         } else {
-            SpriteChanges.Entity(ent, SpriteChanges.Source.Image);
-            if (!_amClientImages.TryGetValue(ent, out var iconList))
-                return;
-            iconList.Remove(e.ImageEntity);
-            if (iconList.Count == 0)
-                _amClientImages.Remove(ent);
+            RemoveFrom(_waitingImages, e.AttachedEntity, e.ImageEntity);
         }
+    }
+
+    private static void AddTo<T>(Dictionary<T, List<NetEntity>> holders, T holder, NetEntity image) where T : notnull {
+        if (!holders.TryGetValue(holder, out var images))
+            holders[holder] = images = new List<NetEntity>();
+        images.Add(image);
+    }
+
+    private static void RemoveFrom<T>(Dictionary<T, List<NetEntity>> holders, T holder, NetEntity image) where T : notnull {
+        if (!holders.TryGetValue(holder, out var images))
+            return;
+        images.Remove(image);
+        if (images.Count == 0)
+            holders.Remove(holder);
     }
 }
