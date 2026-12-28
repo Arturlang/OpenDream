@@ -10449,6 +10449,9 @@ import drag_cases  # noqa: E402
 import pod_cases  # noqa: E402
 CASES["podfall"] = lambda case, golden: pod_cases.run_podfall(case, golden, odh, Probe, ProbeError, server_log)
 CASES["podhigh"] = lambda case, golden: pod_cases.run_podhigh(case, golden, odh, Probe, ProbeError, server_log)
+import rsc_cases  # noqa: E402
+CASES["rscfill"] = lambda case, golden: rsc_cases.run_rscfill(case, golden, odh, Probe, ProbeError, scene_state, SCENE_CVARS)
+CASES["rscslow"] = lambda case, golden: rsc_cases.run_rscslow(case, golden, odh, Probe, ProbeError, scene_state, SCENE_CVARS)
 import boomcost_cases  # noqa: E402
 CASES["bigicons"] = lambda case, golden: boomcost_cases.run_bigicons(case, golden, odh, Probe, ProbeError,
                                                                      server_log)
@@ -10495,7 +10498,7 @@ CASES["viewvalue"] = lambda case, golden: hudgap_cases.run_viewvalue(case, golde
 import popup_cases  # noqa: E402
 CASES["caminvis"] = lambda case, golden: popup_cases.run_caminvis(case, golden, odh, Probe, ProbeError)
 CASES["saybar"] = lambda case, golden: popup_cases.run_saybar(case, golden, odh, Probe, ProbeError)
-CASES["titlebar"] = lambda case, golden: popup_cases.run_titlebar(case, golden, odh, Probe, ProbeError, scene_state)
+CASES["titlebar"] = lambda case, golden: popup_cases.run_titlebar(case, golden, odh, Probe, ProbeError, scene_state, SCENE_CVARS)
 CASES["sendbuf"] = lambda case, golden: net_cases.run_sendbuf(case, golden, odh, Probe, ProbeError, server_log)
 CASES["pvschurn"] = lambda case, golden: pvs_cases.run_pvschurn(case, golden, odh, Probe, ProbeError, server_log)
 CASES["lossyenter"] = lambda case, golden: pvs_cases.run_lossyenter(case, golden, odh, Probe, ProbeError)
