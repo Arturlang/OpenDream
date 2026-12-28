@@ -150,6 +150,45 @@ public sealed partial class DreamObjectTree {
         return (globalProc != null);
     }
 
+    /// <summary>Finds a proc by a path like "/proc/foo" or "/datum/verb/foo"</summary>
+    public bool TryGetProcByPath(string path, [NotNullWhen(true)] out DreamProc? proc) {
+        proc = null;
+
+        var isVerb = false;
+        var nameStart = path.IndexOf("/proc/", StringComparison.Ordinal);
+        var typeEnd = nameStart;
+        if (nameStart != -1) {
+            nameStart += "/proc/".Length;
+        } else {
+            typeEnd = path.IndexOf("/verb/", StringComparison.Ordinal);
+            if (typeEnd == -1)
+                return false;
+
+            nameStart = typeEnd + "/verb/".Length;
+            isVerb = true;
+        }
+
+        var name = path.Substring(nameStart);
+        DreamProc? found;
+        if (typeEnd == 0) {
+            if (!TryGetGlobalProc(name, out found))
+                return false;
+        } else {
+            // Not TryGetProc(), that includes inherited procs
+            if (!TryGetTreeEntry(path.Substring(0, typeEnd), out var type) || type == Root ||
+                !type.ObjectDefinition.Procs.TryGetValue(name, out var procId))
+                return false;
+
+            found = Procs[procId];
+        }
+
+        if (found.IsVerb != isVerb)
+            return false;
+
+        proc = found;
+        return true;
+    }
+
     public IEnumerable<TreeEntry> GetAllDescendants(TreeEntry treeEntry) {
         yield return treeEntry;
 

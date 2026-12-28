@@ -1159,8 +1159,14 @@ namespace OpenDreamRuntime.Procs {
                     return state.Call(proc, state.Instance, arguments);
                 }
                 case DreamValue.DreamValueType.String:
-                    // BYOND does not look up a proc by name in call("name")
                     if (procId.IsNull) {
+                        // BYOND needs the full path here, call("name") doesn't work
+                        if (state.Proc.ObjectTree.TryGetProcByPath(source.MustGetValueAsString(), out var pathProc)) {
+                            DreamProcArguments arguments = state.PopProcArguments(pathProc, argumentsInfo);
+
+                            return state.Call(pathProc, null, arguments);
+                        }
+
                         // Clear the arguments from the stack. An arglist gives its own error, which BYOND does not show.
                         try {
                             state.PopProcArguments(null, argumentsInfo).Dispose();

@@ -4352,45 +4352,13 @@ internal static class DreamProcNativeRoot {
             return DreamValue.Null;
         }
 
-        bool isVerb = false;
+        if (bundle.ObjectTree.TryGetProcByPath(path, out var proc))
+            return new DreamValue(proc);
 
-        int procElementIndex = path.IndexOf("/proc/", StringComparison.Ordinal);
-        if (procElementIndex == -1) {
-            procElementIndex = path.IndexOf("/verb/", StringComparison.Ordinal);
-            if (procElementIndex != -1)
-                isVerb = true;
-        }
-
-        bool isProcPath = procElementIndex != -1;
-
-        string? procName = null;
-        if (isProcPath) {
-            procName = path.Substring(path.LastIndexOf('/') + 1);
-
-            if (procElementIndex == 0) { // global procs
-                if (bundle.ObjectTree.TryGetGlobalProc(procName, out var globalProc) && globalProc.IsVerb == isVerb)
-                    return new DreamValue(globalProc);
-                else
-                    return DreamValue.Null;
-            }
-        }
-
-        string typePath = isProcPath ? path.Substring(0, procElementIndex) : path;
-
-        if (!bundle.ObjectTree.TryGetTreeEntry(typePath, out var type) || type == bundle.ObjectTree.Root)
+        if (!bundle.ObjectTree.TryGetTreeEntry(path, out var type) || type == bundle.ObjectTree.Root)
             return DreamValue.Null;
 
-        if (!isProcPath || procName == null)
-            return new DreamValue(type);
-
-        // not using TryGetProc because that includes overrides
-        if (type.ObjectDefinition.Procs.TryGetValue(procName, out int procId)) {
-            DreamProc proc = bundle.ObjectTree.Procs[procId];
-            if (proc.IsVerb == isVerb)
-                return new DreamValue(proc);
-        }
-
-        return DreamValue.Null;
+        return new DreamValue(type);
     }
 
     [DreamProc("time2text")]
