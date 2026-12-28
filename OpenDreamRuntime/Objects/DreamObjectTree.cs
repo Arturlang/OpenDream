@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Threading.Tasks;
+using DMCompiler.DM;
 using DMCompiler.Json;
 using JetBrains.Annotations;
 using OpenDreamRuntime.Map;
@@ -63,6 +64,7 @@ public sealed partial class DreamObjectTree {
 
     private FrozenDictionary<string, TreeEntry> _pathToType = FrozenDictionary<string, TreeEntry>.Empty;
     private FrozenDictionary<string, int> _globalProcIds = FrozenDictionary<string, int>.Empty;
+    private readonly HashSet<string> _builtInProcs = new();
 
     [Dependency] private AtomManager _atomManager = default!;
     [Dependency] private DreamManager _dreamManager = default!;
@@ -171,7 +173,8 @@ public sealed partial class DreamObjectTree {
         var name = path.Substring(nameStart);
         DreamProc? found;
         if (typeEnd == 0) {
-            if (!TryGetGlobalProc(name, out found))
+            // BYOND doesn't find its own global procs by path
+            if (_builtInProcs.Contains(name) || !TryGetGlobalProc(name, out found))
                 return false;
         } else {
             // Not TryGetProc(), that includes inherited procs
@@ -564,6 +567,7 @@ public sealed partial class DreamObjectTree {
 
     private void LoadProcsFromJson(ProcDefinitionJson[]? jsonProcs, int[]? jsonGlobalProcs) {
         Procs.Clear();
+        _builtInProcs.Clear();
         if (jsonProcs != null) {
             Procs.EnsureCapacity(jsonProcs.Length);
 
@@ -581,6 +585,8 @@ public sealed partial class DreamObjectTree {
                 var proc = Procs[procId];
 
                 globalProcIds.Add(proc.Name, procId);
+                if ((proc.Attributes & ProcAttributes.BuiltIn) != 0)
+                    _builtInProcs.Add(proc.Name);
             }
 
             _globalProcIds = globalProcIds.ToFrozenDictionary();

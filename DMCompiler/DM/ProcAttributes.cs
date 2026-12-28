@@ -9,5 +9,6 @@ public enum ProcAttributes {
     HidePopupMenu = 1 << 4,
     DisableWaitfor = 1 << 5,
     Instant = 1 << 6,
-    Background = 1 << 7
+    Background = 1 << 7,
+    BuiltIn = 1 << 8 // Internal. A global proc that also exists in BYOND.
 }

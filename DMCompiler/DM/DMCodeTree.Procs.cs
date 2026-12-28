@@ -60,6 +60,8 @@ internal partial class DMCodeTree {
                     //Continue processing the proc anyhoo, just don't add it.
                 } else {
                     compiler.VerbosePrint($"Adding global proc {procDef.Name}() on pass {codeTree._currentPass}");
+                    if (procDef.Location.InDMStandard && !IsOpenDreamOnly(ProcName))
+                        proc.Attributes |= ProcAttributes.BuiltIn;
                     compiler.DMObjectTree.AddGlobalProc(proc);
                 }
             } else {
@@ -91,6 +93,9 @@ internal partial class DMCodeTree {
 
             return true;
         }
+
+        private static bool IsOpenDreamOnly(string name) =>
+            name.StartsWith("od_") || name.StartsWith("__od_") || name.EndsWith("_world");
 
         // TODO: Remove this entirely
         private IEnumerable<DMASTProcStatementVarDeclaration> GetVarDeclarations() {
