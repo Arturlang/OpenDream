@@ -286,6 +286,36 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         </script>
         """;
 
+    // On a Russian layout keydown reports "ц" for W but macros use "W". This makes keydown report the macro's name.
+    private const string BrowserKeyShim = """
+        <script>
+        (function() {
+            if (window.__opendreamKeyShim)
+                return;
+            window.__opendreamKeyShim = true;
+
+            var realKey = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "key").get;
+            var marks = {186: ";:", 187: "=+", 188: ",<", 189: "-_", 190: ".>", 191: "/?", 192: "`~",
+                219: "[{", 220: "\\|", 221: "]}", 222: "'\""};
+            Object.defineProperty(KeyboardEvent.prototype, "key", {
+                configurable: true,
+                enumerable: true,
+                get: function() {
+                    var key = realKey.call(this);
+                    if (this.type === "keypress" || key.length !== 1 || !/\p{L}/u.test(key) || /\p{Script=Latin}/u.test(key))
+                        return key;
+                    var code = this.keyCode;
+                    if (code >= 65 && code <= 90) {
+                        var letter = String.fromCharCode(code);
+                        return key === key.toLowerCase() ? letter.toLowerCase() : letter;
+                    }
+                    return marks[code] ? marks[code].charAt(this.shiftKey ? 1 : 0) : key;
+                }
+            });
+        })();
+        </script>
+        """;
+
     private const string BrowserStorageShim = """
         <script>
         (function() {
@@ -953,6 +983,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             html.Contains("window.__opendreamGeometryShim", StringComparison.Ordinal) &&
             html.Contains("window.__opendreamErrorShim", StringComparison.Ordinal) &&
             html.Contains("window.__opendreamLoadShim", StringComparison.Ordinal) &&
+            html.Contains("window.__opendreamKeyShim", StringComparison.Ordinal) &&
             html.Contains("window.__opendreamByondApi", StringComparison.Ordinal))
             return new MemoryStream(Encoding.UTF8.GetBytes(html));
 
@@ -962,6 +993,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             shims += BrowserErrorShim;
         if (!html.Contains("window.__opendreamLoadShim", StringComparison.Ordinal))
             shims += BrowserLoadShim;
+        if (!html.Contains("window.__opendreamKeyShim", StringComparison.Ordinal))
+            shims += BrowserKeyShim;
         if (!html.Contains("window.__opendreamByondApi", StringComparison.Ordinal))
             shims += BrowserByondApiShim;
         if (!html.Contains("window.__odSelfSize", StringComparison.Ordinal))
