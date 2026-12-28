@@ -107,6 +107,9 @@ public sealed partial class DreamManager {
     private readonly TickLog _tickLog = new();
     private readonly StallSampler _stallSampler = new();
 
+    /// <summary>Time the last tick's map update took after the procs. The engine adds the sending time.</summary>
+    private double _mapMs;
+
     /// <summary>Slow ticks to a stall file, health lines (PERF-12); null before the first tick and in unit tests</summary>
     public StallLog? StallLog { get; private set; }
     private bool _stallSamplerStarted;
@@ -289,7 +292,11 @@ public sealed partial class DreamManager {
                 _entityManager.EntitySysManager.TryGetEntitySystem<ServerAppearanceSystem>(out var appearances);
                 StallLog = new StallLog(_config, _playerManager, _entityManager, net, _stallSampler, _tickLog.LastParts,
                     () => appearances?.RegisteredCount ?? -1);
-                server.TickTimes = StallLog.OnTick;
+                server.TickTimes = times => {
+                    if (!WorldInstance.Deleted)
+                        WorldInstance.RecordMapUsage(_mapMs + times.StateMs + times.FlushMs);
+                    StallLog.OnTick(times);
+                };
                 server.SlowTickDetail = StallLog.TakeSummary;
                 GcEventLog.Start(_config, StallLog);
             }
@@ -334,6 +341,7 @@ public sealed partial class DreamManager {
                 return;
             }
 
+            var mapStart = System.Diagnostics.Stopwatch.GetTimestamp();
             using (Profiler.BeginZone("Map Update", color: (uint)Color.LightPink.ToArgb())) {
                 UpdateStat();
                 if (_dreamMapManager is DreamMapManager maps) {
@@ -365,6 +373,7 @@ public sealed partial class DreamManager {
                 connection.FlushBatch();
             _tickLog.Part("flush");
 
+            _mapMs = System.Diagnostics.Stopwatch.GetElapsedTime(mapStart).TotalMilliseconds;
             WorldInstance.RecordTickUsage(WorldInstance.TickUsage);
             PackMemory();
             TrimHeap();

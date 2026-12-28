@@ -1,4 +1,5 @@
-﻿using System.Net;
+﻿using System.Linq;
+using System.Net;
 using System.Net.Sockets;
 using OpenDreamRuntime.Procs.Native;
 using OpenDreamRuntime.Resources;
@@ -56,6 +57,12 @@ public sealed partial class DreamObjectWorld : DreamObject {
     // As BYOND: the mean usage of the last 16 ticks, not the last tick only
     public float Cpu { get; private set; }
     private readonly float[] _cpuTicks = new float[16];
+
+    /// <summary>Percentage of a tick spent sending the map, averaged over the last 16 ticks. /tg/ reserves this much of
+    /// each tick.</summary>
+    public float MapCpu { get; private set; }
+    private readonly float[] _mapCpuTicks = new float[16];
+    private int _mapCpuNext;
     private int _cpuNext;
 
     public void RecordTickUsage(float usage) {
@@ -66,6 +73,13 @@ public sealed partial class DreamObjectWorld : DreamObject {
             sum += t;
         Cpu = sum / _cpuTicks.Length;
     }
+
+    public void RecordMapUsage(double ms) {
+        _mapCpuTicks[_mapCpuNext] = (float)(ms / _gameTiming.TickPeriod.TotalMilliseconds * 100);
+        _mapCpuNext = (_mapCpuNext + 1) % _mapCpuTicks.Length;
+        MapCpu = _mapCpuTicks.Average();
+    }
+
     public readonly int IconSize;
     public MapFormat MapFormat { get; private set; }
 
@@ -227,6 +241,10 @@ public sealed partial class DreamObjectWorld : DreamObject {
 
             case "cpu":
                 value = new DreamValue(Cpu);
+                return true;
+
+            case "map_cpu":
+                value = new DreamValue(MapCpu);
                 return true;
 
             case "maxx":

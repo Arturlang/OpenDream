@@ -9,7 +9,7 @@
 	ASSERT(profile_json == "\[\]")
 
 	ASSERT(isnum(world.cpu))
-	ASSERT(world.map_cpu == 0)
+	ASSERT(isnum(world.map_cpu))
 	world.status = "testing"
 	world.visibility = 1
 	ASSERT(world.status == "testing")
