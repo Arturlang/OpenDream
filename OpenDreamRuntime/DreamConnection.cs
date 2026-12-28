@@ -200,6 +200,10 @@ public sealed partial class DreamConnection {
         Client.HardDelete();
         Client = null;
 
+        // Start the next join with the mob as the eye
+        Eye = null;
+        EyeEntity(null);
+
         if(Mob is not null) {
             var oldMob = Mob;
             SetClientMob(null, true);
