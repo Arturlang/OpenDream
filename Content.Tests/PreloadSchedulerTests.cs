@@ -109,6 +109,55 @@ public sealed class PreloadSchedulerTests {
     }
 
     [Test]
+    public void MadeFilesGoFirst() {
+        var scheduler = new PreloadScheduler<string>();
+        scheduler.Start("a", Files(100));
+        var sent = new List<int>();
+        bool Send(string _, int id, byte[] data) {
+            sent.Add(id);
+            return true;
+        }
+
+        scheduler.Update(0.05, 400 * 1024, 0, Read, Send);
+        var before = sent.Count;
+        // Files that were already read are still sent first
+        scheduler.Start("a", new[] { (500, FileSize) }, true);
+        scheduler.Update(1, 400 * 1024, 0, Read, Send);
+        scheduler.Update(1, 400 * 1024, 0, Read, Send);
+        Assert.That(sent.IndexOf(500), Is.InRange(before, before + 11));
+        Assert.That(scheduler.FilesLeft("a"), Is.EqualTo(101 - sent.Count));
+    }
+
+    /// <summary>The rate drops when a download fills the client's link and raises its ping, then recovers</summary>
+    [Test]
+    public void SlowsDownWhilePingIsUp() {
+        var scheduler = new PreloadScheduler<string>();
+        scheduler.Start("a", Files(100000));
+        var ping = 50;
+        long bytes = 0;
+        double RateOver(int seconds) {
+            bytes = 0;
+            for (var tick = 0; tick < seconds * 20; tick++) {
+                scheduler.Update(0.05, 1024 * 1024, 0, Read, (_, _, data) => {
+                    bytes += data.Length;
+                    return true;
+                }, pingOf: _ => ping);
+            }
+
+            return bytes / 1024.0 / seconds;
+        }
+
+        RateOver(10);
+        Assert.That(RateOver(5), Is.EqualTo(1024).Within(60));
+        ping = 400;
+        RateOver(16);
+        Assert.That(RateOver(5), Is.LessThan(64));
+        ping = 60;
+        RateOver(30);
+        Assert.That(RateOver(5), Is.EqualTo(1024).Within(60));
+    }
+
+    [Test]
     public void BlockedFileStaysFirst() {
         var scheduler = new PreloadScheduler<string>();
         scheduler.Start("a", Files(2));
