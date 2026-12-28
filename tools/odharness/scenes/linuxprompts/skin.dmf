@@ -1,0 +1,64 @@
+macro "default"
+
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		pos = 0,0
+		size = 640x480
+		is-default = true
+		macro = "default"
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 384x384
+		anchor1 = 0,0
+		anchor2 = 60,80
+		is-default = true
+	elem "out"
+		type = OUTPUT
+		pos = 384,0
+		size = 256x384
+		anchor1 = 60,0
+		anchor2 = 100,80
+		is-default = true
+	elem "input"
+		type = INPUT
+		pos = 0,384
+		size = 640x96
+		anchor1 = 0,80
+		anchor2 = 100,100
+		is-default = true
+
+window "child"
+	elem "child"
+		type = MAIN
+		pos = 0,0
+		size = 320x200
+		is-visible = false
+		can-minimize = false
+		title = "Child"
+	elem "clabel"
+		type = LABEL
+		pos = 0,0
+		size = 320x200
+		anchor1 = 0,0
+		anchor2 = 100,100
+		background-color = #00c080
+		text = "child"
+
+window "bare"
+	elem "bare"
+		type = MAIN
+		pos = 0,0
+		size = 240x90
+		is-visible = false
+		titlebar = false
+		title = "Bare"
+	elem "blabel"
+		type = LABEL
+		pos = 0,0
+		size = 240x90
+		anchor1 = 0,0
+		anchor2 = 100,100
+		background-color = #00c080
+		text = "bare"
