@@ -38,8 +38,16 @@ def run_hudimages(case, golden, odh, Probe, ProbeError):
         expect("at the far mobs", far)
         p.command("gonear")
         expect("back at the order", {"hud_order": 1, "hud_bare": 1})
+        # The distant mobs are deleted here and recreated as new entities
+        deleted = p.send("statethrow")["full_deleted"]
+        p.send("statethrow", "full")
+        end = time.time() + 6
+        while time.time() < end and p.send("statethrow")["full_deleted"] == deleted:
+            time.sleep(0.05)
+        if p.send("statethrow")["full_deleted"] == deleted:
+            fails.append(f"{case}: the full state deleted no entities")
         p.command("gofar")
-        expect("at the far mobs again", far)
+        expect("at the far mobs after a full state", far)
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
