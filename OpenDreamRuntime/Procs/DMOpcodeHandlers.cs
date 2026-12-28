@@ -1156,7 +1156,7 @@ namespace OpenDreamRuntime.Procs {
 
                     DreamProcArguments arguments = state.PopProcArguments(proc, argumentsInfo);
 
-                    return state.Call(proc, state.Instance, arguments);
+                    return state.Call(proc, null, arguments);
                 }
                 case DreamValue.DreamValueType.String:
                     if (procId.IsNull) {
