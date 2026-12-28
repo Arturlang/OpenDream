@@ -214,9 +214,7 @@ public sealed class DreamObjectClient : DreamObject {
                     throw new DMException($"Cannot set eye to {value}");
                 }
 
-                newEye?.IncRef();
-                Connection.Eye?.DecRef();
-                Connection.Eye = newEye;
+                Connection.Eye = newEye; // The setter handles the refs
                 break;
             }
             case "view": {
