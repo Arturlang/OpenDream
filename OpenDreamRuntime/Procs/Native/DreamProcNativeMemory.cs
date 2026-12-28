@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using OpenDreamRuntime.Memory;
 using OpenDreamRuntime.Objects;
@@ -21,8 +22,29 @@ internal static class DreamProcNativeMemory {
         value.DecRef();
     }
 
-    private static int Top(NativeProc.Bundle bundle, int position) {
-        return bundle.GetArgument(position, "Top").TryGetValueAsInteger(out var top) && top > 0 ? top : int.MaxValue;
+    /// <summary>Admin tools can pass numbers as text</summary>
+    private static bool TryGetNumber(DreamValue value, out float number) {
+        if (value.TryGetValueAsFloat(out number))
+            return true;
+
+        return value.TryGetValueAsString(out var text) &&
+               float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out number);
+    }
+
+    private static int Top(NativeProc.Bundle bundle, int position, int defaultTop = 50) {
+        var value = bundle.GetArgument(position, "Top");
+        int top;
+        if (TryGetNumber(value, out var number))
+            top = (int)number;
+        else
+            top = value.IsNull ? 0 : defaultTop;
+
+        return top > 0 ? top : int.MaxValue;
+    }
+
+    private static bool Sizes(NativeProc.Bundle bundle, int position) {
+        var value = bundle.GetArgument(position, "Sizes");
+        return TryGetNumber(value, out var number) ? number != 0 : value.IsTruthy();
     }
 
     /// <summary>A path or a text</summary>
@@ -49,7 +71,7 @@ internal static class DreamProcNativeMemory {
     [DreamProcParameter("Sizes", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_od_memory_types(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         var started = Stopwatch.GetTimestamp();
-        var types = Census.Types(Prefix(bundle, 0), Top(bundle, 1), bundle.GetArgument(2, "Sizes").IsTruthy());
+        var types = Census.Types(Prefix(bundle, 0), Top(bundle, 1), Sizes(bundle, 2));
         var result = bundle.ObjectTree.CreateList();
         Set(result, "objects", new DreamValue(types.Objects));
         Set(result, "types", new DreamValue(types.Types));
@@ -160,7 +182,7 @@ internal static class DreamProcNativeMemory {
             throw new DMException("od_memory_report(): File must be a path");
 
         var path = Path.Combine(bundle.ResourceManager.RootPath, file);
-        var written = Census.WriteReport(path, bundle.GetArgument(1, "Sizes").IsTruthy(), Top(bundle, 2));
+        var written = Census.WriteReport(path, Sizes(bundle, 1), Top(bundle, 2, 0));
         return written ? Elapsed(started) : DreamValue.Null;
     }
 }
