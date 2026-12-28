@@ -95,7 +95,9 @@ internal static partial class DMOpcodeHandlers {
             return ProcStatus.Continue;
         }
 
-        if (procName == "file_write" && TryWriteTextFile(state, arguments, out var fileWriteResult)) {
+        // rust_g flushes to disk after each write, which takes milliseconds
+        if (procName is "file_write" or "file_append" &&
+            TryWriteTextFile(state, arguments, procName == "file_append", out var fileWriteResult)) {
             state.Push(fileWriteResult);
             arguments.Dispose();
             return ProcStatus.Continue;
@@ -162,7 +164,7 @@ internal static partial class DMOpcodeHandlers {
         return true;
     }
 
-    private static bool TryWriteTextFile(DMProcState state, DreamProcArguments arguments, out DreamValue result) {
+    private static bool TryWriteTextFile(DMProcState state, DreamProcArguments arguments, bool append, out DreamValue result) {
         result = DreamValue.Null;
 
         if (arguments.Count != 2)
@@ -173,7 +175,7 @@ internal static partial class DMOpcodeHandlers {
 
         // As rust_g: "" when the write worked, else the error text (Goonstation checks it)
         var text = arguments.GetArgument(0).Stringify();
-        state.Proc.DreamResourceManager.SaveTextToFile(path, text, out var error);
+        state.Proc.DreamResourceManager.SaveTextToFile(path, text, append, out var error);
         result = new DreamValue(error ?? string.Empty);
         return true;
     }
