@@ -500,6 +500,15 @@ internal static partial class TestProbeHook {
                         });
                         break;
                     }
+                    case "clipboard": {
+                        // clipboard [TEXT]: sets and returns the fake clipboard used with web.engine_clipboard
+                        if (parts.Length > 2)
+                            Robust.Client.WebView.WebViewControl.ClipboardForTests = parts[2];
+                        Write(resources, root, id, new() {
+                            ["text"] = Robust.Client.WebView.WebViewControl.ClipboardForTests
+                        });
+                        break;
+                    }
                     case "quit": {
                         // quit: the client shuts down as by its window's close (browsers closed, CEF shut down)
                         Write(resources, root, id, new() { ["done"] = "quit" });
