@@ -669,6 +669,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 texturePixels = texture.Size;
                 textureSize = texturePixels;
                 pos -= filterOffset + targetOrigin;
+                pivot += filterOffset + targetOrigin;
                 filterOffset = targetOrigin = Vector2.Zero;
             }
 
@@ -771,10 +772,10 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         // their emissive blocker) is its keep-together texture, placed by that target's origin. With the icon's
         // offset instead, every xeno's click area was a group margin (128 px) off and clicks took the floor.
         var drawnTarget = overlay.TryDrawnTargetOrigin(sprite, out var targetOrigin);
-        if (drawnTarget)
-            pos += targetOrigin;
-        else if (sprite.MainIcon != null)
-            pos += sprite.MainIcon.TextureRenderOffset / sprite.TexelScale;
+        var textureOffset = targetOrigin;
+        if (!drawnTarget && sprite.MainIcon != null)
+            textureOffset = sprite.MainIcon.TextureRenderOffset / sprite.TexelScale;
+        pos += textureOffset;
 
         // Match DrawIcon: a keep-together group is drawn into an oversized buffer
         // and shifted to centre it. Without the same shift the clickable area
@@ -787,7 +788,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         Vector2? pivot = null;
         if (sprite.KeepTogetherDrawn) {
             Vector2 mainSize = sprite.MainIcon?.DMI?.IconSize ?? new Vector2i(overlay.IconSize, overlay.IconSize);
-            pivot = sprite.KeepTogetherPixelOffset + mainSize / 2;
+            pivot = sprite.KeepTogetherPixelOffset - textureOffset + mainSize / 2;
         } else if (sprite.TexelScale != 1) {
             pivot = textureSize / 2;
         }

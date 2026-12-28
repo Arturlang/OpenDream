@@ -2084,10 +2084,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         // A drawn render target holds the icon at its place already, filters' margin included
+        var frameOffset = Vector2.Zero;
         if (iconMetaData.HasRenderSource && _drawnTargetOrigins.TryGetValue(iconMetaData.RenderSource!, out var sourceOrigin))
-            pixelPosition += sourceOrigin;
+            frameOffset = sourceOrigin;
         else if (iconMetaData.MainIcon != null)
-            pixelPosition += iconMetaData.MainIcon.TextureRenderOffset / iconMetaData.TexelScale;
+            frameOffset = iconMetaData.MainIcon.TextureRenderOffset / iconMetaData.TexelScale;
+        pixelPosition += frameOffset;
 
         // BYOND draws atoms that have a scaling/rotating transform with bilinear
         // filtering, which keeps scaled gradients (e.g. lighting overlays) smooth.
@@ -2141,11 +2143,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var frameSize = (Vector2)frame.Size / iconMetaData.TexelScale;
         var tileStep = frameSize;
 
-        // A KEEP_TOGETHER group turns about its main icon, which is not the centre of the group's texture
+        // A KEEP_TOGETHER group turns around its main icon, not the center of its texture.
+        // The filter margin has to be added to the offset.
         Vector2? pivot = null;
         if (keepTogether) {
             Vector2 mainSize = iconMetaData.MainIcon?.DMI?.IconSize ?? new Vector2i(IconSize, IconSize);
-            pivot = iconMetaData.KeepTogetherPixelOffset + mainSize / 2;
+            pivot = iconMetaData.KeepTogetherPixelOffset - frameOffset + mainSize / 2;
         } else if (iconMetaData.TexelScale != 1) {
             pivot = frameSize / 2;
         }
