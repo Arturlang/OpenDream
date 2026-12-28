@@ -64,6 +64,11 @@ internal static partial class TestProbeHook {
     private static EntityUid _moveUid;
     private static Vector2 _moveFrom;
     private static readonly System.Diagnostics.Stopwatch _moveClock = new();
+    // State of a running acttime command
+    private static string? _pendingActId;
+    private static string _actWatch = string.Empty;
+    private static long _actBefore;
+    private static readonly System.Diagnostics.Stopwatch _actClock = new();
     // track: map entities with an icon_state, left to right, and their drawn pixel_y each frame for some ms
     private static string? _pendingTrackId;
     private static string _trackState = string.Empty;
@@ -103,6 +108,28 @@ internal static partial class TestProbeHook {
     private static readonly Dictionary<string, object> _cvarStart = new();
     // Static test switches set through the probe: how to put each back (resetclient)
     private static readonly Dictionary<string, Action> _switchStart = new();
+
+    /// <summary>The state that acttime watches, as a number</summary>
+    private static long ActState(IDreamInterfaceManager interfaceManager) {
+        if (_actWatch == "output")
+            return (interfaceManager as DreamInterfaceManager)?.OutputsReceived ?? 0;
+
+        var entities = IoCManager.Resolve<IEntityManager>();
+        if (_actWatch == "move") {
+            var mob = IoCManager.Resolve<Robust.Client.Player.IPlayerManager>().LocalSession?.AttachedEntity;
+            return entities.TryGetComponent<TransformComponent>(mob, out var xform) ? xform.LocalPosition.GetHashCode() : 0;
+        }
+
+        long sum = 0;
+        foreach (var net in entities.System<ClientScreenOverlaySystem>().ScreenObjects) {
+            if (!entities.TryGetEntity(net, out var uid) || !entities.TryGetComponent<DMISpriteComponent>(uid, out var sprite))
+                continue;
+            var look = sprite.Icon.Appearance is { } appearance ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(appearance) : 0;
+            sum += HashCode.Combine(net.Id, look, sprite.ScreenLocation?.ToString());
+        }
+
+        return sum;
+    }
 
     private static void SetSwitch<T>(string name, T now, Action<T> set, T value) {
         _switchStart.TryAdd(name, () => set(now));
@@ -243,6 +270,15 @@ internal static partial class TestProbeHook {
             } else if ((xform.LocalPosition - _moveFrom).Length() > 0.01f || ms > 3000) {
                 Write(resources, root, _pendingMoveId, new() { ["ms"] = ms, ["moved"] = ms <= 3000 });
                 _pendingMoveId = null;
+            }
+        }
+
+        if (_pendingActId != null) {
+            var actMs = _actClock.Elapsed.TotalMilliseconds;
+            var changed = ActState(interfaceManager) != _actBefore;
+            if (changed || actMs > 3000) {
+                Write(resources, root, _pendingActId, new() { ["ms"] = Math.Round(actMs, 2), ["changed"] = changed });
+                _pendingActId = null;
             }
         }
 
@@ -1823,7 +1859,7 @@ internal static partial class TestProbeHook {
                                 Math.Round(s.CreateMs, 3), Math.Round(s.DepartMs, 3), Math.Round(s.SortMs, 3),
                                 Math.Round(s.HandleMs, 3), Math.Round(s.InitMs, 3), Math.Round(s.BroadphaseMs, 3),
                                 Math.Round(s.DeleteMs, 3), Math.Round(s.GcMs, 3), Math.Round(s.JitMs, 3), s.Alloc,
-                                s.AllocCreate, s.AllocHandle, s.AllocInit, s.JitMethods
+                                s.AllocCreate, s.AllocHandle, s.AllocInit, s.JitMethods, Math.Round(s.WaitMs, 2)
                             });
                         }
 
@@ -1845,7 +1881,7 @@ internal static partial class TestProbeHook {
                         result["count"] = applied;
                         result["fields"] = "tick t entities created entered updated detached deleted bytes tile_chunks " +
                                            "tiles_changed apply_ms create_ms depart_ms sort_ms handle_ms init_ms broadphase_ms delete_ms gc_ms " +
-                                           "jit_ms alloc alloc_create alloc_handle alloc_init jit_methods";
+                                           "jit_ms alloc alloc_create alloc_handle alloc_init jit_methods wait_ms";
                         result["states"] = recs;
                         result["totals"] = new Dictionary<string, object?> {
                             ["states"] = Robust.Shared.Timing.LoopStats.StatesApplied,
@@ -2259,6 +2295,36 @@ internal static partial class TestProbeHook {
                         }
 
                         Write(resources, root, id, new() { ["images"] = list });
+                        break;
+                    }
+                    case "acttime": {
+                        // acttime move|screen|output keydown KEY | command TEXT | click X Y
+                        // Performs the action and returns the ms until our mob's drawn position or client.screen changes,
+                        // or an output() arrives.
+                        _actWatch = parts[2];
+                        _actBefore = ActState(interfaceManager);
+                        _pendingActId = id;
+                        _actClock.Restart();
+                        if (parts[3] == "command") {
+                            interfaceManager.RunCommand(parts[4]);
+                            break;
+                        }
+
+                        var actInput = IoCManager.Resolve<Robust.Client.Input.IInputManager>();
+                        var actKey = Robust.Client.Input.Keyboard.Key.MouseLeft;
+                        if (parts[3] == "keydown")
+                            actKey = Enum.Parse<Robust.Client.Input.Keyboard.Key>(parts[4]);
+                        else if (MapPoint(interfaceManager, float.Parse(parts[4], CultureInfo.InvariantCulture),
+                                     float.Parse(parts[5], CultureInfo.InvariantCulture)) is { } actPoint)
+                            actInput.TestMousePosition = actPoint.Global;
+                        try {
+                            actInput.KeyDown(new Robust.Client.Input.KeyEventArgs(actKey, false, false, false, false, false, 0));
+                            if (parts[3] == "click")
+                                actInput.KeyUp(new Robust.Client.Input.KeyEventArgs(actKey, false, false, false, false, false, 0));
+                        } finally {
+                            actInput.TestMousePosition = null;
+                        }
+
                         break;
                     }
                     case "movetime": {

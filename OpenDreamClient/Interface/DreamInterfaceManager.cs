@@ -279,7 +279,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             _netManager.DispatchLocalNetMessage(message);
     }
 
+    /// <summary>Number of output() messages received, for the test probe</summary>
+    public long OutputsReceived { get; private set; }
+
     private void RxOutput(MsgOutput pOutput) {
+        OutputsReceived++;
         var control = pOutput.Control;
         var value = pOutput.Value;
         RunOnMainThread(() => Output(control, value));
