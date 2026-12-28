@@ -94,6 +94,7 @@ public sealed partial class DreamManager {
             return StopStart(error, "No compiled json");
         if (!SetUpLogins(out error))
             return StopStart(error, "Logins cannot work");
+        _gameLoaded.TrySetResult();
         return true;
     }
 

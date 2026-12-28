@@ -149,6 +149,7 @@ namespace OpenDreamRuntime {
                     Logger.GetSawmill("opendream").Info("test start: waiting for the start file");
             } else {
                 // The debug manager is responsible for running _dreamManager.PreInitialize() and .StartWorld()
+                _dreamManager.HoldConnections();
                 _debugManager.Initialize(debugAdapterPort);
             }
         }

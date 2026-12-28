@@ -15,6 +15,7 @@ public sealed partial class DreamManager {
     /// holds only this connection: the handshake waits, the ticks go on.
     /// </summary>
     private async Task OnConnecting(NetConnectingArgs args) {
+        await _gameLoaded.Task;
         var done = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var key = args.UserName;
         var address = args.IP.Address.ToString();

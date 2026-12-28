@@ -45,9 +45,20 @@ public sealed partial class DreamManager {
     private CancellationTokenSource? _worldTopicCancellationToken;
     private ulong _topicsProcessed;
 
-    private void InitializeConnectionManager() {
+    private readonly TaskCompletionSource _gameLoaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Makes connecting clients wait until a game is loaded. The debugger only sends the game after the port is open,
+    /// and a client that joins before that doesn't get our net messages.
+    /// </summary>
+    public void HoldConnections() {
         _netManager.AssignUserIdCallback = AssignGuestIdTask;
+        _netManager.Connecting -= OnConnecting;
         _netManager.Connecting += OnConnecting;
+    }
+
+    private void InitializeConnectionManager() {
+        HoldConnections();
         _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
 
         _netManager.RegisterNetMessage<MsgUpdateStatPanels>();

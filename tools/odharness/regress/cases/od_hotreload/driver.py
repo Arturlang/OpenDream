@@ -87,6 +87,15 @@ class Run:
             time.sleep(0.05)
         return "(none)"
 
+    def wait_client_connections(self, count, timeout=20):
+        log = self.d / "client_od.log"
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if log.read_text("utf-8", "replace").count("Status changed to Connected") >= count:
+                return
+            time.sleep(0.05)
+        raise RuntimeError("the client did not connect to the new server")
+
     def cmd(self, c, count):
         tmp = self.d / "cmd.tmp"
         tmp.write_text(c + "\n", "utf-8")
@@ -135,6 +144,9 @@ class Run:
         dap = self.dap
         dap.request("initialize", {"adapterID": "opendream", "linesStartAt1": True, "columnsStartAt1": True, "pathFormat": "path"})
         dap.event("initialized")
+        if not first:
+            # The client often reconnects before the debugger asks for the game, so force that order here
+            self.wait_client_connections(2)
         dap.request("launch", {"json_path": str(self.d / "scene.json")}, timeout=120)
         dap.request("setExceptionBreakpoints", {"filters": []})
         dap.request("configurationDone")
