@@ -719,7 +719,9 @@ public sealed partial class DreamResourceManager {
                     continue;
                 }
 
-                if (later != null && !IsQuickToSend(resource)) {
+                // A client that just joined hasn't told us which files it has yet
+                var mayHaveIt = PreloadRate > 0 && !_lacks.ContainsKey(channel) && LiveHashById()?.ContainsKey(id) == true;
+                if (later != null && (mayHaveIt || !IsQuickToSend(resource))) {
                     later.Add(resource);
                     continue;
                 }
