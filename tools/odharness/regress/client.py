@@ -10477,6 +10477,7 @@ CASES["panelpaint"] = lambda case, golden: panelpaint_cases.run_panelpaint(case,
 import cefthread_cases  # noqa: E402
 CASES["cefthread"] = lambda case, golden: cefthread_cases.run_cefthread(case, golden, odh, Probe, ProbeError,
                                                                         server_log, scene_state)
+CASES["cefhelper"] = lambda case, golden: cefthread_cases.run_cefhelper(case, golden)
 CASES["cefquit"] = lambda case, golden: cefthread_cases.run_cefquit(case, golden, odh, Probe, ProbeError,
                                                                     server_log, scene_state)
 import windpi_cases  # noqa: E402
@@ -10557,6 +10558,8 @@ import stepwalk_cases  # noqa: E402
 CASES["stepwalk"] = lambda case, golden: stepwalk_cases.run_stepwalk(case, golden, odh, Probe, ProbeError)
 import filepick_cases  # noqa: E402
 CASES["filepick"] = lambda case, golden: filepick_cases.run_filepick(case, golden, odh, Probe, ProbeError)
+import pastepage_cases  # noqa: E402
+CASES["pastepage"] = lambda case, golden: pastepage_cases.run_pastepage(case, golden, odh, Probe, ProbeError, SCENE_CVARS)
 import anim_cases  # noqa: E402
 CASES["moveonly"] = lambda case, golden: anim_cases.run_moveonly(case, golden, odh, Probe, ProbeError)
 SOLO.add("moveonly")

@@ -8,8 +8,9 @@ cefthread: on one client - the page timer keeps its rate with the game thread id
     client lives; browser processes no more than the known 2 a closed popup).
 cefquit: shutdown with a page whose script never returns and a page that never finishes loading: the client exits
     within 15 s and leaves no browser process.
+cefhelper: starts the browser helper after its client has exited, it has to exit without a crash (no scene).
 """
-import ctypes, json, os, re, statistics, time
+import ctypes, json, os, re, statistics, subprocess, sys, time
 from ctypes import wintypes as w
 from pathlib import Path
 
@@ -252,6 +253,23 @@ def run_cefthread(case, golden, odh, Probe, ProbeError, server_log, scene_state)
             fails.append(f"{case}: {off} pieces of the browser handlers' game work ran off the game thread")
     except ProbeError as e:
         return fails + [f"{case}: probe: {e}"]
+    return fails
+
+
+def run_cefhelper(case, golden):
+    """The browser helper must not crash with a .NET exception if its client has exited or can't be watched"""
+    exe = HERE.parents[2] / "bin" / "Content.Client" / "Robust.Client.WebView.exe"
+    gone = subprocess.Popen([sys.executable, "--version"], stdout=subprocess.DEVNULL)
+    gone.wait()
+    fails = []
+    for what, pid, want in (("client gone", gone.pid, 0), ("client can't be read", 4, 0xFFFFFFFF)):
+        env = dict(os.environ, ROBUST_CEF_BROWSER_PROCESS_ID=str(pid), ROBUST_CEF_BROWSER_PROCESS_MODULE="x")
+        r = subprocess.run([exe], env=env, capture_output=True, timeout=30)
+        code = r.returncode & 0xFFFFFFFF
+        print(f"  {case}: {what}: exit code {code:#x}")
+        # CEF itself returns -1 when it's started without a process type
+        if code != want or b"Unhandled exception" in r.stderr:
+            fails.append(f"{case}: {what}: exit code {code:#x}, want {want:#x}: {r.stderr[:200]!r}")
     return fails
 
 
