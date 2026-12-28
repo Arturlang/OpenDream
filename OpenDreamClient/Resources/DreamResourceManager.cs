@@ -52,7 +52,15 @@ public interface IDreamResourceManager {
     int PreloadFilesDone { get; }
     long PreloadBytesDone { get; }
     double PreloadSeconds { get; }
+
+    /// <summary>Resource loads that had to wait since connecting, for the test probe</summary>
+    IReadOnlyList<ResourceFetch> Fetches { get; }
+    double PreloadMainMs { get; }
+    double PreloadMainMaxMs { get; }
 }
+
+/// <summary>A load that had to wait, with the seconds since connecting and the ms until it was usable</summary>
+public readonly record struct ResourceFetch(double At, int Id, string Type, int Bytes, double Ms, bool Downloaded, bool Asked);
 
 internal sealed partial class DreamResourceManager : IDreamResourceManager {
     private readonly Dictionary<int, LoadingResourceEntry> _loadingResources = new();
@@ -121,6 +129,9 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             _loadingResources.Clear();
             _resourceCache.Clear();
             _sentHashes.Clear();
+            _listHashes.Clear();
+            _unwritten.Clear();
+            _madeAsk.Clear();
             _sentData.Clear();
             _pendingResourceLookups.Clear();
             _resourcePathToIdCache.Clear();
@@ -149,6 +160,8 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             _liveHashes = null;
             _madeListPath = null;
             _preloadLeft.Clear();
+            _preloadWriting = 0;
+            _preloadOn = _preloadLogged = false;
             _preloadClock.Reset();
             PreloadBytesLeft = PreloadBytesDone = 0;
             PreloadFilesDone = 0;
@@ -305,46 +318,123 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     private ResPath? _madeListPath;
     private const int MaxMadeFiles = 2000;
 
+    private bool _madeListChanged;
+
     private void WriteMadeList() {
         if (_madeListPath is not { } path)
             return;
 
+        _madeListChanged = false;
         var text = new StringBuilder();
         text.Append(Today()).Append('\n');
         foreach (var hash in _madeHashes)
             text.Append(hash).Append('\n');
-        _resourceManager.UserData.WriteAllText(path, text.ToString());
+        var list = text.ToString();
+        QueueWrite(() => _resourceManager.UserData.WriteAllText(path, list));
     }
 
-    /// <summary>A file the server made while the game ran: keep it in the cache under its hash</summary>
-    private void CacheMadeFile(byte[] data) {
-        try {
-            var hash = RscHash(data);
-            var hex = RscHex(hash);
-            if (_liveHashes == null || _liveHashes.Contains(hex))
-                return;
+    /// <summary>Adds a file the server made at runtime to the list of cached files to keep</summary>
+    private void NoteMadeFile(string hex) {
+        if (!_madeSet.Add(hex))
+            return;
 
-            var path = RscCachePath(hash);
-            if (!_resourceManager.UserData.Exists(path)) {
-                _resourceManager.UserData.CreateDir(RscCacheDirectory);
-                WriteCacheFile(path, data);
-            }
-
-            if (_madeSet.Contains(hex))
-                return;
-
-            _madeHashes.Add(hex);
-            _madeSet.Add(hex);
-            if (_madeHashes.Count > MaxMadeFiles) {
-                // It's deleted on the next connect unless it's in another list
-                _madeSet.Remove(_madeHashes[0]);
-                _madeHashes.RemoveAt(0);
-            }
-
-            WriteMadeList();
-        } catch (IOException e) {
-            _sawmill.Warning($"Resource cache write failed for a made file: {e.Message}");
+        _madeHashes.Add(hex);
+        if (_madeHashes.Count > MaxMadeFiles) {
+            // It's deleted on the next connect unless it's in another list
+            _madeSet.Remove(_madeHashes[0]);
+            _madeHashes.RemoveAt(0);
         }
+
+        _madeListChanged = true;
+    }
+
+    private readonly Queue<Action> _writes = new();
+    private bool _writing;
+
+    /// <summary>Writes files one at a time on a worker, since each can take 1-10 ms</summary>
+    private void QueueWrite(Action write) {
+        lock (_writes) {
+            _writes.Enqueue(write);
+            if (_writing)
+                return;
+            _writing = true;
+        }
+
+        System.Threading.Tasks.Task.Run(() => {
+            while (true) {
+                Action? next;
+                lock (_writes) {
+                    if (!_writes.TryDequeue(out next)) {
+                        _writing = false;
+                        break;
+                    }
+                }
+
+                try {
+                    next();
+                } catch (Exception e) {
+                    _sawmill.Warning($"Resource cache write failed: {e.Message}");
+                }
+            }
+
+            _taskManager.RunOnMainThread(() => {
+                if (_madeListChanged)
+                    WriteMadeList();
+            });
+        });
+    }
+
+    /// <summary>
+    /// Saves a file to the disk cache under its hash. Loads use the copy in memory until it's written.
+    /// </summary>
+    /// <param name="expected">The hash the server sent for it (hex), if any</param>
+    private void CacheFile(int resourceId, byte[] data, string? expected, bool preload) {
+        if (_liveHashes == null)
+            return;
+
+        _unwritten[resourceId] = data;
+        var session = _session;
+        QueueWrite(() => {
+            var written = false;
+            var hex = string.Empty;
+            try {
+                var hash = RscHash(data);
+                hex = RscHex(hash);
+                if (expected != null && hex != expected) {
+                    _sawmill.Warning($"Resource id {resourceId} does not match its hash");
+                } else {
+                    var path = RscCachePath(hash);
+                    if (!_resourceManager.UserData.Exists(path)) {
+                        _resourceManager.UserData.CreateDir(RscCacheDirectory);
+                        WriteCacheFile(path, data);
+                    }
+
+                    written = true;
+                }
+            } catch (IOException e) {
+                _sawmill.Warning($"Resource cache write failed for id {resourceId}: {e.Message}");
+            }
+
+            _taskManager.RunOnMainThread(() => {
+                if (session != _session)
+                    return;
+
+                if (_unwritten.TryGetValue(resourceId, out var last) && ReferenceEquals(last, data))
+                    _unwritten.Remove(resourceId);
+                if (written && _liveHashes?.Contains(hex) == false)
+                    NoteMadeFile(hex);
+                if (!preload)
+                    return;
+
+                _preloadWriting--;
+                if (written) {
+                    PreloadFilesDone++;
+                    PreloadBytesDone += data.Length;
+                }
+
+                CheckPreloadDone();
+            });
+        });
     }
 
     private static string RscHex(ReadOnlySpan<byte> hash) {
@@ -364,15 +454,20 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     /// server's list are deleted, so the cache does not grow without end.
     /// </summary>
     private void RxResourceHashes(MsgResourceHashes message) {
+        _connectClock.Restart();
+        _fetches.Clear();
+        PreloadMainMs = PreloadMainMaxMs = 0;
         var live = new HashSet<string>();
         var count = Math.Min(message.Ids.Length, message.Hashes.Length / MsgResourceHash.HashLength);
         var hexes = new string[count];
         for (var i = 0; i < count; i++) {
             hexes[i] = RscHex(message.Hashes.AsSpan(i * MsgResourceHash.HashLength, MsgResourceHash.HashLength));
             live.Add(hexes[i]);
+            _listHashes[message.Ids[i]] = message.Hashes.AsSpan(i * MsgResourceHash.HashLength, MsgResourceHash.HashLength).ToArray();
         }
 
         _liveHashes = live;
+        _preloadOn = message.PreloadRate > 0;
 
         if (_netManager.ServerChannel is not { } channel)
             return;
@@ -390,13 +485,16 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
                     continue;
 
                 ids.Add(message.Ids[i]);
+                have.Add(hexes[i]); // Don't download the same file twice under different names
                 PreloadBytesLeft += message.Sizes[i];
             }
 
+            // Send this even if it's empty, so the server knows we have every file
+            if (_preloadOn)
+                _netManager.ClientSendMessage(new MsgPreloadResources { Ids = ids.ToArray() });
             if (ids.Count > 0) {
                 _preloadClock.Restart();
                 _sawmill.Info($"Preload: {ids.Count} files, {PreloadBytesLeft / 1024} KB not in the cache");
-                _netManager.ClientSendMessage(new MsgPreloadResources { Ids = ids.ToArray() });
             }
 
             var text = new StringBuilder();
@@ -460,6 +558,12 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     // appearances). A load uses them with no round trip.
     private readonly Dictionary<int, byte[]> _sentHashes = new();
     private readonly Dictionary<int, byte[]> _sentData = new();
+
+    /// <summary>File hashes from the list the server sent at connect</summary>
+    private readonly Dictionary<int, byte[]> _listHashes = new();
+
+    /// <summary>Received files that haven't been written to the disk cache yet</summary>
+    private readonly Dictionary<int, byte[]> _unwritten = new();
 
     private byte[]? ReadCachedFile(int resourceId, byte[] hash, bool deleteBad = true) {
         try {
@@ -546,13 +650,22 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     /// <summary>Preload files not here yet: size and hash (hex)</summary>
     private readonly Dictionary<int, (int Size, string Hash)> _preloadLeft = new();
     private readonly System.Diagnostics.Stopwatch _preloadClock = new();
+    private int _preloadWriting;
+    private bool _preloadOn;
+    private bool _preloadLogged;
 
     /// <summary>For tests (probe status): the preload's files and bytes left, and those it wrote to the cache</summary>
-    public int PreloadFilesLeft => _preloadLeft.Count;
+    public int PreloadFilesLeft => _preloadLeft.Count + _preloadWriting;
     public long PreloadBytesLeft { get; private set; }
     public int PreloadFilesDone { get; private set; }
     public long PreloadBytesDone { get; private set; }
     public double PreloadSeconds => _preloadClock.Elapsed.TotalSeconds;
+
+    private readonly System.Diagnostics.Stopwatch _connectClock = new();
+    private readonly List<ResourceFetch> _fetches = new();
+    public IReadOnlyList<ResourceFetch> Fetches => _fetches;
+    public double PreloadMainMs { get; private set; }
+    public double PreloadMainMaxMs { get; private set; }
 
     /// <summary>A preloaded file goes to the disk cache only, not decoded: it is read from there when first used</summary>
     private void RxPreload(MsgResource message) {
@@ -560,46 +673,73 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             return;
 
         PreloadBytesLeft -= expected.Size;
-        var hash = RscHash(message.ResourceData);
-        if (RscHex(hash) != expected.Hash) {
-            _sawmill.Warning($"Preload: resource id {message.ResourceId} does not match its hash");
-        } else {
-            try {
-                var path = RscCachePath(hash);
-                if (!_resourceManager.UserData.Exists(path)) {
-                    _resourceManager.UserData.CreateDir(RscCacheDirectory);
-                    WriteCacheFile(path, message.ResourceData);
-                }
-
-                PreloadFilesDone++;
-                PreloadBytesDone += message.ResourceData.Length;
-            } catch (IOException e) {
-                _sawmill.Warning($"Preload: cache write failed for id {message.ResourceId}: {e.Message}");
-            }
-        }
+        _preloadWriting++;
+        CacheFile(message.ResourceId, message.ResourceData, expected.Hash, true);
 
         // Something waits for it now
         if (_loadingResources.ContainsKey(message.ResourceId))
-            ResourceReceived(message.ResourceId, message.ResourceData);
+            LoadReceived(message.ResourceId, message.ResourceData);
+    }
 
-        if (_preloadLeft.Count == 0) {
-            _preloadClock.Stop();
-            _sawmill.Info($"Preload done: {PreloadFilesDone} files, {PreloadBytesDone / 1024} KB in {PreloadSeconds:0.0} s");
-        }
+    private void CheckPreloadDone() {
+        if (PreloadFilesLeft > 0 || !_preloadClock.IsRunning)
+            return;
+
+        _preloadClock.Stop();
+        if (_preloadLogged)
+            return;
+
+        _preloadLogged = true;
+        _sawmill.Info($"Preload done: {PreloadFilesDone} files, {PreloadBytesDone / 1024} KB in {PreloadSeconds:0.0} s");
+    }
+
+    private readonly List<int> _madeAsk = new();
+
+    /// <summary>
+    /// Requests a file the server made at runtime if it's not on disk, before something needs it
+    /// </summary>
+    private void PreloadMadeFile(int resourceId, byte[] hash) {
+        // Already loading or loaded
+        _prefetch.Remove(resourceId);
+        if (!_preloadOn || _loadingResources.ContainsKey(resourceId) || _resourceCache.ContainsKey(resourceId) ||
+            !_sentHashes.ContainsKey(resourceId) || _listHashes.ContainsKey(resourceId) ||
+            !_preloadLeft.TryAdd(resourceId, (0, RscHex(hash))))
+            return;
+
+        _preloadClock.Start();
+        _madeAsk.Add(resourceId);
+        if (_madeAsk.Count > 1)
+            return;
+
+        // Send all requests of this frame in one message
+        _taskManager.RunOnMainThread(() => {
+            if (_madeAsk.Count > 0)
+                _netManager.ClientSendMessage(new MsgPreloadResources { Ids = _madeAsk.ToArray() });
+            _madeAsk.Clear();
+        });
     }
 
     private void RxResource(MsgResource message) {
         if (message.Preload) {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
             RxPreload(message);
+            var ms = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            PreloadMainMs += ms;
+            PreloadMainMaxMs = Math.Max(PreloadMainMaxMs, ms);
             return;
         }
 
         // Asked for before the preload came to it: the server takes it off the preload
         if (_preloadLeft.Remove(message.ResourceId, out var preloadEntry)) {
             PreloadBytesLeft -= preloadEntry.Size;
-            if (_preloadLeft.Count == 0)
-                _preloadClock.Stop();
+            CheckPreloadDone();
         }
+
+        string? expected = null;
+        if (_listHashes.TryGetValue(message.ResourceId, out var listHash))
+            expected = RscHex(listHash);
+        if (expected != null || message.ResourceData.Length >= MsgResourceHash.MinCachedSize)
+            CacheFile(message.ResourceId, message.ResourceData, expected, false);
 
         if (!_loadingResources.ContainsKey(message.ResourceId)) {
             if (!_resourceCache.ContainsKey(message.ResourceId)) {
@@ -610,25 +750,14 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             return;
         }
 
-        if (message.ResourceData.Length >= MsgResourceHash.MinCachedSize && _liveHashes != null) {
-            try {
-                var hash = RscHash(message.ResourceData);
-                var path = RscCachePath(hash);
-                if (!_liveHashes.Contains(RscHex(hash))) {
-                    CacheMadeFile(message.ResourceData);
-                } else if (!_resourceManager.UserData.Exists(path)) {
-                    _resourceManager.UserData.CreateDir(RscCacheDirectory);
-                    WriteCacheFile(path, message.ResourceData);
-                }
-            } catch (IOException e) {
-                _sawmill.Warning($"Resource cache write failed for id {message.ResourceId}: {e.Message}");
-            }
-        }
+        LoadReceived(message.ResourceId, message.ResourceData);
+    }
 
-        // An icon file that was asked for: its parse and decode on a worker, its load a frame or more later. Until then
-        // its looks wait as for a file still on the way (PERF-44: a blast's new files decoded in one frame).
-        var id = message.ResourceId;
-        var data = message.ResourceData;
+    /// <summary>
+    /// Loads a file that was just received. Icons are parsed and decoded on a worker, so they show up a frame or more
+    /// later.
+    /// </summary>
+    private void LoadReceived(int id, byte[] data) {
         if (AsyncDmiDecode && _loadingResources[id].ResourceType == typeof(DMIResource) &&
             !_resourceCache.ContainsKey(id) && !_decodedDmis.ContainsKey(id)) {
             var session = _session;
@@ -639,13 +768,13 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
                         return;
                     if (decoded != null)
                         _decodedDmis[id] = decoded;
-                    ResourceReceived(id, data);
+                    ResourceReceived(id, data, true);
                 });
             });
             return;
         }
 
-        ResourceReceived(id, data);
+        ResourceReceived(id, data, true);
     }
 
     /// <summary>On a worker; null if not an image or it fails (the main thread decodes it again and reports the error
@@ -664,7 +793,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         }
     }
 
-    private void ResourceReceived(int resourceId, byte[] resourceData) {
+    private void ResourceReceived(int resourceId, byte[] resourceData, bool downloaded = false) {
         var message = (ResourceId: resourceId, ResourceData: resourceData);
         // A file can change the picture with no change of look (an icon file updated in place)
         OpenDreamClient.Rendering.DreamViewOverlay.RequestRedraw();
@@ -694,6 +823,9 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             }
 
             _loadingResources.Remove(message.ResourceId);
+            if (_fetches.Count < 20000)
+                _fetches.Add(new ResourceFetch(_connectClock.Elapsed.TotalSeconds, resourceId, entry.ResourceType.Name, resourceData.Length,
+                    System.Diagnostics.Stopwatch.GetElapsedTime(entry.Started).TotalMilliseconds, downloaded, entry.Asked));
         } else {
             throw new Exception($"Received unexpected resource packet for resource id {message.ResourceId}");
         }
@@ -706,6 +838,13 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         _sentHashes.Remove(message.ResourceId);
         _sentData.Remove(message.ResourceId);
         _prefetch.Remove(message.ResourceId);
+        _listHashes.Remove(message.ResourceId);
+        _unwritten.Remove(message.ResourceId);
+        if (_preloadLeft.Remove(message.ResourceId, out var old)) {
+            PreloadBytesLeft -= old.Size;
+            CheckPreloadDone();
+        }
+
         if (!_loadingResources.ContainsKey(message.ResourceId) && _resourceCache.TryGetValue(message.ResourceId, out var cached)) { //either we're already requesting it, or we don't have it so don't need to update
             _sawmill.Debug($"Resource id {message.ResourceId} was updated, reloading");
             _loadingResources[message.ResourceId] = new LoadingResourceEntry(cached.GetType());
@@ -768,7 +907,17 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             return;
         }
 
-        var download = false;
+        // Just received and not written yet, so there's nothing to read on disk
+        if (!_loadingResources.ContainsKey(resourceId) && _unwritten.TryGetValue(resourceId, out var unwritten)) {
+            _sentHashes.Remove(resourceId);
+            LoadOnWorker(resourceId, typeof(T), unwritten, null, loaded => onLoadCallback((T)loaded));
+            return;
+        }
+
+        var download = _preloadLeft.ContainsKey(resourceId);
+        if (download)
+            _sentHashes.Remove(resourceId);
+
         if (_sentHashes.Remove(resourceId, out var sentHash) && !_loadingResources.ContainsKey(resourceId)) {
             if (onWorker) {
                 LoadOnWorker(resourceId, typeof(T), null, sentHash, loaded => onLoadCallback((T)loaded));
@@ -786,9 +935,15 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             download = true; // Not on disk: the hash would only come again
         }
 
+        // We already have its hash from the server's list
+        if (!download && !_loadingResources.ContainsKey(resourceId) && _listHashes.TryGetValue(resourceId, out var listHash)) {
+            LoadOnWorker(resourceId, typeof(T), null, listHash, loaded => onLoadCallback((T)loaded));
+            return;
+        }
+
         // File does not exist locally. Send a request to the server.
         if (!_loadingResources.ContainsKey(resourceId)) {
-            _loadingResources[resourceId] = new LoadingResourceEntry(typeof(T));
+            _loadingResources[resourceId] = new LoadingResourceEntry(typeof(T), true);
 
             var msg = new MsgRequestResource { ResourceId = resourceId, Download = download };
             _netManager.ClientSendMessage(msg);
@@ -820,7 +975,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         var session = _session;
         System.Threading.Tasks.Task.Run(() => {
             var bytes = data ?? ReadCachedFile(id, hash!, false);
-            var decoded = bytes != null ? DecodeDmi(bytes) : null;
+            var decoded = bytes != null && type == typeof(DMIResource) ? DecodeDmi(bytes) : null;
             _taskManager.RunOnMainThread(() => {
                 if (session != _session || !_loadingResources.ContainsKey(id) || _resourceCache.ContainsKey(id))
                     return;
@@ -869,8 +1024,16 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         }
 
         _prefetchOrder.Enqueue((resourceId, now));
+        var session = _session;
         _prefetch[resourceId] = System.Threading.Tasks.Task.Run(() => {
             var bytes = data ?? ReadCachedFile(resourceId, hash!, false);
+            if (bytes == null) {
+                _taskManager.RunOnMainThread(() => {
+                    if (session == _session)
+                        PreloadMadeFile(resourceId, hash!);
+                });
+            }
+
             return (bytes, bytes != null ? DecodeDmi(bytes) : null);
         });
     }
@@ -1002,9 +1165,11 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     public bool NeedsDownload(int resourceId) {
         if (_resourceCache.ContainsKey(resourceId) || _sentData.ContainsKey(resourceId))
             return false;
-        if (_loadingResources.ContainsKey(resourceId))
+        if (_unwritten.ContainsKey(resourceId))
+            return false;
+        if (_loadingResources.ContainsKey(resourceId) || _preloadLeft.ContainsKey(resourceId))
             return true;
-        if (_sentHashes.TryGetValue(resourceId, out var hash))
+        if (_sentHashes.TryGetValue(resourceId, out var hash) || _listHashes.TryGetValue(resourceId, out hash))
             return !_resourceManager.UserData.Exists(RscCachePath(hash));
 
         return !_resourceManager.ContentFileExists($"/Rsc/{resourceId}");
@@ -1052,7 +1217,9 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         }
     }
 
-    private struct LoadingResourceEntry(Type resourceType) {
+    private struct LoadingResourceEntry(Type resourceType, bool asked = false) {
+        public readonly long Started = System.Diagnostics.Stopwatch.GetTimestamp();
+        public readonly bool Asked = asked;
         public readonly Type ResourceType = resourceType;
         public readonly List<Action<DreamResource>> LoadCallbacks = new();
     }

@@ -6,9 +6,9 @@ using Robust.Shared.Serialization;
 namespace OpenDreamShared.Network.Messages;
 
 /// <summary>
-/// Sent at connect: the server's resource files that a client keeps on disk (those of
-/// <see cref="MsgResourceHash.MinCachedSize"/> and up): id, size and hash of each, icons first. The client deletes
-/// the cached files that no server it knows uses, and asks for the missing ones with <see cref="MsgPreloadResources"/>.
+/// Sent at connect. Has the id, size and hash of each server resource that clients keep on disk, in the order to
+/// preload them. The client deletes cached files that no known server uses, and requests the missing ones
+/// with <see cref="MsgPreloadResources"/>.
 /// </summary>
 public sealed class MsgResourceHashes : NetMessage {
     public override NetDeliveryMethod DeliveryMethod => NetDeliveryMethod.ReliableOrdered;

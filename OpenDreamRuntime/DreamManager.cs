@@ -472,6 +472,8 @@ public sealed partial class DreamManager {
         _refManager.Initialize();
         MemoryPacker = new(_refManager);
         _objectTree.LoadJson(json);
+        _dreamResourceManager.ClientsPreload = !(_objectTree.Client.ObjectDefinition.Variables.TryGetValue("preload_rsc", out var preload) &&
+                                                 preload.TryGetValueAsFloat(out var preloadOn) && preloadOn == 0);
         try {
             DreamProcNative.SetupNativeProcs(_objectTree);
         } catch (DreamObjectTree.MissingNativeProcException e) {

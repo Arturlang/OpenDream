@@ -7,7 +7,8 @@ namespace OpenDreamShared.Network.Messages;
 
 /// <summary>
 /// Client to server after <see cref="MsgResourceHashes"/>: the resources not in the client's disk cache, in the
-/// order to send them. The server sends them in the background (<see cref="MsgResource.Preload"/>), at most
+/// order to send them (none if it has them all). Later ones are for files made at runtime.
+/// The server sends them in the background (<see cref="MsgResource.Preload"/>), at most
 /// opendream.preload_rate KB/s.
 /// </summary>
 public sealed class MsgPreloadResources : NetMessage {

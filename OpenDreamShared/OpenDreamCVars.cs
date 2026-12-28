@@ -49,8 +49,8 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// Server: KB per second of each client's background download of the resource files it does not have on disk
-    /// (icons first), as BYOND's preload at connect. 0: no preload, files come only when first used. There is no
-    /// congestion control: this cap per client keeps joining players from filling the uplink.
+    /// (small files first), as BYOND's preload at connect. Use 0 to only send files when they're first used. The rate
+    /// drops while the download raises the client's ping.
     /// </summary>
     public static readonly CVarDef<int> PreloadRate =
         CVarDef.Create("opendream.preload_rate", 2048, CVar.SERVERONLY);

@@ -100,7 +100,6 @@ public sealed partial class DreamResourceManager {
         }
 
         // Hashed on another thread from the files, so the data of unused resources does not stay in memory.
-        // Icons first: a preload sends them in this order.
         var files = new List<DreamResource>();
         foreach (var resource in _resourceCache) {
             if (resource is IconResource && resource.FilePath != null)
@@ -435,14 +434,19 @@ public sealed partial class DreamResourceManager {
         var ids = new List<int>();
         var sizes = new List<int>();
         using var hashes = new MemoryStream();
+        var lengths = new Dictionary<DreamResource, long>();
         foreach (var resource in files) {
+            var info = new FileInfo(resource.FilePath!);
+            if (info is { Exists: true, Length: > 0 })
+                lengths[resource] = info.Length;
+        }
+
+        // This is also the order of the preload. Small files are most of the files but only a tenth of the data, and each
+        // missing one costs a round trip.
+        foreach (var resource in files.Where(lengths.ContainsKey).OrderBy(r => lengths[r] >= MsgResourceHash.MinCachedSize)) {
             var id = resource.Id;
             var file = resource.FilePath!;
             try {
-                var info = new FileInfo(file);
-                if (!info.Exists || info.Length < MsgResourceHash.MinCachedSize)
-                    continue;
-
                 resource.NoteRead();
                 var data = DreamResource.ReadFileShared(file);
                 hashes.Write(CryptoGenericHashBlake2B.Hash(MsgResourceHash.HashLength, data, ReadOnlySpan<byte>.Empty));
@@ -461,18 +465,34 @@ public sealed partial class DreamResourceManager {
     /// not have (<see cref="MsgPreloadResources"/>)
     /// </summary>
     public void SendLiveHashes(INetChannel channel) {
+        // The hashes aren't ready right after startup. UpdatePreloads sends them later.
+        if (!_liveHashes.IsCompleted) {
+            _waitForHashes.Add(channel);
+            return;
+        }
+
         var (ids, sizes, hashes) = LiveHashes();
         channel.SendMessage(new MsgResourceHashes {
             Ids = ids, Sizes = sizes, Hashes = hashes,
-            PreloadRate = Math.Max(0, _cfg.GetCVar(OpenDreamCVars.PreloadRate))
+            PreloadRate = PreloadRate
         });
     }
+
+    private readonly List<INetChannel> _waitForHashes = new();
+
+    /// <summary>False if the game sets client.preload_rsc to 0. Files are then only sent when they're first used.</summary>
+    public bool ClientsPreload { get; set; } = true;
+
+    private int PreloadRate => ClientsPreload ? Math.Max(0, _cfg.GetCVar(OpenDreamCVars.PreloadRate)) : 0;
+
+    // The listed files each client is missing, once it has told us
+    private readonly Dictionary<INetChannel, HashSet<int>> _lacks = new();
 
     private readonly PreloadScheduler<INetChannel> _preloads = new();
     private long _preloadLastTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 
     private void RxPreloadResources(MsgPreloadResources message) {
-        if (_cfg.GetCVar(OpenDreamCVars.PreloadRate) <= 0)
+        if (PreloadRate <= 0 || !_liveHashes.IsCompleted)
             return;
 
         var (liveIds, liveSizes, _) = LiveHashes();
@@ -480,9 +500,18 @@ public sealed partial class DreamResourceManager {
         for (var i = 0; i < liveIds.Length; i++)
             sizes[liveIds[i]] = liveSizes[i];
 
-        // Only files of the list sent at connect: not one made while the game runs
-        var files = message.Ids.Where(id => sizes.ContainsKey(id)).Select(id => (id, sizes[id]));
-        var count = _preloads.Start(message.MsgChannel, files);
+        var files = new List<(int, int)>();
+        var made = new List<(int, int)>();
+        foreach (var id in message.Ids) {
+            if (sizes.TryGetValue(id, out var size))
+                files.Add((id, size));
+            else if (_hashes.TryGetValue(id, out var known)) // Made at runtime, its hash was sent separately
+                made.Add((id, known.Data.Length));
+        }
+
+        // Only the first message is about the list
+        _lacks.TryAdd(message.MsgChannel, files.Select(file => file.Item1).ToHashSet());
+        var count = _preloads.Start(message.MsgChannel, made, true) + _preloads.Start(message.MsgChannel, files);
         _sawmill.Debug($"Preload for {message.MsgChannel}: {count} files");
     }
 
@@ -496,17 +525,24 @@ public sealed partial class DreamResourceManager {
         var seconds = (now - _preloadLastTicks) / (double)System.Diagnostics.Stopwatch.Frequency;
         _preloadLastTicks = now;
         IconResource.EncodeOld();
+        if (_waitForHashes.Count > 0 && _liveHashes.IsCompleted) {
+            foreach (var channel in _waitForHashes)
+                SendLiveHashes(channel);
+            _waitForHashes.Clear();
+        }
+
         if (_preloads.Count == 0)
             return;
 
-        var rate = _cfg.GetCVar(OpenDreamCVars.PreloadRate) * 1024.0;
+        var rate = PreloadRate * 1024.0;
         var total = _cfg.GetCVar(OpenDreamCVars.PreloadRateTotal) * 1024.0;
-        var done = _preloads.Update(seconds, rate, total, ReadPreloadFile, SendPreloadFile, ReleasePreloadData, PreloadDataLength);
+        var done = _preloads.Update(seconds, rate, total, ReadPreloadFile, SendPreloadFile, ReleasePreloadData, PreloadDataLength,
+            channel => channel.Ping);
 
         if (done == null)
             return;
 
-        foreach (var (channel, preload) in done)
+        foreach (var (channel, preload) in done.Where(d => d.Preload.Whole))
             _sawmill.Info($"Preload for {channel} done: {preload.FilesSent} files, {preload.BytesSent / 1024} KB in {preload.Clock.Elapsed.TotalSeconds:0.0} s; game thread {preload.GameMs:0} ms, at most {preload.MaxMs:0.0} ms in a tick");
     }
 
@@ -571,7 +607,7 @@ public sealed partial class DreamResourceManager {
     // Hashes of large resources, with the data they were made from
     private readonly Dictionary<int, (byte[] Data, byte[] Hash)> _hashes = new();
 
-    private Dictionary<int, byte[]>? _liveHashById;
+    private Dictionary<int, (byte[] Hash, int Size)>? _liveHashById;
 
     /// <summary>
     /// The hash made at start from the file of a large resource whose data is not in memory. The first join sent
@@ -584,15 +620,35 @@ public sealed partial class DreamResourceManager {
         if (_staleLiveHashes?.Contains(resource.Id) == true)
             return false;
 
-        if (_liveHashById == null) {
-            // Already completed, so this doesn't block
-            var (ids, _, hashes) = _liveHashes.GetAwaiter().GetResult();
-            _liveHashById = new(ids.Length);
-            for (var i = 0; i < ids.Length; i++)
-                _liveHashById[ids[i]] = hashes.AsSpan(i * MsgResourceHash.HashLength, MsgResourceHash.HashLength).ToArray();
-        }
+        if (LiveHashById() is not { } live || !live.TryGetValue(resource.Id, out var known) || known.Size < MsgResourceHash.MinCachedSize)
+            return false;
 
-        return _liveHashById.TryGetValue(resource.Id, out hash);
+        hash = known.Hash;
+        return true;
+    }
+
+    /// <summary>The hashes and sizes from startup by resource id. Null if they aren't ready yet.</summary>
+    private Dictionary<int, (byte[] Hash, int Size)>? LiveHashById() {
+        if (_liveHashById != null || !_liveHashes.IsCompletedSuccessfully)
+            return _liveHashById;
+
+        // Already completed, so this doesn't block
+        var (ids, sizes, hashes) = _liveHashes.GetAwaiter().GetResult();
+        _liveHashById = new(ids.Length);
+        for (var i = 0; i < ids.Length; i++)
+            _liveHashById[ids[i]] = (hashes.AsSpan(i * MsgResourceHash.HashLength, MsgResourceHash.HashLength).ToArray(), sizes[i]);
+        return _liveHashById;
+    }
+
+    /// <summary>Whether the client has this listed file on disk, so we only need to send the hash</summary>
+    private bool ClientHas(INetChannel channel, int id, [NotNullWhen(true)] out byte[]? hash) {
+        hash = null;
+        if (!_lacks.TryGetValue(channel, out var lacks) || lacks.Contains(id) || LiveHashById() is not { } live ||
+            !live.TryGetValue(id, out var known) || _staleLiveHashes?.Contains(id) == true)
+            return false;
+
+        hash = known.Hash;
+        return true;
     }
 
     /// <summary>Ids whose file a hot reload read again: their hash from the start is wrong now</summary>
@@ -656,7 +712,7 @@ public sealed partial class DreamResourceManager {
                 if (sent.Contains(id) || !TryLoadResource(id, out var resource))
                     continue;
 
-                if (TryGetLiveHash(resource, out var liveHash)) {
+                if (ClientHas(channel, id, out var liveHash) || TryGetLiveHash(resource, out liveHash)) {
                     sent.Add(id);
                     SendIconsStats.LiveHashes++;
                     SendHash(channel, new MsgResourceHash { ResourceId = id, Hash = liveHash });
@@ -717,7 +773,9 @@ public sealed partial class DreamResourceManager {
             if (!sent.Add(resource.Id))
                 continue;
 
-            if (hash != null) {
+            if (ClientHas(channel, resource.Id, out var liveHash)) {
+                SendHash(channel, new MsgResourceHash { ResourceId = resource.Id, Hash = liveHash });
+            } else if (hash != null) {
                 _hashes[resource.Id] = (data, hash);
                 SendHash(channel, new MsgResourceHash { ResourceId = resource.Id, Hash = hash });
             } else {
@@ -748,6 +806,11 @@ public sealed partial class DreamResourceManager {
         var counts = CountsFor(channel);
         counts.Files++;
         counts.Bytes += length;
+        // It doesn't have to be preloaded anymore
+        if (!msg.Preload)
+            _preloads.Forget(channel, msg.ResourceId);
+        if (_lacks.TryGetValue(channel, out var lacks))
+            lacks.Remove(msg.ResourceId);
         channel.SendMessage(msg);
     }
 
@@ -767,6 +830,8 @@ public sealed partial class DreamResourceManager {
     public void ForgetChannel(INetChannel channel) {
         _sentCounts.Remove(channel);
         _sentUnasked.Remove(channel);
+        _lacks.Remove(channel);
+        _waitForHashes.Remove(channel);
         var left = _preloads.Stop(channel);
         if (left >= 0)
             _sawmill.Info($"Preload for {channel} stopped: the client left, {left} files not sent");
@@ -790,9 +855,6 @@ public sealed partial class DreamResourceManager {
                 });
                 return;
             }
-
-            // Asked for now: the preload need not send it again
-            _preloads.Forget(pRequestResource.MsgChannel, resource.Id);
 
             var channels = Math.Clamp(_cfg.GetCVar(OpenDreamCVars.ResourceChannels), 0, MsgResource.MaxChannels);
             var msg = new MsgResource {

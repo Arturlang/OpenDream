@@ -980,6 +980,19 @@ internal static partial class TestProbeHook {
                             DreamViewOverlay.EdgeGapMaxPx = 0; // status reset: the max starts again
                         break;
                     }
+                    case "fetches": {
+                        // fetches [FROM]: resource loads that had to wait since connecting
+                        // [seconds, id, type, bytes, ms, downloaded, asked the server]
+                        var all = IoCManager.Resolve<OpenDreamClient.Resources.IDreamResourceManager>().Fetches;
+                        var rows = new List<object?>();
+                        for (var i = parts.Length > 2 ? int.Parse(parts[2], CultureInfo.InvariantCulture) : 0; i < all.Count; i++) {
+                            var f = all[i];
+                            rows.Add(new List<object?> { Math.Round(f.At, 2), f.Id, f.Type, f.Bytes, Math.Round(f.Ms, 1), f.Downloaded, f.Asked });
+                        }
+
+                        Write(resources, root, id, new() { ["count"] = all.Count, ["rows"] = rows });
+                        break;
+                    }
                     case "resetclient": {
                         // A reused scene client between cases: OpenDream menu options back to their start values
                         // (not saved), no bug report note or 10 s wait, no OpenDream dropdown
@@ -2978,7 +2991,8 @@ internal static partial class TestProbeHook {
         return new() {
             ["files_left"] = res.PreloadFilesLeft, ["bytes_left"] = res.PreloadBytesLeft,
             ["files_done"] = res.PreloadFilesDone, ["bytes_done"] = res.PreloadBytesDone,
-            ["seconds"] = (float)Math.Round(res.PreloadSeconds, 2)
+            ["seconds"] = (float)Math.Round(res.PreloadSeconds, 2),
+            ["main_ms"] = Math.Round(res.PreloadMainMs, 1), ["main_max_ms"] = Math.Round(res.PreloadMainMaxMs, 2)
         };
     }
 
