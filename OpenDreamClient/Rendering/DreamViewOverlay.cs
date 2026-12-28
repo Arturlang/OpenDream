@@ -399,6 +399,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
             RunStencilProbe(args.WorldHandle);
 
         EntityUid? eye = _playerManager.LocalSession?.AttachedEntity;
+        // Another player is attached to the eye's atom, so we're attached to a marker on it
+        if (eye != null && !_spriteQuery.HasComponent(eye) && _xformQuery.TryGetComponent(eye, out var marker) &&
+            _spriteQuery.HasComponent(marker.ParentUid))
+            eye = marker.ParentUid;
         if (eye == null) {
             if (ProbeWatchFramesLeft > 0) {
                 ProbeWatchFramesLeft--;

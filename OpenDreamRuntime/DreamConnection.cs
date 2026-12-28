@@ -74,26 +74,39 @@ public sealed partial class DreamConnection {
         }
     }
 
-    // A turf is no entity: the view is attached to this marker on the turf
-    private EntityUid _turfEye;
+    // The view is attached to this when the eye is a turf or an atom that another player is already attached to
+    private EntityUid _eyeMarker;
 
     private EntityUid? EyeEntity(DreamObjectAtom? eye) {
-        if (eye is not DreamObjectTurf turf) {
-            if (_turfEye.IsValid()) {
-                _entityManager.QueueDeleteEntity(_turfEye);
-                _turfEye = EntityUid.Invalid;
-            }
-
-            return (eye as DreamObjectMovable)?.Entity;
+        if (eye is DreamObjectTurf turf) {
+            var level = IoCManager.Resolve<Map.IDreamMapManager>().GetZLevelEntity(turf.Z);
+            return PlaceEyeMarker(new EntityCoordinates(level, new Vector2(turf.X, turf.Y)));
         }
 
-        var level = IoCManager.Resolve<Map.IDreamMapManager>().GetZLevelEntity(turf.Z);
-        var place = new EntityCoordinates(level, new Vector2(turf.X, turf.Y));
-        if (_turfEye.IsValid() && !_entityManager.Deleted(_turfEye))
-            _entityManager.System<SharedTransformSystem>().SetCoordinates(_turfEye, place);
+        var entity = (eye as DreamObjectMovable)?.Entity;
+        // Only one player can be attached to an entity, and the mob's own player has priority
+        if (_entityManager.TryGetComponent(entity, out ActorComponent? actor) && actor.PlayerSession is { } other && other != Session) {
+            if (eye != Mob)
+                return PlaceEyeMarker(new EntityCoordinates(entity.Value, Vector2.Zero));
+
+            var watcher = _dreamManager.GetConnectionBySession(other);
+            _playerManager.SetAttachedEntity(other, watcher.PlaceEyeMarker(new EntityCoordinates(entity.Value, Vector2.Zero)));
+        }
+
+        if (_eyeMarker.IsValid()) {
+            _entityManager.QueueDeleteEntity(_eyeMarker);
+            _eyeMarker = EntityUid.Invalid;
+        }
+
+        return entity;
+    }
+
+    private EntityUid PlaceEyeMarker(EntityCoordinates place) {
+        if (_eyeMarker.IsValid() && !_entityManager.Deleted(_eyeMarker))
+            _entityManager.System<SharedTransformSystem>().SetCoordinates(_eyeMarker, place);
         else
-            _turfEye = _entityManager.SpawnAttachedTo(null, place);
-        return _turfEye;
+            _eyeMarker = _entityManager.SpawnAttachedTo(null, place);
+        return _eyeMarker;
     }
 
     [ViewVariables]
