@@ -10610,6 +10610,8 @@ import walkhitch_cases  # noqa: E402
 CASES["walkhitch"] = lambda case, golden: walkhitch_cases.run_walkhitch(case, golden, odh, Probe, ProbeError)
 CASES["diagwalk"] = lambda case, golden: walkhitch_cases.run_diagwalk(case, golden, odh, Probe, ProbeError)
 CASES["restpush"] = lambda case, golden: walkhitch_cases.run_restpush(case, golden, odh, Probe, ProbeError)
+import stepwalk_cases  # noqa: E402
+CASES["stepwalk"] = lambda case, golden: stepwalk_cases.run_stepwalk(case, golden, odh, Probe, ProbeError)
 import filepick_cases  # noqa: E402
 CASES["filepick"] = lambda case, golden: filepick_cases.run_filepick(case, golden, odh, Probe, ProbeError)
 import anim_cases  # noqa: E402
@@ -10671,7 +10673,7 @@ if SELFTEST:
 
 # --shards: cases with a limit on time, frames or frame rate. One that fails beside the other shards and passes alone is
 # no failure (it is counted and named)
-TIMED = SOLO | {"driftfilm", "driftlag", "driftship", "walkhitch", "diagwalk", "restpush", "shuttlewalk", "glideburst",
+TIMED = SOLO | {"driftfilm", "driftlag", "driftship", "walkhitch", "diagwalk", "restpush", "stepwalk", "shuttlewalk", "glideburst",
                 "turfbakecount", "perfdisplay", "soundburst", "lookchurn", "outlinelag", "madeicon",
                 "netstorm", "cefthread", "idlebrowser", "lossyenter", "moverate", "coldrsc",
                 # frames of one step on a link that loses 1% of its packets
