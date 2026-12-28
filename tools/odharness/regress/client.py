@@ -10498,7 +10498,7 @@ CASES["viewvalue"] = lambda case, golden: hudgap_cases.run_viewvalue(case, golde
 import popup_cases  # noqa: E402
 CASES["caminvis"] = lambda case, golden: popup_cases.run_caminvis(case, golden, odh, Probe, ProbeError)
 CASES["saybar"] = lambda case, golden: popup_cases.run_saybar(case, golden, odh, Probe, ProbeError)
-CASES["titlebar"] = lambda case, golden: popup_cases.run_titlebar(case, golden, odh, Probe, ProbeError, scene_state, SCENE_CVARS)
+CASES["titlebar"] = lambda case, golden: popup_cases.run_titlebar(case, golden, odh, Probe, ProbeError, scene_state)
 import hudimage_cases  # noqa: E402
 CASES["hudimages"] = lambda case, golden: hudimage_cases.run_hudimages(case, golden, odh, Probe, ProbeError)
 CASES["watcheye"] = lambda case, golden: hudimage_cases.run_watcheye(case, golden, odh, Probe, ProbeError)
