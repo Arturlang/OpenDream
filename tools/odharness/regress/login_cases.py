@@ -1,4 +1,5 @@
-"""Cases for password logins (auth.mode 3), using scenes/login. See docs/password-login.md."""
+"""Cases for the main menu and for password logins (auth.mode 3), using scenes/login. See docs/password-login.md."""
+import os
 import re
 import select
 import shutil
@@ -10,7 +11,7 @@ import time
 from pathlib import Path
 
 import odh as odh_module
-from probe import slot_name
+from probe import USER_DATA, slot_name
 
 HERE = Path(__file__).resolve().parent
 SCENE = HERE.parent / "scenes" / "login"
@@ -374,6 +375,176 @@ def run_loginwire(case, golden, Probe, ProbeError, server_log, scene_state):
         check(c.fits(), "the changed key warning fits")
         c.p.send("login", "trust")
         check(c.type("Alice", PASSWORD) == "in", "in after the player trusts the new key")
+    return login.fails
+
+
+class Menu:
+    """Starts clients one after another with the same config file, like a player would. Never uses the real one"""
+
+    def __init__(self, p, error, check):
+        self.p, self.error, self.check = p, error, check
+        self.config = USER_DATA / f"client_config_{slot_name('connectaddr')}.toml"
+        self.old_env = os.environ.get("ROBUST_CONFIG_FILE")
+
+    def __enter__(self):
+        self.users = self.user_address()
+        self.config.unlink(missing_ok=True)
+        os.environ["ROBUST_CONFIG_FILE"] = self.config.name
+        return self
+
+    def __exit__(self, *_):
+        odh_module.cmd_stop(["scene-client"])
+        if self.old_env is None:
+            os.environ.pop("ROBUST_CONFIG_FILE", None)
+        else:
+            os.environ["ROBUST_CONFIG_FILE"] = self.old_env
+        self.config.unlink(missing_ok=True)
+        self.check(self.user_address() == self.users, "the user's own address is left alone")
+
+    @staticmethod
+    def user_address():
+        config = USER_DATA / "client_config.toml"
+        text = config.read_text("utf-8", "replace") if config.exists() else ""
+        return re.findall(r"last_connect_address.*", text)
+
+    def boxes(self):
+        """(address, name) from the menu once it's open"""
+        end = time.time() + 60
+        while time.time() < end:
+            try:
+                got = self.p.send("mainmenu")
+                if got.get("state") == "MainMenuState":
+                    return got["address"], got["name"]
+            except self.error:
+                pass
+            time.sleep(0.1)
+        raise self.error("no main menu")
+
+    def restart(self, *args):
+        """Kills the client like a crash would, then starts a new one"""
+        odh_module.cmd_stop(["scene-client"])
+        self.p.reset()
+        cvars = [self.p.cvar, "opendream.debug_renderperf=true", f"opendream.login_store={self.p.dir.name}/logins.txt"]
+        pid = odh_module.spawn([str(odh_module.OD / "bin/Content.Client/OpenDreamClient.exe"), *args, *odh_module.NO_FILE_LOG,
+                                *sum((["--cvar", c] for c in cvars), [])], odh_module.OUT / "scene_od_client.log", SCENE)
+        s = odh_module.load()
+        s.update(scene_od_client=pid, scene_od_client_cvars=cvars)
+        odh_module.save(s)
+
+    def connect(self, address, *name):
+        self.p.send("mainmenu", address, *name)
+
+    def shows(self, address, name, what):
+        got = self.boxes()
+        self.check(got == (address, name), f"{what}: {got}")
+
+
+def run_connectaddr(case, golden, Probe, ProbeError):
+    """The main menu must fill in the last address and name on each start. Clients are killed right after connecting, so
+    saving can't depend on a clean exit. Doesn't start a server."""
+    fails = []
+
+    def check(ok, what):
+        print(f"  {case}: {'ok  ' if ok else 'FAIL'} {what}")
+        if not ok:
+            fails.append(f"{case}: {what}")
+
+    try:
+        with Menu(Probe("odprobe", timeout=15), ProbeError, check) as menu:
+            menu.restart()
+            menu.shows("127.0.0.1:26400", "JoeGenero", "first start")
+            menu.connect("127.0.0.1:1", "First")
+            menu.restart()
+            menu.shows("127.0.0.1:1", "First", "both changed")
+            menu.connect("127.0.0.1:1", "Second")
+            menu.restart()
+            menu.shows("127.0.0.1:1", "Second", "only the name changed")
+            menu.connect("127.0.0.1:2")
+            menu.restart()
+            menu.shows("127.0.0.1:2", "Second", "only the address changed")
+            bad = 'no "such" \\ place:x'
+            menu.connect(bad, "Third")
+            menu.restart()
+            menu.shows(bad, "Third", "a bad address")
+            menu.connect("127.0.0.1:3", "not a valid name")
+            text = menu.config.read_text("utf-8")
+            check("127.0.0.1:3" in text and "not a valid name" in text, "a name that's refused")
+            menu.restart("--connect", "--connect-address", "udp://127.0.0.1:4", "--username", "Fourth")
+            check(menu.p.send("mainmenu").get("state") != "MainMenuState", "joins immediately when started with an address")
+            menu.p.send("disconnect")
+            menu.shows("127.0.0.1:4", "Fourth", "back in the menu after a start with an address and a name")
+            menu.restart("--connect-address", "udp://127.0.0.1:5", "--username", "Fifth")
+            menu.shows("127.0.0.1:4", "Fourth", "and at the next start")
+            menu.connect("127.0.0.1:4", "Sixth")
+            menu.restart()
+            menu.shows("127.0.0.1:4", "Sixth", "a name typed after a start with another name")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    return fails
+
+
+def run_loginlast(case, golden, Probe, ProbeError, server_log, scene_state):
+    """The main menu also fills in the last login name, but the unencrypted part of a join must use the player name"""
+    with LoginScene(case, Probe, ProbeError, server_log, scene_state) as login:
+        p, c, check = login.p, login.c, login.check
+        with Menu(p, ProbeError, check) as menu:
+            relay = login.relay = Capture(login.port)
+            here, there = f"127.0.0.1:{login.port}", f"127.0.0.1:{relay.port}"
+            menu.restart()
+            menu.boxes()
+            menu.connect(there, "Player")
+            check(c.wait(lambda: c.login().get("asking")), "a new server asks for a login")
+            check(c.type("Nobody", "not the password") == WRONG_TEXT, "a wrong password")
+            menu.restart()
+            menu.shows(there, "Nobody", "the name of a refused login")
+            menu.connect(there)
+            check(c.wait(lambda: c.login().get("asking")) and c.login().get("user") == "Nobody", "and it's filled in when the server asks")
+            c.start()
+            check(c.type("Alice", PASSWORD) == "in" and c.is_in("Alice"), "logs in")
+            c.leave()
+            menu.shows(there, "Alice", "back in the menu after a login")
+            menu.restart()
+            menu.shows(there, "Alice", "and at the next start")
+            relay.bytes.clear()
+            c.start()
+            menu.connect(there)
+            check(c.is_in("Alice"), "joins with the saved login")
+            check(relay.has("Player") and not relay.has("Alice"), "the login name is not sent in the open")
+            c.leave()
+            p.send("login", "logout", there)
+            menu.shows(there, "Alice", "after Log out")
+            menu.restart()
+            menu.shows(there, "Alice", "and at the next start")
+            menu.connect(there)
+            check(c.wait(lambda: c.login().get("asking")) and c.login().get("user") == "Alice", "asks again, with the name")
+
+            # The other address has its own saved login from the scene's first client
+            c.start()
+            menu.connect(here, "Player")
+            check(c.is_in("Alice"), "joins another server with its saved login")
+            menu.restart()
+            menu.shows(here, "alice", "the last of two servers")
+            text = menu.config.read_text("utf-8", "replace")
+            check(PASSWORD not in text and "Player" in text, "no password in the config")
+
+            c.start()
+            menu.restart("--connect", "--connect-address", f"udp://{here}", "--username", "Cmdline")
+            check(c.is_in("Alice"), "started with an address and a name")
+            c.leave()
+            relay.bytes.clear()
+            menu.connect(there, "Typed")
+            check(c.wait(lambda: c.login().get("asking")) and relay.has("Typed") and not relay.has("Cmdline"), "then joins with the name typed in the menu")
+            menu.connect(here, "Player")
+            c.wait(lambda: c.level() == "InGame")
+
+            store = p.dir / "logins.txt"
+            store.write_text(re.sub(r"(?m)^(127[^\t]*\t)[^\t]*", lambda m: m[1] + "A" * 43 + "=", store.read_text("utf-8")), "utf-8")
+            menu.restart()
+            menu.boxes()
+            menu.connect(here)
+            check(c.wait(lambda: c.login().get("key_changed")) and c.login().get("user") == "alice", "the server's key changed: warns, with the name")
+            menu.restart()
+            menu.shows(here, "alice", "and at the next start")
     return login.fails
 
 

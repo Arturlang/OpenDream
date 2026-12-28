@@ -102,7 +102,7 @@ CASE_CATS = {
     # throw, lightpace, pod, boomcost, isbanned, boomspike, reboot, drag, hudgap, net, pvs, zup
     "throwspin": "movement anim", "lightpace": "light perf", "podfall": "anim render", "podhigh": "anim render",
     "bigicons": "perf resources", "lookchurn": "perf resources", "isbanned": "net", "login": "net", "loginhooks": "net",
-    "loginwire": "net", "loginoff": "net", "loginpaused": "net",
+    "loginwire": "net", "loginoff": "net", "loginpaused": "net", "loginlast": "net",
     "bannedpaused": "net", "soundburst": "sound perf",
     "glideburst": "movement perf", "noconsole": "net window", "reboot": "net window", "rebootstop": "net window",
     "watchdogstop": "net window", "sleepoffline": "net",
