@@ -21,6 +21,7 @@ def run_rscfill(case, golden, odh, Probe, ProbeError, scene_state, scene_cvars):
     shutil.rmtree(cache, ignore_errors=True)
     p = Probe("odprobe", timeout=20)
     fails = []
+    stats = Path(__file__).resolve().parent.parent / "out" / f"rscfill_send_stats_{int(time.time())}.txt"
 
     def preload():
         return p.send("status").get("preload") or {}
@@ -46,11 +47,17 @@ def run_rscfill(case, golden, odh, Probe, ProbeError, scene_state, scene_cvars):
         return [f.name for f in files
                 if not (cache / hashlib.blake2b(f.read_bytes(), digest_size=32).hexdigest().upper()).exists()]
 
+    def files_sent():
+        # Written every second
+        time.sleep(1.5)
+        return next((int(line.split("\t")[1]) for line in stats.read_text("utf-8").splitlines()
+                     if line.startswith("MsgResource\t")), 0)
+
     # Use a separate client with an empty cache folder
     scene_cvars.extend(["--cvar", f"opendream.rsc_cache={FOLDER}"])
     try:
         odh("scene", case, 400, 400, "--od-only", "--wait", 0, "--cvar", p.cvar, "--server-cvar", "net.fakelagmin=0.05",
-            "--server-cvar", "opendream.preload_rate=768")
+            "--server-cvar", "opendream.preload_rate=768", "--server-cvar", f"net.send_stats={stats}")
         p.wait_ready()
         p.command("show-big 11")
         took = wait("the big icon asked for in the middle is", drawn("big11"), 6)
@@ -76,6 +83,9 @@ def run_rscfill(case, golden, odh, Probe, ProbeError, scene_state, scene_cvars):
         wait("the icon made while the game runs is", lambda: preload().get("files_done", 0) > before and
              preload().get("files_left") == 0, 5)
 
+        sent = files_sent()
+        if sent < 100:
+            fails.append(f"{case}: only {sent} files in the server's send counts")
         p.send("disconnect")
         end = time.time() + 15
         while True:
@@ -91,9 +101,12 @@ def run_rscfill(case, golden, odh, Probe, ProbeError, scene_state, scene_cvars):
         wait("the small icon after the second join is", drawn("small70"), 5)
         p.command("play-beep")
         wait("the sound after the second join is", lambda: any(r[2] == "ResourceSound" for r in p.send("fetches", 0)["rows"]), 5)
+        sent = files_sent() - sent
         info = preload()
         rows = p.send("fetches", 0)["rows"]
-        print(f"  {case}: second join {info}; loads that waited {rows}")
+        print(f"  {case}: second join {info}; loads that waited {rows}, {sent} files sent")
+        if sent:
+            fails.append(f"{case}: the server sent {sent} files after the second join")
         if info.get("files_done") or info.get("files_left"):
             fails.append(f"{case}: the second join downloaded files again: {info}")
         if downloads():
@@ -104,6 +117,7 @@ def run_rscfill(case, golden, odh, Probe, ProbeError, scene_state, scene_cvars):
         del scene_cvars[-2:]
         odh("stop", "scene")
         shutil.rmtree(cache, ignore_errors=True)
+        stats.unlink(missing_ok=True)
     return fails
 
 

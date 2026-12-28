@@ -6475,9 +6475,9 @@ def run_tguiload(case, golden):
     if cold.get("tries") != "1":
         fails.append(f"{case}: the cold bundle took {cold.get('tries')} tries: the browser gave up on a file on its way")
     limit = 15000 if slow else 3500
-    if int(cold["ms"]) > limit:
+    if float(cold["ms"]) > limit:
         fails.append(f"{case}: the cold window was ready after {cold['ms']} ms, want {limit} or less")
-    if int(warm["ms"]) > 1000:
+    if float(warm["ms"]) > 1000:
         fails.append(f"{case}: the warm window was ready after {warm['ms']} ms, want 1000 or less")
     if slow:
         stalled = opens[2] if len(opens) > 2 else {}
@@ -6487,7 +6487,7 @@ def run_tguiload(case, golden):
     side = next((dict(x.split("=", 1) for x in line.split(";")) for line in text.split() if line.startswith("side=")), None)
     if slow and (side is None or side.get("bundle") != "0"):
         fails.append(f"{case}: the side window was not ready while the cold bundle came: {side}")
-    elif slow and (side.get("ok") != "true" or int(side["side"]) > 3000):
+    elif slow and (side.get("ok") != "true" or float(side["side"]) > 3000):
         fails.append(f"{case}: the side window was ready after {side['side']} ms with ok={side.get('ok')} while the "
                      "cold bundle came, want 3000 or less: its small file waited behind the bundle")
     return fails
