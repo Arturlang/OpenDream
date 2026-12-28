@@ -58,8 +58,13 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     /// </summary>
     private readonly List<(int AppliedFrames, IDreamIconOperation Operation)> _operations = new();
 
-    // The file this icon's states came from, while they are as new /icon(file) made them
-    private IconResource? _origin;
+    // Where this icon's states came from, as long as only new /icon(file) or Scale() were used
+    private object? _origin;
+
+    /// <summary>The part of a file used by new /icon(file, state, dir, frame). Null means all of them.</summary>
+    private sealed record FileStates(IconResource File, string? State, AtomDirection? Dir, int? Frame);
+
+    private sealed record ScaledIcon(IconRecipe From, int Width, int Height);
 
     /// <summary>
     /// What the icon is made of: its file and its operations. Equal recipes give equal pixels, so a made icon is
@@ -82,19 +87,19 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     }
 
     /// <summary>A file's pixels come from its bytes, so the file is enough: no decoded image is kept for this</summary>
-    public sealed class IconRecipe(IconResource source, int width, int height, (int, object)[] operations) {
+    public sealed class IconRecipe(object source, int width, int height, (int, object)[] operations) {
         private readonly int _hash = HashCode.Combine(source, width, height, operations.Length,
             operations.Length > 0 ? operations[^1].GetHashCode() : 0);
 
         public override int GetHashCode() => _hash;
 
         public override bool Equals(object? obj) {
-            return obj is IconRecipe other && _hash == other._hash && ReferenceEquals(source, other.Source) &&
+            return obj is IconRecipe other && _hash == other._hash && source.Equals(other.Source) &&
                    width == other.Width && height == other.Height &&
                    operations.AsSpan().SequenceEqual(other.Operations);
         }
 
-        private IconResource Source => source;
+        private object Source => source;
         private int Width => width;
         private int Height => height;
         private (int, object)[] Operations => operations;
@@ -581,9 +586,16 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
         var xTaps = GetScaleTaps(Width, width);
         var yTaps = GetScaleTaps(Height, height);
+        var recipe = Recipe;
 
         int sourceSpan = Width;
+        bool onlyGrows = width >= Width && height >= Height;
         TransformFrames((source, scaled) => {
+            if (onlyGrows) {
+                CopyNearestPixels(source, sourceSpan, scaled, width, xTaps, yTaps);
+                return;
+            }
+
             for (int y = 0; y < height; y++) {
                 for (int x = 0; x < width; x++) {
                     double r = 0, g = 0, b = 0, a = 0, total = 0;
@@ -610,6 +622,29 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
                 }
             }
         }, width, height);
+
+        if (recipe != null)
+            _origin = new ScaledIcon(recipe, width, height);
+    }
+
+    /// <summary>Scales up on both axes by repeating pixels</summary>
+    private static void CopyNearestPixels(Rgba32[] source, int sourceSpan, Rgba32[] scaled, int width,
+        (int Index, double Weight)[][] xTaps, (int Index, double Weight)[][] yTaps) {
+        for (int y = 0; y < yTaps.Length; y++) {
+            int sourceY = yTaps[y][0].Index;
+            var row = scaled.AsSpan(y * width, width);
+            if (y > 0 && yTaps[y - 1][0].Index == sourceY) {
+                scaled.AsSpan((y - 1) * width, width).CopyTo(row);
+                continue;
+            }
+
+            var sourceRow = source.AsSpan(sourceY * sourceSpan, sourceSpan);
+            for (int x = 0; x < width; x++) {
+                Rgba32 pixel = sourceRow[xTaps[x][0].Index];
+                if (pixel.A != 0)
+                    row[x] = pixel;
+            }
+        }
     }
 
     // The taps depend only on the two sizes, and games use few sizes. They are only read.
@@ -888,10 +923,11 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         }
 
         // new /icon(file): the file and the operations after are all the icon is made of
-        _origin = isConstructor && icon.Id >= 0 && copyingAllStates && copyingAllDirs && copyingAllFrames && States.Count == 0 &&
-                  _operations.Count == 0 && Width == 0 && Height == 0
-            ? icon
-            : null;
+        _origin = null;
+        if (isConstructor && icon.Id >= 0 && States.Count == 0 && _operations.Count == 0 && Width == 0 && Height == 0) {
+            _origin = new FileStates(icon, copyingAllStates ? null : copyingState,
+                copyingAllDirs ? null : copyingDirection, copyingAllFrames ? null : copyingFrame);
+        }
 
         // The size of every state will be resized to match the largest state
         Width = Math.Max(Width, icon.DMI.Width);

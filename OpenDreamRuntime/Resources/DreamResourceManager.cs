@@ -679,6 +679,7 @@ public sealed partial class DreamResourceManager {
     /// resource's new hash or data when it next needs it
     /// </summary>
     public void HotReloadForget(DreamResource resource) {
+        _recipeToGeneratedIcon.Clear();
         _staleLiveHashes ??= new();
         _staleLiveHashes.Add(resource.Id);
         _liveHashById?.Remove(resource.Id);
