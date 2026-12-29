@@ -32,6 +32,9 @@ namespace OpenDreamClient.Interface;
 /// </list>
 /// </summary>
 internal static partial class TestProbeHook {
+    private static readonly Queue<string> _uploadPicks = new();
+    private static readonly List<string> _uploadFilters = new();
+
     /// <summary>Map frames drawn since the last probe "connect" (or since start)</summary>
     public static int FramesDrawn;
     /// <summary>Connections made to a server since start</summary>
@@ -498,6 +501,29 @@ internal static partial class TestProbeHook {
                             ["path"] = Robust.Client.WebView.WebViewControl.FileDialogPathForTests ?? "",
                             ["dialogs"] = Robust.Client.WebView.WebViewControl.FileDialogsForTests
                         });
+                        break;
+                    }
+                    case "uploadpick": {
+                        // uploadpick FILE[;FILE...]|cancel|off|get [nolimit]
+                        // Answers the next file prompts with these files from the client's data folder, then cancels.
+                        // "off" brings back the real dialog. "nolimit" skips the client's size check.
+                        if (parts.Length > 2 && parts[2] != "get") {
+                            FileUploads.TestNoLimit = parts.Length > 3 && parts[3] == "nolimit";
+                            _uploadPicks.Clear();
+                            if (parts[2] != "cancel" && parts[2] != "off") {
+                                foreach (var pick in parts[2].Split(';'))
+                                    _uploadPicks.Enqueue(pick);
+                            }
+
+                            FileUploads.TestDialog = parts[2] == "off" ? null : filters => {
+                                _uploadFilters.Add(filters == null ? "*" : string.Join(' ', filters.Groups[0].Extensions));
+                                return _uploadPicks.TryDequeue(out var pick)
+                                    ? (resources.UserData.OpenRead(new ResPath(pick).ToRootedPath()), new ResPath(pick).Filename)
+                                    : (null, null);
+                            };
+                        }
+
+                        Write(resources, root, id, new() { ["filters"] = _uploadFilters });
                         break;
                     }
                     case "clipboard": {

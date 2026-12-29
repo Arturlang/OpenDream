@@ -28,6 +28,7 @@ public sealed partial class DreamConnection {
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private ISharedPlayerManager _playerManager = default!;
+    [Dependency] private Robust.Shared.Configuration.IConfigurationManager _config = default!;
 
     private readonly ServerScreenOverlaySystem? _screenOverlaySystem;
     private readonly ServerClientImagesSystem? _clientImagesSystem;
@@ -195,6 +196,7 @@ public sealed partial class DreamConnection {
 
         _verbSystem?.RemoveConnectionFromRepeatingVerbs(this);
         Session = null;
+        EndUpload(null);
 
         // The client still has a reference to the mob when deleted, so we do this first
         Client.HardDelete();
@@ -406,6 +408,18 @@ public sealed partial class DreamConnection {
             return;
         }
 
+        if (message.Value is ClientFile file) {
+            if (!_filePrompts.Remove(message.PromptId, out var types)) {
+                _sawmill.Warning($"{message.MsgChannel}: Got a file for prompt {message.PromptId}, which doesn't take one");
+                return;
+            }
+
+            _promptEvents.Remove(message.PromptId);
+            FinishFilePrompt(promptEvent, file, types);
+            return;
+        }
+
+        _filePrompts.Remove(message.PromptId);
         if (!TryConvertPromptResponse(message.Type, message.Value, out var value))
             throw new Exception($"Invalid prompt response '{value}'");
 
@@ -499,9 +513,9 @@ public sealed partial class DreamConnection {
             msg.ResourceId = soundResource?.Id;
             var resourcePath = soundResource?.ResourcePath;
             if (resourcePath != null) {
-                if (resourcePath.EndsWith(".ogg"))
+                if (resourcePath.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase))
                     msg.Format = MsgSound.FormatType.Ogg;
-                else if (resourcePath.EndsWith(".wav"))
+                else if (resourcePath.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
                     msg.Format = MsgSound.FormatType.Wav;
                 else
                     throw new Exception($"Sound {resourcePath} is not a supported file type");
@@ -590,6 +604,8 @@ public sealed partial class DreamConnection {
             DefaultValue = defaultValue
         };
 
+        if (TakesFile(types))
+            _filePrompts.Add(promptId, types);
         Send(msg);
         return task;
     }

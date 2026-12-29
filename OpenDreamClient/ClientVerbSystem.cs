@@ -28,6 +28,9 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     private readonly Dictionary<int, VerbInfo> _verbs = new();
     private List<int>? _clientVerbs;
 
+    /// <summary>Placeholder for an argument the player has to be prompted for</summary>
+    public static readonly object AskPlayer = new();
+
     public override void Initialize() {
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
         _sightQuery = _entityManager.GetEntityQuery<DreamMobSightComponent>();
@@ -50,7 +53,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     public async void ExecuteVerb(ClientObjectReference src, int verbId) {
         var verbInfo = _verbs[verbId];
 
-        var arguments = await PromptVerbArguments(verbInfo);
+        var arguments = await PromptVerbArguments(verbInfo, null);
         if (arguments == null)
             return; // Cancelled
 
@@ -65,7 +68,14 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// <param name="verbId">ID of the verb to execute</param>
     /// <param name="arguments">Arguments to the verb</param>
     /// <remarks>The server will not execute the verb if the arguments are invalid</remarks> // TODO: I think the server actually just errors, fix that
-    public void ExecuteVerb(ClientObjectReference src, int verbId, object?[] arguments) {
+    public async void ExecuteVerb(ClientObjectReference src, int verbId, object?[] arguments) {
+        if (Array.IndexOf(arguments, AskPlayer) >= 0) {
+            var asked = await PromptVerbArguments(_verbs[verbId], arguments);
+            if (asked == null)
+                return; // Cancelled
+            arguments = asked;
+        }
+
         OpenDreamClient.Input.MouseInputSystem.FlushPendingInput();
         RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, arguments));
     }
@@ -372,12 +382,18 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// Open prompt windows for the user to enter the arguments to a verb
     /// </summary>
     /// <param name="verbInfo">The verb to get arguments for</param>
+    /// <param name="given">The known arguments, with <see cref="AskPlayer"/> for the missing ones</param>
     /// <returns>The values the user gives, or null when the user cancelled</returns>
-    private async Task<object?[]?> PromptVerbArguments(VerbInfo verbInfo) {
+    private async Task<object?[]?> PromptVerbArguments(VerbInfo verbInfo, object?[]? given) {
         var argumentCount = verbInfo.Arguments.Length;
         var arguments = (argumentCount > 0) ? new object?[argumentCount] : Array.Empty<object?>();
 
         for (int i = 0; i < argumentCount; i++) {
+            if (given != null && given[i] != AskPlayer) {
+                arguments[i] = given[i];
+                continue;
+            }
+
             var arg = verbInfo.Arguments[i];
             var tcs = new TaskCompletionSource<(DreamValueType, object?)>();
 

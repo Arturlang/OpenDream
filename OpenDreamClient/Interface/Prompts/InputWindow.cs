@@ -14,6 +14,17 @@ internal class InputWindow : PromptWindow {
         if (canCancel) CreateButton("Cancel", false);
     }
 
+    private const string FileButton = "Browse...";
+    private Action<Action<DreamValueType, object?>>? _pickFile;
+
+    /// <summary>Adds a button that opens the file dialog. The picked file becomes the answer.</summary>
+    public void AddFileButton(Action<Action<DreamValueType, object?>> pickFile) {
+        _pickFile = pickFile;
+        CreateButton(FileButton, false);
+        if (_laid is { } laid)
+            LayOut(laid.Width, laid.Height);
+    }
+
     protected override void EscapePressed() {
         if (_canCancel)
             ButtonClicked("Cancel");
@@ -80,6 +91,16 @@ internal class InputWindow : PromptWindow {
     protected const float MessageX = 11, MessageY = 9, OneLine = 16;
 
     protected override void ButtonClicked(string button) {
+        if (button == FileButton) {
+            _pickFile?.Invoke((type, value) => {
+                if (value == null || Finished)
+                    return; // Cancelled, keep the prompt open
+                FinishPrompt(type, value);
+                Close();
+            });
+            return;
+        }
+
         if (button == "OK") OkButtonClicked();
         else FinishPrompt(DreamValueType.Null, null);
 

@@ -43,6 +43,7 @@ public sealed partial class DreamResourceManager {
     // decoded again if they were dropped: the cache does not hold them.
     private readonly Dictionary<ulong, (IconResource Icon, string Description)> _pixelsToGeneratedIcon = new();
     private readonly Dictionary<(string, string), DreamResource> _cacheCopies = new();
+    private readonly Dictionary<(string Name, string Hash), DreamResource> _uploads = new();
     private readonly Dictionary<string, string[]> _listingCache = new();
     private readonly List<string> _queuedResourceLoads = new();
 
@@ -75,6 +76,8 @@ public sealed partial class DreamResourceManager {
         _recipeToGeneratedIcon.Clear();
         _pixelsToGeneratedIcon.Clear();
         _md5ToGeneratedIcon.Clear();
+        _cacheCopies.Clear();
+        _uploads.Clear();
 
         // An empty resource path is the console
         _resourceCache.Add(new ConsoleOutputResource());
@@ -295,6 +298,20 @@ public sealed partial class DreamResourceManager {
         DreamResource resource = icon ? IconResource.Named(resourceId, data, name) : DreamResource.CacheCopy(resourceId, data, name);
         _resourceCache.Add(resource);
         _aczProvider.AddResource(resourceId, data);
+        return resource;
+    }
+
+    /// <summary>Adds a file from a player, or finds it if it was uploaded before. It's kept until the world restarts.</summary>
+    public DreamResource AddUpload(UploadedFile file, string name) {
+        if (_uploads.TryGetValue((name, file.Hash), out var known))
+            return known;
+
+        // Don't add it to the client package, a large upload would cause a rebuild. Clients request it when they need it.
+        var resource = file.IsIcon
+            ? IconResource.Named(_resourceCache.Count, file.Data, name)
+            : DreamResource.CacheCopy(_resourceCache.Count, file.Data, name);
+        _resourceCache.Add(resource);
+        _uploads[(name, file.Hash)] = resource;
         return resource;
     }
 

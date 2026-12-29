@@ -69,6 +69,8 @@ public sealed partial class DreamManager {
         _netManager.RegisterNetMessage<MsgPrompt>();
         _netManager.RegisterNetMessage<MsgPromptList>();
         _netManager.RegisterNetMessage<MsgPromptResponse>(RxPromptResponse);
+        _netManager.RegisterNetMessage<MsgUploadAnswer>();
+        _netManager.RegisterNetMessage<MsgUploadPart>(RxUploadPart);
         _netManager.RegisterNetMessage<MsgSoundQuery>();
         _netManager.RegisterNetMessage<MsgSoundQueryResponse>(RxSoundQueryResponse);
         _netManager.RegisterNetMessage<MsgBrowseResource>();
@@ -274,6 +276,11 @@ public sealed partial class DreamManager {
     private void RxPromptResponse(MsgPromptResponse message) {
         var connection = ConnectionForChannel(message.MsgChannel);
         connection.HandleMsgPromptResponse(message);
+    }
+
+    private void RxUploadPart(MsgUploadPart message) {
+        var connection = ConnectionForChannel(message.MsgChannel);
+        connection.HandleMsgUploadPart(message);
     }
 
     private void RxSoundQueryResponse(MsgSoundQueryResponse message) {

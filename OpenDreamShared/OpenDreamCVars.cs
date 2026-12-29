@@ -845,6 +845,10 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<string> LastLoginName =
         CVarDef.Create("opendream.last_login_name", string.Empty, CVar.CLIENTONLY | CVar.ARCHIVE);
 
+    /// <summary>Max size in MB of a file a player can upload (input() as file). Use 0 to disable uploads.</summary>
+    public static readonly CVarDef<int> UploadMaxMb =
+        CVarDef.Create("opendream.upload_max_mb", 25, CVar.SERVER | CVar.REPLICATED);
+
     /// <summary>
     /// Path to the server's login key, od_login_key.txt in the data folder if empty. Stored passwords stop working without it.
     /// </summary>

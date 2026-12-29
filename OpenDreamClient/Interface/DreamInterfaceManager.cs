@@ -235,6 +235,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _netManager.RegisterNetMessage<MsgAckLoadInterface>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>(RxUpdateClientInfo);
         _clyde.OnWindowFocused += OnWindowFocused;
+        _uploads = new FileUploads(this);
         BugReporter = new BugReporter(this);
         OpenDreamMenu = new OpenDreamMenu(this);
         _ = new PerfDisplay(this);
@@ -506,6 +507,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     /// <summary>The bug report tool (.bugreport, Ctrl+Shift+F12, the OpenDream menu)</summary>
     public BugReporter BugReporter { get; private set; } = default!;
+    private FileUploads _uploads = default!;
 
     /// <summary>The client's own menu (ids opendream, opendream_...)</summary>
     public OpenDreamMenu OpenDreamMenu { get; private set; } = default!;
@@ -1222,8 +1224,13 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             prompt = new ColorPrompt(title, message, defaultValue, canCancel, onClose);
         }
 
+        var takesFile = FileUploads.TakesFile(types);
         if (prompt != null) {
+            if (takesFile)
+                ((InputWindow)prompt).AddFileButton(onPicked => _uploads.Pick(types, onPicked));
             ShowPrompt(prompt);
+        } else if (takesFile) {
+            _uploads.Pick(types, onClose);
         }
     }
 
@@ -1392,6 +1399,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
                 if (argumentType is DreamValueType.Text or DreamValueType.Message or DreamValueType.CommandText) {
                     arguments[i] = args[i];
+                } else if (FileUploads.TakesFile(argumentType) && !takesText) {
+                    // Always let the player pick the file, since the command may come from the server or a page
+                    if (args[i].Length > 0 || (argumentType & DreamValueType.Null) == 0)
+                        arguments[i] = ClientVerbSystem.AskPlayer;
                 } else if (argumentType == DreamValueType.Num) {
                     if (!float.TryParse(args[i], out var numArg)) {
                         _sawmill.Error(
@@ -2110,6 +2121,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _knownBrowseWindows.Clear();
         // input() and alert() of the old server: no one waits for the answer (MISC-16)
         PromptWindow.CloseAll();
+        _uploads.Reset();
 
         Windows.Clear();
         Menus.Clear();

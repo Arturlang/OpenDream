@@ -29,6 +29,7 @@ public abstract class PromptWindow : OSWindow {
     private readonly LayoutContainer _layout = new();
     protected readonly Label MessageLabel;
     private bool _promptFinished;
+    protected bool Finished => _promptFinished;
 
     private readonly Action<DreamValueType, object?>? _closeAction;
 
@@ -145,6 +146,13 @@ public abstract class PromptWindow : OSWindow {
         var cancel = MathF.Round(187 + (clientWidth - 302) * 0.66f);
         if (Buttons.Count == 1) {
             Place(Buttons[0], MathF.Floor((ok + cancel) / 2), y, ButtonWidth, ButtonHeight);
+            return;
+        }
+
+        if (Buttons.Count == 3) {
+            var gap = MathF.Floor((clientWidth - 3 * ButtonWidth) / 4);
+            for (var i = 0; i < 3; i++)
+                Place(Buttons[i], gap + i * (ButtonWidth + gap), y, ButtonWidth, ButtonHeight);
             return;
         }
 

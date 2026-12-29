@@ -3,6 +3,7 @@ using System.Linq;
 using DMCompiler.DM;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
+using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
 using Robust.Server.Player;
 using Robust.Shared.Enums;
@@ -211,7 +212,32 @@ public sealed partial class ServerVerbSystem : VerbSystem {
         }).Dispose();
     }
 
-    private void OnVerbExecuted(ExecuteVerbEvent msg, EntitySessionEventArgs args) {
+    private void OnVerbExecuted(ExecuteVerbEvent msg, EntitySessionEventArgs args) => ExecuteVerb(msg, args, null);
+
+    /// <summary>Receives the files picked for the verb's arguments, then runs the verb if the player still can</summary>
+    private async void FetchVerbFiles(ExecuteVerbEvent msg, EntitySessionEventArgs args, DreamConnection connection, DreamProc verb) {
+        var files = new DreamResource?[msg.Arguments.Length];
+        for (var i = 0; i < files.Length; i++) {
+            if (msg.Arguments[i] is not ClientFile file)
+                continue;
+
+            var argType = verb.ArgumentTypes![i];
+            if (!DreamConnection.TakesFile(argType)) {
+                _sawmill.Error($"User \"{args.SenderSession.Name}\" gave a file for argument #{i + 1} of verb \"{verb.Name}\"");
+                return;
+            }
+
+            files[i] = await connection.ReceiveFile(file, argType);
+            if (files[i] == null && (argType & DreamValueType.Null) == 0)
+                return;
+            msg.Arguments[i] = null;
+        }
+
+        if (connection.Session == args.SenderSession)
+            ExecuteVerb(msg, args, files);
+    }
+
+    private void ExecuteVerb(ExecuteVerbEvent msg, EntitySessionEventArgs args, DreamResource?[]? files) {
         using (Profiler.BeginZone("Verb", color: (uint)Color.OrangeRed.ToArgb())) {
             var connection = _dreamManager.GetConnectionBySession(args.SenderSession);
             var src = _dreamManager.GetFromClientReference(connection, msg.Src);
@@ -226,10 +252,20 @@ public sealed partial class ServerVerbSystem : VerbSystem {
                 return;
             }
 
+            if (files == null && msg.Arguments.Any(argument => argument is ClientFile)) {
+                FetchVerbFiles(msg, args, connection, verb);
+                return;
+            }
+
             // Convert the values the client gave to DreamValues
             DreamValue[] arguments = new DreamValue[argCount];
             for (int i = 0; i < argCount; i++) {
                 var argType = verb.ArgumentTypes![i];
+
+                if (files?[i] is { } file) {
+                    arguments[i] = new DreamValue(file);
+                    continue;
+                }
 
                 if (!connection.TryConvertPromptResponse(argType, msg.Arguments[i], out arguments[i])) {
                     _sawmill.Error(

@@ -23,6 +23,7 @@ public sealed class MsgPromptResponse : NetMessage {
             DreamValueType.Text or DreamValueType.Message => buffer.ReadString(),
             DreamValueType.Num => buffer.ReadSingle(),
             DreamValueType.Color => new Color(buffer.ReadByte(), buffer.ReadByte(), buffer.ReadByte(), buffer.ReadByte()),
+            DreamValueType.File => new ClientFile(buffer.ReadVariableInt32(), buffer.ReadString(), buffer.ReadVariableInt32()),
             _ => throw new ArgumentOutOfRangeException()
         };
     }
@@ -45,6 +46,12 @@ public sealed class MsgPromptResponse : NetMessage {
                 buffer.Write(color.GByte);
                 buffer.Write(color.BByte);
                 buffer.Write(color.AByte);
+                break;
+            case DreamValueType.File:
+                var file = (ClientFile)Value!;
+                buffer.WriteVariableInt32(file.Id);
+                buffer.Write(file.Name);
+                buffer.WriteVariableInt32(file.Size);
                 break;
             default: throw new Exception("Invalid prompt response type '" + Type + "'");
         }
