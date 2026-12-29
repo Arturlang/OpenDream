@@ -288,6 +288,9 @@ public static class DMIParser {
         return 1;
     }
 
+    // Players can upload icons, and a few KB can decompress to gigabytes
+    private const int MaxDescriptionLength = 16 * 1024 * 1024;
+
     public static ParsedDMIDescription ParseDMI(Stream stream) {
         if (VerifyBmp(stream)) {
             return ParseDMIBmp(stream);
@@ -353,7 +356,13 @@ public static class DMIParser {
                             DeflateStream deflateStream = new DeflateStream(stream, CompressionMode.Decompress);
                             MemoryStream uncompressedDataStream = new MemoryStream();
 
-                            deflateStream.CopyTo(uncompressedDataStream, (int)chunkLength - keyword.Length - 2);
+                            byte[] buffer = new byte[4096];
+                            int read;
+                            while ((read = deflateStream.Read(buffer, 0, buffer.Length)) > 0) {
+                                if (uncompressedDataStream.Length + read > MaxDescriptionLength)
+                                    throw new Exception("The DMI description is too long");
+                                uncompressedDataStream.Write(buffer, 0, read);
+                            }
 
                             uncompressedData = new byte[uncompressedDataStream.Length];
                             uncompressedDataStream.Seek(0, SeekOrigin.Begin);
