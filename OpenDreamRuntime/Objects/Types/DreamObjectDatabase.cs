@@ -15,7 +15,7 @@ public sealed class DreamObjectDatabase(DreamObjectDefinition objectDefinition) 
 
         var fileArgument = args.GetArgument(0);
         if (!fileArgument.TryGetValueAsString(out var filename)) {
-            if (!fileArgument.TryGetValueAsDreamResource(out var resource) || resource.ResourcePath == null)
+            if (!fileArgument.TryGetValueAsDreamResource(out var resource) || resource.ResourcePath == null || resource.OnlyInCache)
                 return;
             filename = resource.ResourcePath;
         }

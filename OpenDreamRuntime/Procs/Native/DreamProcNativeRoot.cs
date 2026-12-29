@@ -737,6 +737,8 @@ internal static class DreamProcNativeRoot {
 
         string? filePath;
         if (file.TryGetValueAsDreamResource(out var resource)) {
+            if (resource.OnlyInCache)
+                throw new DMException("bad file");
             filePath = resource.ResourcePath;
         } else if(!file.TryGetValueAsString(out filePath)) {
             throw new DMException($"{file} is not a valid file");
@@ -756,6 +758,8 @@ internal static class DreamProcNativeRoot {
 
         string? filePath;
         if (file.TryGetValueAsDreamResource(out var rsc)) {
+            if (rsc.OnlyInCache)
+                return DreamValue.Null;
             filePath = rsc.ResourcePath;
         } else if (!file.TryGetValueAsString(out filePath)) {
             return DreamValue.Null;

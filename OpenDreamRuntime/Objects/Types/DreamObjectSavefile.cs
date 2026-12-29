@@ -98,7 +98,7 @@ public sealed class DreamObjectSavefile : DreamObject {
         if (!fileArgument.TryGetValueAsString(out var filename) && fileArgument.TryGetValueAsDreamResource(out var fileResource)) {
             filename = fileResource.ResourcePath;
             // A file made at runtime, such as a savefile read from another savefile
-            if (filename == null || fileResource.FilePath == null && !DreamResourceManager.DoesFileExist(filename)) {
+            if (filename == null || fileResource.OnlyInCache) {
                 filename = null;
                 fileData = fileResource.ResourceData ?? Array.Empty<byte>();
             }

@@ -22,7 +22,7 @@ internal static class DreamProcNativeSavefile {
             string? filePath = null;
             if (file.TryGetValueAsString(out var fileStr))
                 filePath = fileStr;
-            else if (file.TryGetValueAsDreamResource(out var fileResource))
+            else if (file.TryGetValueAsDreamResource(out var fileResource) && !fileResource.OnlyInCache)
                 filePath = fileResource.ResourcePath;
 
             if (filePath != null) {

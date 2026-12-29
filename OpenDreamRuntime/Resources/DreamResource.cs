@@ -13,6 +13,9 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     /// <summary>The file on disk, resolved from the game's root (not the process working directory)</summary>
     public string? FilePath => filePath;
 
+    /// <summary>Only exists in the cache, like fcopy_rsc() copies and uploads. Never use its name as a path.</summary>
+    public bool OnlyInCache => filePath == null && ResourcePath != null;
+
     public byte[]? ResourceData {
         get {
             if (_resourceDataBacking == null && File.Exists(filePath)) {
@@ -216,6 +219,8 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     public virtual void Output(DreamValue value) {
         if (ResourcePath == null)
             throw new Exception("Cannot write to resource without a path");
+        if (OnlyInCache) // Not an error in BYOND
+            return;
 
         // Numbers are written as text. Lists and other objects write nothing.
         string? text;

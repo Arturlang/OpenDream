@@ -35,7 +35,7 @@ internal static class DreamProcNativeDatabase {
 
         DreamValue fileValue = bundle.GetArgument(0, "filename");
         if (!fileValue.TryGetValueAsString(out var filename)) {
-            if (!fileValue.TryGetValueAsDreamResource(out var resource) || resource.ResourcePath == null)
+            if (!fileValue.TryGetValueAsDreamResource(out var resource) || resource.ResourcePath == null || resource.OnlyInCache)
                 return DreamValue.Null;
             filename = resource.ResourcePath;
         }

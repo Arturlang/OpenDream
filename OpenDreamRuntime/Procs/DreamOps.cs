@@ -819,7 +819,13 @@ public static class DreamOps {
             case DreamValue.DreamValueType.DreamResource: {
                 DreamResource firstValue = first.MustGetValueAsDreamResource();
 
-                return firstValue.ResourcePath == second.MustGetValueAsDreamResource().ResourcePath;
+                DreamResource secondValue = second.MustGetValueAsDreamResource();
+
+                if (firstValue.ResourcePath != secondValue.ResourcePath)
+                    return false;
+                // Two files in the cache can have the same name
+                return !firstValue.OnlyInCache || !secondValue.OnlyInCache || firstValue.Id == secondValue.Id ||
+                       firstValue.ResourceData.AsSpan().SequenceEqual(secondValue.ResourceData);
             }
             case DreamValue.DreamValueType.Appearance: {
                 MutableAppearance firstValue = first.MustGetValueAsAppearance();
