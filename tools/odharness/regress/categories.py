@@ -139,7 +139,7 @@ CASE_CATS = {
     "chatclick": "input text", "menuplace": "input", "verbrange": "input", "menuparts": "input render", "menugroups": "input render",
     "humanclick": "input render", "chatlook": "text anim",
     "lyingclick": "input", "stateguard": "net", "memtools": "perf net browser", "tooltip": "input window", "walkhitch": "movement",
-    "diagwalk": "movement", "restpush": "movement", "stepwalk": "movement input", "filepick": "browser input", "pastepage": "browser input", "moveonly": "anim",
+    "diagwalk": "movement", "restpush": "movement", "stepwalk": "movement input", "filepick": "browser input", "pastepage": "browser input", "fileprompt": "input resources sound", "moveonly": "anim",
     "rtanim": "anim render", "animlook": "anim", "statusmarquee": "anim text window",
 }
 

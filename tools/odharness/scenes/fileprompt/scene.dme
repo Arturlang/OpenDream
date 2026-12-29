@@ -1,0 +1,2 @@
+// input() as file, icon and sound (case "fileprompt")
+#include "scene.dm"
