@@ -18,6 +18,14 @@ public static class StockWindows {
         public bool SetSystemMenuItems(IReadOnlyList<SystemMenuEntry> entries) => false;
 
         public bool TextInputActive => false;
+
+        /// <summary>Not supported, a window keeps the title bar it was created with</summary>
+        public void SetStyles(OSWindowStyles styles) { }
+    }
+
+    extension(OSWindowStyles) {
+        /// <summary>can-minimize=false isn't supported</summary>
+        public static OSWindowStyles NoMinimize => OSWindowStyles.None;
     }
 
     extension(OSWindow window) {

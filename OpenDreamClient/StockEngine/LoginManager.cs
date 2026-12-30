@@ -6,7 +6,7 @@ namespace OpenDreamClient.Login;
 /// <summary>
 /// Stub for the official engine, which doesn't support auth.mode 3. The main menu just shows the server's refusal.
 /// </summary>
-public sealed class LoginManager {
+public sealed partial class LoginManager {
     public bool KeyChanged => false;
     public bool Asking => false;
     public string AskedAddress => string.Empty;
