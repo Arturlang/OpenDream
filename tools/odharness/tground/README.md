@@ -71,8 +71,8 @@ in flight). 4-6 minutes. The probe's command loop (list at its top) also serves 
 ## tgmemory.py: the admin memory windows
 `python -I tgmemory.py --game DIR [--keep]` with `memory_probe.dm` (DIR needs `code/modules/admin/od_memory`): times the
 od_memory procs in a running round, checks that the counts by type add up to all objects, tries a verb as a player with no
-rights, then opens each window as an admin. Pictures, `memory.log` and the server log go to out/tgmemory<slot>/. About 3
-minutes with the compile cached. The windows alone, in a small world: client case `memtools`.
+rights, prints the top rows of List Holders and List Makers, then opens each window as an admin. Pictures,
+`memory.log` and the server log go to out/tgmemory<slot>/. About 4 minutes with the compile cached. The windows alone, in a small world: client case `memtools`.
 
 ## The tg copy
 Default: E:/GithubRepos/_agent-copies/tg-mcqueue (env TGROUND_GAME or --game for another). Never the user's own

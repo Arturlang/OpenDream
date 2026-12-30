@@ -19,6 +19,7 @@ from probe import Probe, ProbeError  # noqa: E402
 OUT = odh.OUT / f"tgmemory{odh.SLOT or ''}"
 WINDOWS = {"Memory-Stats": ("od_memory_stats", "Memory Stats"), "Memory-By-Type": ("od_memory_types", "Memory By Type"),
            "Memory-Growth": ("od_memory_growth", "Memory Growth"), "Proc-Times": ("od_memory_procs", "Proc Times"),
+           "List-Holders": ("od_memory_list_holders", "List Holders"), "List-Makers": ("od_memory_list_makers", "List Makers"),
            "Client-Traffic": ("od_memory_clients", "Client Traffic")}
 
 
@@ -95,7 +96,7 @@ def main(a):
         log = game / wait(r"ODMEM admin rights=1 log=(\S+)", 60)[1]
         if log.exists():
             fails.append("a player without rights got Memory Stats")
-        wait(r"ODMEM ready", 120)
+        wait(r"ODMEM ready", 180)
         time.sleep(2)
 
         p.command("Mark-Memory")
