@@ -32,6 +32,7 @@ public sealed partial class EntryPoint : GameClient {
 
     partial void PreInitForkCVars(IConfigurationManager config);
     partial void InitForkCVars(IConfigurationManager config);
+    partial void TellServersBuild();
 
     public override void PreInit() {
         var config = IoCManager.Resolve<IConfigurationManager>();
@@ -99,6 +100,7 @@ public sealed partial class EntryPoint : GameClient {
     }
 
     public override void PostInit() {
+        TellServersBuild();
         _lightManager.Enabled = false;
 
         // In PostInit() since the engine stylesheet gets set in Init()

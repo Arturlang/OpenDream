@@ -135,6 +135,7 @@ namespace OpenDreamRuntime {
         }
 
         public override void PostInit() {
+            CheckClientBuilds();
             _serverVerbSystem = _entitySystemManager.GetEntitySystem<ServerVerbSystem>();
 
             int debugAdapterPort = _configManager.GetCVar(OpenDreamCVars.DebugAdapterLaunched);

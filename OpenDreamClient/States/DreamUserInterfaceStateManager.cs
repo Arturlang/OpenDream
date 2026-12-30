@@ -31,7 +31,8 @@ public sealed partial class DreamUserInterfaceStateManager {
         _netManager.ConnectFailed += (_, args) => {
             if (_login.HandleFailure(args))
                 return;
-            if (_dreamInterfaceManager.RebootReconnecting && !args.Reason.Contains("Connect denied"))
+            var refused = args.Reason.Contains("Connect denied") || args.Reason.StartsWith(OpenDreamShared.BuildInfo.RefusalStart);
+            if (_dreamInterfaceManager.RebootReconnecting && !refused)
                 return;
             if (_dreamInterfaceManager.RebootReconnecting)
                 _dreamInterfaceManager.StopRebootReconnect(joinFailed: true);

@@ -1,6 +1,7 @@
 using Robust.Client.WebView;
 using Robust.Shared;
 using Robust.Shared.Configuration;
+using Robust.Shared.Serialization;
 
 namespace OpenDreamClient;
 
@@ -23,5 +24,10 @@ public sealed partial class EntryPoint {
         // The first states of a join compiled thousands of methods on the main thread (/tg/: 130-140 ms of JIT in each
         // of its first two frames): they are compiled on a background thread from the start
         config.OverrideDefault(CVars.SysJitWarmup, true);
+    }
+
+    partial void TellServersBuild() {
+        var types = IoCManager.Resolve<IRobustSerializer>().GetSerializableTypesHashString();
+        _netManager.ClientBuild = OpenDreamShared.BuildInfo.Handshake(OpenDreamShared.BuildInfo.Name, types);
     }
 }
