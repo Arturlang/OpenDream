@@ -1,0 +1,50 @@
+New	5  -1
+/mutable_appearance/sub()	i= st= n= g=neuter l=-1 p=0 a=255 c= d=2 dens=0 f=0 own=5
+New	5  -1
+/mutable_appearance/sub(null)	i= st= n= g=neuter l=-1 p=0 a=255 c= d=2 dens=0 f=0 own=5
+New	5 x -1
+/mutable_appearance/sub(text)	i= st=x n= g=neuter l=-1 p=-32767 a=255 c= d=2 dens=0 f=0 own=5
+New	5  -1
+/mutable_appearance/sub(icon)	i=t.dmi st= n= g=neuter l=-1 p=-32767 a=255 c= d=2 dens=0 f=0 own=5
+New	5 src 3
+/mutable_appearance/sub(obj)	i= st=src n=src g=neuter l=3 p=0 a=255 c= d=2 dens=0 f=0 own=5
+New	5  -1
+/mutable_appearance/sub(5)	i= st= n= g=neuter l=-1 p=0 a=255 c= d=2 dens=0 f=0 own=5
+New nosuper	6  -1
+/mutable_appearance/sub/nosuper()	i= st= n= g=neuter l=-1 p=0 a=255 c= d=2 dens=0 f=0 own=6
+New nosuper	6  -1
+/mutable_appearance/sub/nosuper(null)	i= st= n= g=neuter l=-1 p=0 a=255 c= d=2 dens=0 f=0 own=6
+New nosuper	6 x -1
+/mutable_appearance/sub/nosuper(text)	i= st=x n= g=neuter l=-1 p=-32767 a=255 c= d=2 dens=0 f=0 own=6
+New nosuper	6  -1
+/mutable_appearance/sub/nosuper(icon)	i=t.dmi st= n= g=neuter l=-1 p=-32767 a=255 c= d=2 dens=0 f=0 own=6
+New nosuper	6 src 3
+/mutable_appearance/sub/nosuper(obj)	i= st=src n=src g=neuter l=3 p=0 a=255 c= d=2 dens=0 f=0 own=6
+New nosuper	6  -1
+/mutable_appearance/sub/nosuper(5)	i= st= n= g=neuter l=-1 p=0 a=255 c= d=2 dens=0 f=0 own=6
+New	5  -1
+/mutable_appearance/sub/nonew()	i= st= n= g=neuter l=-1 p=0 a=255 c= d=2 dens=0 f=0 own=5
+New	5  -1
+/mutable_appearance/sub/nonew(null)	i= st= n= g=neuter l=-1 p=0 a=255 c= d=2 dens=0 f=0 own=5
+New	5 x -1
+/mutable_appearance/sub/nonew(text)	i= st=x n= g=neuter l=-1 p=-32767 a=255 c= d=2 dens=0 f=0 own=5
+New	5  -1
+/mutable_appearance/sub/nonew(icon)	i=t.dmi st= n= g=neuter l=-1 p=-32767 a=255 c= d=2 dens=0 f=0 own=5
+New	5 src 3
+/mutable_appearance/sub/nonew(obj)	i= st=src n=src g=neuter l=3 p=0 a=255 c= d=2 dens=0 f=0 own=5
+New	5  -1
+/mutable_appearance/sub/nonew(5)	i= st= n= g=neuter l=-1 p=0 a=255 c= d=2 dens=0 f=0 own=5
+/mutable_appearance/plain()	i= st= n= g=neuter l=-1 p=0 a=255 c= d=2 dens=0 f=0 own=5
+/mutable_appearance/plain(null)	i= st= n= g=neuter l=-1 p=0 a=255 c= d=2 dens=0 f=0 own=5
+/mutable_appearance/plain(text)	i= st=x n= g=neuter l=-1 p=-32767 a=255 c= d=2 dens=0 f=0 own=5
+/mutable_appearance/plain(icon)	i=t.dmi st= n= g=neuter l=-1 p=-32767 a=255 c= d=2 dens=0 f=0 own=5
+/mutable_appearance/plain(obj)	i= st=src n=src g=neuter l=3 p=0 a=255 c= d=2 dens=0 f=0 own=5
+/mutable_appearance/plain(5)	i= st= n= g=neuter l=-1 p=0 a=255 c= d=2 dens=0 f=0 own=5
+/image/sub()	i= st=typed n= g=neuter l=7 p=3 a=100 c= d=2 dens=0 f=0 own=5
+/image/sub(null)	i= st=typed n= g=neuter l=7 p=3 a=100 c= d=2 dens=0 f=0 own=5
+/image/sub(text)	i= st=x n= g=neuter l=7 p=3 a=100 c= d=2 dens=0 f=0 own=5
+/image/sub(icon)	i=t.dmi st=typed n= g=neuter l=7 p=3 a=100 c= d=2 dens=0 f=0 own=5
+/image/sub(obj)	i= st=src n=src g=neuter l=3 p=0 a=255 c= d=2 dens=0 f=0 own=5
+copy	i= st= n= g=neuter l=-1 p=0 a=255 c= d=2 dens=0 f=0 own=5
+vars	typed
+mod	i= st= n= g=male l=4 p=2 a=255 c= d=2 dens=0 f=0 own=5
