@@ -46,6 +46,9 @@ def run_buildversion(case, golden, Probe, ProbeError, server_log, scene_state):
     def message():
         return c.send("status").get("menu_message") or ""
 
+    # The client won't join a server without logins if a login case saved one for the same port
+    for f in p.dir.glob("logins*.txt"):
+        f.unlink()
     try:
         start_scene(p, server=(), scene=case)
         log = server_log()
