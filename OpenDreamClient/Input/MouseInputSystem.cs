@@ -65,6 +65,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         public required ScalingViewport Viewport;
         public Vector2 MouseRelative;
         public ScreenCoordinates MouseGlobal;
+        // The tile under the mouse at the last MouseDrag. We can't tell from the atom if it's a full-screen click catcher.
+        public Vector2i? LastTile;
     }
 
     public override void Initialize() {
@@ -386,6 +388,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             MouseRelative = args.RelativePixelPosition,
             MouseGlobal = args.PointerLocation
         };
+        _selectedEntity.LastTile = TileUnderMouse(_selectedEntity);
         if (HasMouseEventEnabled(atom, AtomMouseEvents.Down))
             Send(new MouseDownEvent(atom, clickParams));
         return true;
@@ -409,15 +412,12 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             UpdateMouseCursor(viewport, selected.Atom);
         }
         if (selected.IsDrag)
-            SendDragOver(selected, over, iconPos, vis);
+            SendDragOver(selected, over, iconPos, vis, false);
     }
 
     /// <summary>Sends MouseDrag when the view moves under a still mouse. Releasing is still a click.</summary>
     private void AimHeldButton() {
         if (_selectedEntity is not { } selected)
-            return;
-        // Games take a middle drag with no drop after it for an aimbot
-        if (selected.ClickParams.Button == MouseButton.Middle)
             return;
 
         var now = _timing.RealTime;
@@ -427,25 +427,60 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
         if (GetAtomUnderMouse(selected.Viewport, selected.MouseRelative, selected.MouseGlobal) is not { } under)
             return;
-        if (!Equals(under.Atom, selected.LastDragOver ?? selected.Atom))
-            SendDragOver(selected, under.Atom, under.IconPosition, under.VisPosition);
+
+        var moved = !Equals(under.Atom, selected.LastDragOver ?? selected.Atom);
+        if (!moved && under.IsScreen && TileUnderMouse(selected) != selected.LastTile)
+            moved = CoversView(under.Atom);
+        if (moved)
+            SendDragOver(selected, under.Atom, under.IconPosition, under.VisPosition, true);
     }
 
-    private void SendDragOver(EntityClickInformation selected, ClientObjectReference? over, Vector2i iconPos, Vector2i? vis) {
-        if (!HasMouseEventEnabled(selected.Atom, AtomMouseEvents.Drag))
+    private Vector2i? TileUnderMouse(EntityClickInformation selected) {
+        if (_dreamViewOverlay == null)
+            return null;
+
+        var map = selected.Viewport.ScreenToMap(selected.MouseGlobal.Position);
+        var pos = _dreamViewOverlay.EngineToView(map.Position) + new Vector2(0.5f);
+        return new Vector2i((int)MathF.Floor(pos.X), (int)MathF.Floor(pos.Y));
+    }
+
+    /// <summary>Whether a screen object is at least half the view's width and height, like SS13's click catcher</summary>
+    private bool CoversView(ClientObjectReference atom) {
+        if (_dreamViewOverlay?.MouseMap is not { } mouseMap)
+            return false;
+
+        Box2? covered = null; // A screen_loc range draws a box for each tile
+        foreach (var box in _dreamViewOverlay.MouseMapBoxes) {
+            if (!box.IsScreen || !atom.Equals(new ClientObjectReference(_entityManager.GetNetEntity(box.ClickUid))))
+                continue;
+
+            var drawn = box.ToMouseMap.TransformBox(box.Area);
+            covered = covered?.Union(drawn) ?? drawn;
+        }
+
+        return covered is { } area && area.Width * 2 >= mouseMap.Size.X && area.Height * 2 >= mouseMap.Size.Y;
+    }
+
+    private void SendDragOver(EntityClickInformation selected, ClientObjectReference? over, Vector2i iconPos, Vector2i? vis, bool stillMouse) {
+        var source = selected.Atom;
+        // Games treat a middle drag between two atoms without a drop as an aimbot
+        if (stillMouse && !selected.IsDrag && selected.ClickParams.Button == MouseButton.Middle && over != null)
+            source = over.Value;
+        if (!HasMouseEventEnabled(source, AtomMouseEvents.Drag))
             return;
 
         var held = selected.ClickParams;
         var now = CreateClickParams(selected.Viewport, selected.MouseRelative, iconPos, vis);
         var loc = now.ScreenLoc.ToCoordinates();
-        if (selected.LastDragLoc == loc && Equals(selected.LastDragOver, over))
+        if (!stillMouse && selected.LastDragLoc == loc && Equals(selected.LastDragOver, over))
             return;
 
         selected.LastDragOver = over;
         selected.LastDragLoc = loc;
+        selected.LastTile = TileUnderMouse(selected);
         var dragParams = new ClickParams(now.ScreenLoc, held.Button, held.Shift, held.Ctrl, held.Alt, now.IconX,
             now.IconY, now.Control, now.VisX, now.VisY);
-        SendDrag(new MouseDragEvent(selected.Atom, over, held.Control, dragParams));
+        SendDrag(new MouseDragEvent(source, over, held.Control, dragParams));
     }
 
     private bool OnRelease(ScalingViewport viewport, GUIBoundKeyEventArgs args) {
