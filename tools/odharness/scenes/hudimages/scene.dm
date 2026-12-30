@@ -80,6 +80,23 @@ var/list/others = list()
 	client.eye = watched
 	watched.hud.name = "hud_watched refs+[refcount(watched) - refs]"
 
+// Moves the key to another body, like joining from the lobby. TGMC clears client.images at each login
+/mob/body/Login()
+	..()
+	name = "body"
+
+/mob/body/clears/Login()
+	..()
+	client.images = list()
+
+/mob/verb/newbody()
+	var/mob/body/B = new(locate(10, 10, 1))
+	B.key = key
+
+/mob/verb/newbody_clears()
+	var/mob/body/clears/B = new(locate(80, 82, 1))
+	B.key = key
+
 // Only visible through its image
 /mob/verb/bare()
 	var/obj/O = new(locate(x - 1, y + 1, z))

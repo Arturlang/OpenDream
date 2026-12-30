@@ -48,6 +48,13 @@ def run_hudimages(case, golden, odh, Probe, ProbeError):
             fails.append(f"{case}: the full state deleted no entities")
         p.command("gofar")
         expect("at the far mobs after a full state", far)
+        p.command("gonear")
+        p.command("newbody")
+        expect("in another body", {"hud_order": 1, "hud_bare": 1})
+        p.command("gofar")
+        expect("in another body, at the far mobs", far)
+        p.command("newbody_clears")
+        expect("in a body that empties client.images at login", {})
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
