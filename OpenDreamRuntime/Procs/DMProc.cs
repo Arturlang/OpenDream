@@ -461,6 +461,7 @@ public sealed class DMProcState : ProcState {
     private int _pc;
     private readonly Stack<int> _catchPosition = new();
     private readonly Stack<int> _catchVarIndex = new();
+    private readonly Stack<int> _catchStackIndex = new();
     private readonly Stack<(int Start, int Count)> _activeArgumentStackRanges = new();
     private ProcArgsList? _argsList;
 
@@ -713,11 +714,13 @@ public sealed class DMProcState : ProcState {
 
         _catchPosition.Push(catchPosition);
         _catchVarIndex.Push(catchVarIndex);
+        _catchStackIndex.Push(_stackIndex);
     }
 
     public void EndTryBlock() {
         _catchPosition.Pop();
         _catchVarIndex.Pop();
+        _catchStackIndex.Pop();
     }
 
     public override bool IsCatching() => _catchPosition.Count > 0;
@@ -732,6 +735,11 @@ public sealed class DMProcState : ProcState {
         var errorSource = GetCurrentSource();
         Jump(_catchPosition.Pop());
         var varIdx = _catchVarIndex.Pop();
+
+        // Drop anything the failed expression left on the stack
+        for (int kept = _catchStackIndex.Pop(); _stackIndex > kept;)
+            Pop().Dispose();
+
         if (varIdx != NoTryCatchVar) {
             DreamValue value;
 
@@ -798,6 +806,7 @@ public sealed class DMProcState : ProcState {
 
         _catchPosition.Clear();
         _catchVarIndex.Clear();
+        _catchStackIndex.Clear();
         _activeArgumentStackRanges.Clear();
 
         Pool.Push(this);
