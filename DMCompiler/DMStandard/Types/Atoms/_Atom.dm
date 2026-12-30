@@ -61,7 +61,6 @@
 	var/tmp/mouse_over_pointer
 	var/mouse_drop_zone = FALSE
 	var/render_target
-	var/vis_flags = 0
 	var/tmp/pixloc/pixloc
 
 	proc/Click(location, control, params)

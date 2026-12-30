@@ -152,7 +152,7 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 return true;
 
             default:
-                if (AtomManager.IsValidAppearanceVar(varName)) {
+                if (HasLookVar(varName)) {
                     var appearance = AtomManager.MustGetAppearance(this);
 
                     value = AtomManager.GetAppearanceVar(appearance, varName);
@@ -243,7 +243,7 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 break;
             }
             default:
-                if (AtomManager.IsValidAppearanceVar(varName)) {
+                if (HasLookVar(varName)) {
                     // Basically AtomManager.UpdateAppearance() but without the performance impact of using actions
                     var source = AtomManager.MustGetAppearance(this);
                     if (AppearanceTransitionStats.Enabled)
@@ -258,6 +258,11 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 base.SetVar(varName, value);
                 break;
         }
+    }
+
+    /// <summary>Whether the var is stored in the atom's appearance. Areas don't have vis_flags.</summary>
+    private bool HasLookVar(string varName) {
+        return AtomManager.IsValidAppearanceVar(varName) && (this is not DreamObjectArea || varName != "vis_flags");
     }
 
     private DreamValue CreatePixLoc() {

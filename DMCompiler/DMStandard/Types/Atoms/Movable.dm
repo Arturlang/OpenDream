@@ -1,5 +1,6 @@
 ﻿/atom/movable
 	var/screen_loc
+	var/vis_flags = 0
 
 	var/tmp/animate_movement = FORWARD_STEPS
 	var/tmp/list/locs = null
