@@ -98,10 +98,15 @@ public sealed class DreamObjectImage : DreamObject {
         // /mutable_appearance.overlays and /mutable_appearance.underlays are normal lists
         IsMutableAppearance = objectDefinition.IsSubtypeOf(ObjectTree.MutableAppearance);
 
-        // The look that a /mutable_appearance type sets is ignored, as in BYOND
-        AtomManager.SetAtomAppearance(this, IsMutableAppearance
-            ? MutableAppearance.Default
-            : AtomManager.GetAppearanceFromDefinition(ObjectDefinition));
+        if (IsMutableAppearance) {
+            // BYOND ignores the appearance vars set by a /mutable_appearance type, including density and gender
+            using var blank = MutableAppearance.Get();
+            blank.Plane = 0; // Not FLOAT_PLANE
+            AtomManager.TakeUndrawnVars(this, DreamValue.Null, blank, all: true);
+            AtomManager.SetAtomAppearance(this, blank);
+        } else {
+            AtomManager.SetAtomAppearance(this, AtomManager.GetAppearanceFromDefinition(ObjectDefinition));
+        }
     }
 
     public override void Initialize(DreamProcArguments args) {
@@ -112,6 +117,8 @@ public sealed class DreamObjectImage : DreamObject {
         if (icon.TryGetValueAsString(out var iconState)) { // Text is the icon_state, as for an overlay
             mutableAppearance = IsMutableAppearance ? MutableAppearance! : AtomManager.MustGetAppearance(this).ToMutable();
             mutableAppearance.IconState = iconState;
+            if (IsMutableAppearance)
+                mutableAppearance.Plane = MutableAppearance.Default.Plane;
         } else if (!IsMutableAppearance && (icon.TryGetValueAsDreamResource(out _) || icon.TryGetValueAsDreamObject<DreamObjectIcon>(out _))) {
             // Images keep the rest of their type's appearance, mutable appearances don't
             mutableAppearance = AtomManager.MustGetAppearance(this).ToMutable();
@@ -122,8 +129,6 @@ public sealed class DreamObjectImage : DreamObject {
             if (!icon.IsNull)
                 Logger.GetSawmill("opendream.image")
                     .Warning($"Attempted to create an /image from {icon}. This is invalid and a default image was created instead.");
-            else if (IsMutableAppearance)
-                mutableAppearance.Plane = 0; // BYOND 516: new /mutable_appearance() is on plane 0, not FLOAT_PLANE
         } else {
             AtomManager.TakeUndrawnVars(this, icon, mutableAppearance, all: true);
         }
