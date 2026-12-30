@@ -11,6 +11,17 @@ internal static class Program {
         if (Array.IndexOf(args, OpenDreamRuntime.Login.LoginHashTool.Option) >= 0)
             return OpenDreamRuntime.Login.LoginHashTool.Run(args);
 
+        if (Array.IndexOf(args, "--version") >= 0) {
+            Console.WriteLine(BuildInfo.Line("OpenDreamServer"));
+            return 0;
+        }
+
+        if (Array.IndexOf(args, "--help") >= 0) {
+            Console.WriteLine("OpenDreamServer --version: show the OpenDream version and exit");
+            ContentStart.StartLibrary(args, new ServerOptions());
+            return 0;
+        }
+
         // The server itself: started by the host below, or with --no-reboot-host (a watchdog such as TGS restarts it)
         if (Environment.GetEnvironmentVariable(ServerReboot.ChildEnv) == "1" || Array.IndexOf(args, "--no-reboot-host") >= 0) {
             var serverArgs = Array.FindAll(args, a => a != "--no-reboot-host");

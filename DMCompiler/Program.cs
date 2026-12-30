@@ -13,6 +13,12 @@ internal struct Argument {
 
 internal static class Program {
     private static void Main(string[] args) {
+        // --version=X sets the BYOND version to compile for
+        if (args is ["--version"]) {
+            Console.WriteLine($"DMCompiler {BuildInfo.Version} (commit {BuildInfo.Commit})");
+            return;
+        }
+
         DMCompiler compiler = new DMCompiler();
         if (!TryParseArguments(compiler, args, out DMCompilerSettings settings)) {
             Environment.Exit(1);
@@ -69,7 +75,8 @@ internal static class Program {
         Console.WriteLine("Usage: ./DMCompiler [options] [file].dme\n");
         Console.WriteLine("Options and arguments:");
         Console.WriteLine("--help                    : Show this help");
-        Console.WriteLine("--version [VER].[BUILD]   : Used to set the DM_VERSION and DM_BUILD macros");
+        Console.WriteLine("--version                 : Show the OpenDream version and exit");
+        Console.WriteLine("--version=[VER].[BUILD]   : Used to set the DM_VERSION and DM_BUILD macros");
         Console.WriteLine("--skip-bad-args           : Skip arguments the compiler doesn't recognize");
         Console.WriteLine("--suppress-unimplemented  : Do not warn about unimplemented proc and var uses");
         Console.WriteLine("--suppress-unsupported    : Do not warn about proc and var uses that will not be supported");
