@@ -13,7 +13,7 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public void Reconnect(string? address, bool relaunch) { }
     public bool RebootReconnecting => false;
     public bool StartRebootReconnect() => false;
-    public void StopRebootReconnect() { }
+    public void StopRebootReconnect(bool joinFailed = false) { }
 
     public Dictionary<string, ControlWindow> Windows { get; } = new();
     public Dictionary<string, InterfaceMenu> Menus { get; } = new();

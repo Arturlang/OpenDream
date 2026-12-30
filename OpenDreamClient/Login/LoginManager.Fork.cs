@@ -205,7 +205,7 @@ public sealed partial class LoginManager {
             // The token may still be good, so don't make the player type their password again
             case NetLogin.RefusedOther when trying?.Token != null:
                 StopAsking();
-                _interface.StopRebootReconnect();
+                _interface.StopRebootReconnect(joinFailed: true);
                 MainMenuState.ShowMessage(args.Reason);
                 return true;
             default:
@@ -217,7 +217,7 @@ public sealed partial class LoginManager {
     private void Ask(Server server, bool keyChanged, string message) {
         _asking = server;
         KeyChanged = keyChanged;
-        _interface.StopRebootReconnect();
+        _interface.StopRebootReconnect(joinFailed: true);
         MainMenuState.ShowMessage(message);
         Changed?.Invoke();
     }

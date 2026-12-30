@@ -34,7 +34,7 @@ public sealed partial class DreamUserInterfaceStateManager {
             if (_dreamInterfaceManager.RebootReconnecting && !args.Reason.Contains("Connect denied"))
                 return;
             if (_dreamInterfaceManager.RebootReconnecting)
-                _dreamInterfaceManager.StopRebootReconnect();
+                _dreamInterfaceManager.StopRebootReconnect(joinFailed: true);
             MainMenuState.ShowMessage(args.Reason);
         };
 

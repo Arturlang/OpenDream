@@ -991,12 +991,13 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         return true;
     }
 
-    public void StopRebootReconnect() {
+    /// <param name="joinFailed">Set after a failed join. The network is still in use then and can't be reset.</param>
+    public void StopRebootReconnect(bool joinFailed = false) {
         if (!RebootReconnecting)
             return;
 
         RebootReconnecting = false;
-        if (_client.RunLevel == ClientRunLevel.Connecting)
+        if (!joinFailed && _client.RunLevel == ClientRunLevel.Connecting)
             _client.DisconnectFromServer("Reconnect stopped");
         IoCManager.Resolve<Robust.Client.State.IStateManager>().RequestStateChange<OpenDreamClient.States.MainMenu.MainMenuState>();
     }
@@ -2364,7 +2365,7 @@ public interface IDreamInterfaceManager {
     bool StartRebootReconnect();
 
     /// <summary>The player gives up waiting for the rebooted server: the main menu</summary>
-    void StopRebootReconnect();
+    void StopRebootReconnect(bool joinFailed = false);
 
     Dictionary<string, ControlWindow> Windows { get; }
     Dictionary<string, InterfaceMenu> Menus { get; }

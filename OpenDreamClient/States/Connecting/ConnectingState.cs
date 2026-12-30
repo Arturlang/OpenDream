@@ -17,7 +17,7 @@ public sealed partial class ConnectingState : State {
     protected override void Startup() {
         _connectingControl = new ConnectingControl(_resourceCache, _configurationManager);
         if (_dreamInterfaceManager.RebootReconnecting)
-            _connectingControl.ShowReboot(_dreamInterfaceManager.StopRebootReconnect);
+            _connectingControl.ShowReboot(() => _dreamInterfaceManager.StopRebootReconnect());
         _userInterfaceManager.StateRoot.AddChild(_connectingControl);
     }
 
