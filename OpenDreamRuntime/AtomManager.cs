@@ -501,7 +501,7 @@ public sealed partial class AtomManager {
             case "filters":
                 value = new(new DreamAppearanceFilterList(_objectTree, appearance.Filters));
                 return true;
-            case "vis_flags": // Not an appearance var in BYOND
+            case "vis_flags": // Every appearance has it, but only atoms and mutable appearances can read it
                 value = DreamValue.Null;
                 return false;
         }

@@ -1,4 +1,5 @@
-﻿using OpenDreamRuntime.Procs;
+﻿using System.Linq;
+using OpenDreamRuntime.Procs;
 using OpenDreamRuntime.Rendering;
 using OpenDreamShared.Dream;
 using Robust.Shared.Map;
@@ -191,7 +192,7 @@ public sealed class DreamObjectImage : DreamObject {
                 value = overrides ? DreamValue.True : DreamValue.False;
                 return true;
             default: {
-                // vis_flags is an appearance var of atoms and mutable_appearance, not /image
+                // An /image has vis_flags in its appearance but can't read them
                 if (AtomManager.IsValidAppearanceVar(varName) && (varName != "vis_flags" || IsMutableAppearance)) {
                     if (IsMutableAppearance)
                         value = AtomManager.GetAppearanceVar(MutableAppearance!, varName);
@@ -354,7 +355,8 @@ public sealed class DreamObjectImage : DreamObject {
                 break;
             }
             default:
-                if (AtomManager.IsValidAppearanceVar(varName) && (varName != "vis_flags" || IsMutableAppearance)) {
+                // An /image can set vis_flags too, for atoms that copy its appearance
+                if (AtomManager.IsValidAppearanceVar(varName)) {
                     if (IsMutableAppearance) {
                         AtomManager.SetAppearanceVar(MutableAppearance!, varName, value);
                         if (varName == "dir")
@@ -379,6 +381,10 @@ public sealed class DreamObjectImage : DreamObject {
                 break;
         }
     }
+
+    public override bool IsUnlistedVar(string name) => name == "vis_flags";
+
+    public override IEnumerable<string> GetVariableNames() => base.GetVariableNames().Where(name => !IsUnlistedVar(name));
 
     public DreamObject? GetAttachedLoc() {
         return _loc;

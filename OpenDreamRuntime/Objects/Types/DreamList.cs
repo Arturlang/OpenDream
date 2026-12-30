@@ -1392,7 +1392,7 @@ internal sealed class DreamListVars(DreamObjectDefinition listDef, DreamObject d
             return false;
         }
 
-        return HasVar(varName);
+        return HasVar(varName) && !DreamObject.IsUnlistedVar(varName);
     }
 
     /// <summary>A var this list holds: one of the object's, or a static (global) var of its type, as BYOND</summary>
@@ -1420,7 +1420,7 @@ internal sealed class DreamListVars(DreamObjectDefinition listDef, DreamObject d
 
     public override void SetValue(DreamValue key, DreamValue value, bool allowGrowth = false) {
         if (key.TryGetValueAsString(out var varName)) {
-            if (!HasVar(varName)) {
+            if (!HasVar(varName) && !DreamObject.IsUnlistedVar(varName)) {
                 throw new DMException(
                     $"Cannot set value of undefined var \"{varName}\" on type {DreamObject.ObjectDefinition.Type}");
             }

@@ -561,11 +561,14 @@ public class DreamObject {
         }
     }
 
-    public IEnumerable<string> GetVariableNames() {
+    public virtual IEnumerable<string> GetVariableNames() {
         DebugTools.Assert(!Deleted, "Cannot call GetVariableNames() on a deleted object");
 
         return ObjectDefinition.Variables.Keys;
     }
+
+    /// <summary>Whether a var can be set but isn't in the object's vars list</summary>
+    public virtual bool IsUnlistedVar(string name) => false;
 
     internal IEnumerable<(string Name, DreamValue Value)> EnumerateStoredVariablesForDebug() {
         for (var i = 0; _varSlots != null && i < StoredCount; i++)
