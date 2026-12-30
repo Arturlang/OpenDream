@@ -137,6 +137,17 @@ internal abstract class DreamValueArrayEnumeratorBase {
         ReturnToPool();
     }
 
+    /// <summary>Visits the values that haven't been enumerated yet</summary>
+    public void ReadHeldValues(Action<DreamValue> read) {
+        for (var i = Current + 1; i < Count; i++)
+            read(Values[i]);
+
+        if (AssocValues != null) {
+            foreach (var assocValue in AssocValues.Values)
+                read(assocValue);
+        }
+    }
+
     public int CountReferences(DreamObject dreamObject) {
         var count = 0;
 

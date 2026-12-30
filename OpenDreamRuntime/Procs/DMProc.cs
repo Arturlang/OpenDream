@@ -859,6 +859,20 @@ public sealed class DMProcState : ProcState {
         _stackUsed = size;
     }
 
+    /// <summary>Visits every value held by arguments, local vars, the stack and for loops</summary>
+    internal void ReadHeldValues(Action<DreamValue> read) {
+        for (var i = 0; i < ArgumentCount + _proc.LocalCount; i++)
+            read(_localVariables[i]);
+
+        for (var i = 0; i < _stackIndex; i++) {
+            if (_stackOwned[i])
+                read(_stack[i]);
+        }
+
+        foreach (var enumerator in Enumerators)
+            (enumerator as DreamValueArrayEnumeratorBase)?.ReadHeldValues(read);
+    }
+
     public int CountStackReferences(DreamObject dreamObject) {
         var count = 0;
         for (var i = 0; i < _stackIndex; i++) {

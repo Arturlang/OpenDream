@@ -26,6 +26,9 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
     /// <summary>Keys, and about how many bytes the table takes (MemoryCensus)</summary>
     internal (int Items, long Bytes) MeasureStorage() => (_values.Count, AssocTable.DictionaryBytes(_table));
 
+    /// <summary>Read-only access for the memory census</summary>
+    internal Dictionary<DreamValue, DreamValue> HeldAssoc => _values;
+
     /// <summary>For the census of lists: a hash of the content, keys, slots, kind</summary>
     internal (ulong Hash, int Items, int Slots, string Kind) ReadContent() {
         ulong hash = 0;

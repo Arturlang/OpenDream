@@ -331,6 +331,14 @@ public sealed class DreamObjectDefinition {
         return _layout.GetName(slot);
     }
 
+    /// <summary>Total var slots, including undeclared vars set at runtime</summary>
+    internal int VarSlotCount => _layout.Count + (_extraNames?.Count ?? 0);
+
+    /// <summary>Converts a slot to a dense index below <see cref="VarSlotCount"/></summary>
+    internal int VarSlotIndex(int slot) => slot < ExtraSlotBase ? slot : _layout.Count + slot - ExtraSlotBase;
+
+    internal string VarSlotNameAt(int index) => index < _layout.Count ? _layout.GetName(index) : _extraNames![index - _layout.Count];
+
     public bool HasVariable(string variableName) {
         return _layout.TryGetSlot(variableName, out _);
     }

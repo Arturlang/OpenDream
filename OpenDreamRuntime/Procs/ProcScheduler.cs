@@ -122,6 +122,17 @@ public sealed partial class ProcScheduler {
         }
     }
 
+    /// <summary>All sleeping, scheduled and delayed threads. May contain duplicates.</summary>
+    internal IEnumerable<DreamThread> WaitingThreads() {
+        foreach (var state in _sleeping) {
+            if (state.Thread is { } thread)
+                yield return thread;
+        }
+
+        foreach (var thread in InspectThreads())
+            yield return thread;
+    }
+
     /// <summary>For each proc that waits: how many sleep (or wait for an answer), and how many are spawn()s not begun</summary>
     public Dictionary<DreamProc, (int Sleeping, int Spawned)> CountWaiting() {
         var counts = new Dictionary<DreamProc, (int Sleeping, int Spawned)>();

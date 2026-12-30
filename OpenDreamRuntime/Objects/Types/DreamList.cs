@@ -82,6 +82,9 @@ public partial class DreamList : DreamObject, IDreamList {
         }
     }
 
+    /// <summary>Read-only access for the memory census</summary>
+    internal AssocTable? HeldAssoc => Assoc;
+
     /// <summary>The associations, not shared with another list; null if there are none</summary>
     private AssocTable? AssocToWrite() {
         var assoc = Assoc;

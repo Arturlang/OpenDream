@@ -114,6 +114,8 @@ internal static class DreamProcNative {
         objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_memory_unmark);
         objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_memory_marks);
         objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_memory_growth);
+        objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_memory_list_holders);
+        objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_memory_list_makers);
         objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_sleeping_procs);
         objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_proc_times);
         objectTree.SetGlobalNativeProc(DreamProcNativeMemory.NativeProc_od_client_stats);

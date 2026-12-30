@@ -33,7 +33,13 @@ public sealed partial class MemoryCensus {
     private static readonly DateTime ProcessStart = Process.GetCurrentProcess().StartTime;
 
     private sealed record Mark(string Name, long Made, int[] Types, Dictionary<DreamProc, (int Sleeping, int Spawned)> Procs,
-        MemoryTable Now, MemoryTable Totals);
+        MemoryTable Now, MemoryTable Totals) {
+        /// <summary>Lists per holder, if requested when the mark was made</summary>
+        public Dictionary<ListOrigin, int>? Holders;
+        /// <summary>Lists per creator, if tracking was on</summary>
+        public Dictionary<ListOrigin, int>? Makers;
+        public ListMakers? MakersFrom;
+    }
 
     private readonly List<Mark> _marks = new();
     // Marks are of one world's types
@@ -208,14 +214,28 @@ public sealed partial class MemoryCensus {
         });
     }
 
-    public void SetMark(string name) {
+    /// <param name="lists">Also count lists by holder, which reads every object</param>
+    public void SetMark(string name, bool lists = false) {
         DropOldWorld();
         _marks.RemoveAll(mark => mark.Name == name);
         if (_marks.Count >= MaxMarks)
             _marks.RemoveAt(0);
 
         var types = Array.ConvertAll(_tree.Types, type => type.LiveCount);
-        _marks.Add(new Mark(name, Stopwatch.GetTimestamp(), types, _scheduler.CountWaiting(), Now(), Totals()));
+        var mark = new Mark(name, Stopwatch.GetTimestamp(), types, _scheduler.CountWaiting(), Now(), Totals());
+        if (lists)
+            mark.Holders = CountHolders(out _).ToDictionary(row => row.Key, row => row.Value.Count);
+        if (_refs.ListMakers is { } makers) {
+            mark.Makers = CountMakers(makers);
+            mark.MakersFrom = makers;
+        }
+
+        _marks.Add(mark);
+    }
+
+    private Mark? FindMark(string name) {
+        DropOldWorld();
+        return _marks.Find(mark => mark.Name == name);
     }
 
     public bool RemoveMark(string name) => _marks.RemoveAll(mark => mark.Name == name) > 0;
@@ -240,8 +260,7 @@ public sealed partial class MemoryCensus {
 
     /// <summary>What changed since a mark, biggest growth first; null if there is none by that name</summary>
     public Growth? GrowthSince(string name, string? prefix, int top) {
-        DropOldWorld();
-        if (_marks.Find(mark => mark.Name == name) is not { } mark)
+        if (FindMark(name) is not { } mark)
             return null;
 
         var types = new List<(TreeEntry Type, int Now, int Then)>();
@@ -323,8 +342,13 @@ public sealed partial class MemoryCensus {
         AppendHeap(text);
         Part("totals", Totals());
         Part($"types ({types.Objects} objects of {types.Types} types)", types.Rows);
-        if (sizes)
+        if (sizes) {
             AppendLists(text, top);
+            Part("lists by holder", ListHolders(null, top, null)!.Rows);
+        }
+
+        if (ListMakersOn)
+            Part($"lists by maker ({ListMakersSeconds:0} s)", ListsByMaker(null, top, null)!.Rows);
         Part("sleeping procs", SleepingProcs(top, out _, out _));
         if (DMProc.ProfiledProcs.Count > 0)
             Part($"proc times ({DMProc.ProfileElapsed.TotalSeconds:0} s)", ProcTimes(top, out _));

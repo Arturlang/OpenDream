@@ -465,6 +465,12 @@ public class DreamObject {
         return (24 + slots + StoredValues.Length * (long)Unsafe.SizeOf<DreamValue>(), lists);
     }
 
+    /// <summary>Values of the vars set on this object, or the items of a list. Used by the memory census.</summary>
+    internal ReadOnlySpan<DreamValue> HeldValues => new(StoredValues, 0, StoredCount);
+
+    /// <summary>Var slots matching <see cref="HeldValues"/>. Empty for lists.</summary>
+    internal ReadOnlySpan<int> HeldSlots => _varSlots == null ? default : new(_varSlots, 0, StoredCount);
+
     /// <summary>For the census: each var this object set and if it is the type's default; then a hash of all, how many, slots</summary>
     internal (ulong Hash, int Count, int Slots) ReadStoredVars(Action<int, DreamValue, bool> read) {
         var hash = (ulong)ObjectDefinition.TreeEntry.Id;

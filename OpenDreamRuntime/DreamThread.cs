@@ -255,14 +255,21 @@ namespace OpenDreamRuntime {
         /// <summary>The DM proc this thread is in: the caller of a native one such as sleep(). With none, the native one.</summary>
         public DreamProc? InnermostDMProc {
             get {
+                return InnermostDMState?.Proc ?? _current?.Proc;
+            }
+        }
+
+        /// <summary>The state of the innermost DM proc, or null if this thread has none</summary>
+        internal DMProcState? InnermostDMState {
+            get {
                 if (_current is DMProcState current)
-                    return current.Proc;
+                    return current;
                 foreach (var state in _stack) {
                     if (state is DMProcState dmState)
-                        return dmState.Proc;
+                        return dmState;
                 }
 
-                return _current?.Proc;
+                return null;
             }
         }
 

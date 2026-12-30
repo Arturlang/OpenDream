@@ -24,8 +24,9 @@ proc/od_memory_totals()
 proc/od_memory_types(Prefix, Top = 50, Sizes = 0)
 
 // To find leaks: keeps the counts of now under a name. Cheap, and any number of marks (the oldest goes after 100).
-// The same name again replaces the mark. Gives "ms".
-proc/od_memory_mark(Name = "mark")
+// The same name again replaces the mark. Gives "ms". With Lists it also saves the list holders, so
+// od_memory_list_holders() can compare with it. That isn't cheap, because it reads every object.
+proc/od_memory_mark(Name = "mark", Lists = 0)
 proc/od_memory_unmark(Name)
 // list(name = seconds since it was made)
 proc/od_memory_marks()
@@ -33,6 +34,29 @@ proc/od_memory_marks()
 // rows = list(list(type, change, now, then), ...), procs = the same by waiting proc, totals = the same for od_memory()
 // and od_memory_totals()). Types with no change are left out.
 proc/od_memory_growth(Name = "mark", Prefix, Top = 50)
+
+// Shows which vars and procs hold the lists (/list and /alist) that exist now: list(ms, lists, items, kb, rows =
+// list(list(holder, lists, shared, items, kb), ...)). It reads every object, so the server stops for "ms".
+// Each list is counted once, for the first of these that holds it:
+//   "/obj/thing.cache" is a var on objects of exactly that type, or a static var of the type.
+//   "global.name" is a global var, or a static var in a proc.
+//   "/mob/proc/thing" is a proc that is sleeping or running, with the list in an argument or a local var.
+//   "inside ..." is a list nested in one of those lists, at any depth.
+//   "unknown" is a list held by the engine, or lists that only reference each other.
+// "shared" is how many of the lists have more than one reference. An empty list in a var may not be created until
+// something reads the var, and isn't counted before that.
+// Prefix can be a path (the type, its subtypes and their procs) or any text in the holder.
+// Since is the name of a mark made with Lists. The rows are then list(holder, change, now, then, kb), biggest growth
+// first, and the result also has age (seconds). Returns null if there's no such mark.
+proc/od_memory_list_holders(Prefix, Top = 50, Since)
+
+// Shows which lines of code created the lists that exist now. Cmd is "start" (clears old data), "stop" (discards the
+// data) or "get". Each returns list(ms, running, seconds, lists, items, kb, rows = list(list(proc, line, lists, items,
+// kb), ...)), where line is "file.dm:123". Lists created by a built-in proc count for the DM proc that called it.
+// "before the start" is the row for lists older than the start, "engine" for lists created outside any DM proc.
+// While it's running, each new list takes slightly longer to create and uses 4 more bytes.
+// Prefix and Since work like they do above. Any mark made while this was running can be used.
+proc/od_memory_list_makers(Cmd = "get", Prefix, Top = 50, Since)
 
 // Procs waiting in sleep() or for an answer, and spawn()s not begun yet: list(ms, sleeping, spawned,
 // rows = list(list(proc, sleeping, spawned), ...))
@@ -49,6 +73,6 @@ proc/od_proc_times(Cmd = "get", Top = 50)
 proc/od_client_stats()
 
 // Adds all of the above and the growth since each mark to a text file, tab separated. File is a path as in text2file().
-// With Sizes also what lists there are: by kind, those with the same content, and the vars that hold the most.
+// With Sizes also what lists there are: by kind, those with the same content, the vars that hold the most, and by holder.
 // Gives "ms", or null if the file can't be written.
 proc/od_memory_report(File, Sizes = 0, Top = 0)

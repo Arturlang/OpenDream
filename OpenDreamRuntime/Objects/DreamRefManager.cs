@@ -27,6 +27,9 @@ public sealed partial class DreamRefManager {
 
     private readonly Dictionary<RefType, Bucket> _buckets = new();
 
+    /// <summary>Set while od_memory_list_makers() is tracking new lists</summary>
+    internal Memory.ListMakers? ListMakers;
+
     /// <summary>
     /// Holds all DreamObjects of a certain <see cref="RefType"/>
     /// Attempts to performantly allow deletion & reuse of slots
@@ -88,6 +91,7 @@ public sealed partial class DreamRefManager {
     public void Initialize() {
         Tags.Clear();
         _buckets.Clear();
+        ListMakers = null;
 
         ReadOnlySpan<RefType> bucketTypes = [
             RefType.DreamObjectDatum,
@@ -416,15 +420,29 @@ public sealed partial class DreamRefManager {
         }
     }
 
+    /// <summary>All slots of a type indexed by ref id, null if free. Don't create or delete objects while using it.</summary>
+    internal ReadOnlySpan<DreamObject?> GetSlots(RefType refType) => _buckets[refType].Slots;
+
+    /// <summary>False for objects from a previous world, which old procs can still reference</summary>
+    internal bool Has(DreamObject obj) {
+        var slots = GetSlots((RefType)(obj.RefId & RefTypeMask));
+        var id = (int)(obj.RefId & RefIdMask);
+        return id < slots.Length && ReferenceEquals(slots[id], obj);
+    }
+
     private const int ReadBlock = 16384;
 
     /// <summary>
     /// Reads every alive object, on several threads while the calling one waits: <paramref name="read"/> must not
     /// change anything but its own state. <paramref name="done"/> gets each state, one at a time.
+    /// <paramref name="types"/> filters which types are read.
     /// </summary>
-    internal void ReadAllParallel<TState>(int threads, Func<TState> init, Action<TState, DreamObject> read, Action<TState> done) {
+    internal void ReadAllParallel<TState>(int threads, Func<TState> init, Action<TState, DreamObject> read, Action<TState> done, Func<RefType, bool>? types = null) {
         var blocks = new List<(Bucket Bucket, int Start)>();
-        foreach (var bucket in _buckets.Values) {
+        foreach (var (type, bucket) in _buckets) {
+            if (types != null && !types(type))
+                continue;
+
             for (var start = 0; start < bucket.Slots.Length; start += ReadBlock)
                 blocks.Add((bucket, start));
         }
@@ -482,7 +500,10 @@ public sealed partial class DreamRefManager {
             _buckets[refType] = bucket;
         }
 
-        return (uint)refType | (uint)bucket.Add(value);
+        var id = bucket.Add(value);
+        if (ListMakers is { } makers && refType is RefType.DreamObjectList or RefType.DreamObjectAssocList)
+            makers.Note(refType, id);
+        return (uint)refType | (uint)id;
     }
 }
 
