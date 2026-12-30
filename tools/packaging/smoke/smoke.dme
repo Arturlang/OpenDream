@@ -1,0 +1,10 @@
+// The world check.py compiles and starts
+/world
+	name = "smoke"
+	maxx = 5
+	maxy = 5
+	maxz = 1
+
+/world/New()
+	..()
+	world.log << "SMOKE [world.opendream_version] [OPENDREAM_VERSION]"
