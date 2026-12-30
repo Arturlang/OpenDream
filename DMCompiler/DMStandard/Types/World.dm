@@ -57,6 +57,10 @@
 	// An OpenDream read-only var that tells you what port Topic() is listening on
 	// Remove OPENDREAM_TOPIC_PORT_EXISTS if this is ever removed
 	var/const/opendream_topic_port as opendream_noconstfold
+
+	// OpenDream only and read-only. The server's version, like "0.13.0".
+	// OPENDREAM_VERSION is the compiler's version.
+	var/const/opendream_version as opendream_noconstfold
 	
 	proc/New()
 	proc/Del()

@@ -311,6 +311,10 @@ public sealed partial class DreamObjectWorld : DreamObject {
                 value = topicPort.HasValue ? new DreamValue((int)topicPort) : DreamValue.Null;
                 return true;
 
+            case "opendream_version":
+                value = new DreamValue(BuildInfo.Version);
+                return true;
+
             default:
                 // Note that invalid vars on /world will give null and not error in BYOND
                 // We don't replicate that

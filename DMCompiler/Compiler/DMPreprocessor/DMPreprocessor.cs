@@ -28,7 +28,8 @@ public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) :
         { "__LINE__", new DMMacroLine() },
         { "__FILE__", new DMMacroFile() },
         { "DM_VERSION", new DMMacroVersion() },
-        { "DM_BUILD", new DMMacroBuild() }
+        { "DM_BUILD", new DMMacroBuild() },
+        { "OPENDREAM_VERSION", new DMMacroOpenDreamVersion() }
     };
 
     /// <summary>

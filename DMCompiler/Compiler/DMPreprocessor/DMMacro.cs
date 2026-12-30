@@ -220,3 +220,12 @@ internal sealed class DMMacroBuild() : DMMacro(null, null) {
         ];
     }
 }
+
+// OPENDREAM_VERSION
+internal sealed class DMMacroOpenDreamVersion() : DMMacro(null, null) {
+    public override List<Token> Expand(DMCompiler compiler, Token replacing, List<MacroParameter>? parameters) {
+        return [
+            new Token(TokenType.DM_Preproc_ConstantString, $"\"{BuildInfo.Version}\"", replacing.Location, BuildInfo.Version)
+        ];
+    }
+}
