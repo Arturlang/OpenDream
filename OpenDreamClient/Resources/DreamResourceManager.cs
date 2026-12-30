@@ -122,6 +122,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         _netManager.RegisterNetMessage<MsgResourceHashes>(RxResourceHashes);
         _netManager.RegisterNetMessage<MsgPreloadResources>();
         _netManager.RegisterNetMessage<MsgNotifyResourceUpdate>(RxResourceUpdateNotification);
+        _netManager.RegisterNetMessage<MsgLoadResource>(RxLoadResource);
 
         // Resource ids are the server's. Kept over a reconnect, the next server's ids gave the old files, or a load
         // that never came: icons had no texture, and the map drew black and took no clicks
@@ -865,6 +866,13 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         } else {
             throw new Exception($"Recieved unexpected resource lookup response for {message.ResourcePathOrRef} (id: {message.ResourceId})");
         }
+    }
+
+    private void RxLoadResource(MsgLoadResource message) {
+        if (message.Kind == MsgLoadResource.FileKind.Sound)
+            LoadResourceAsync<ResourceSound>(message.ResourceId, _ => { });
+        else
+            LoadResourceAsync<DMIResource>(message.ResourceId, _ => { });
     }
 
     public void LoadResourceAsync<T>(int resourceId, Action<T> onLoadCallback) where T : DreamResource {

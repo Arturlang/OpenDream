@@ -2401,6 +2401,49 @@ namespace OpenDreamRuntime.Procs {
             return ProcStatus.Continue;
         }
 
+        public static ProcStatus LoadResource(DMProcState state) {
+            using var filesStack = state.Pop();
+            using var receiverStack = state.Pop();
+            if (!filesStack.TryGetValueAsDreamList(out var files) ||
+                !receiverStack.TryGetValueAsDreamObject<DreamObject>(out var receiver))
+                return ProcStatus.Continue;
+
+            // Numbers are keep times. Our client never unloads files, so they're ignored.
+            var resources = state.Proc.DreamResourceManager;
+            var loaded = new List<DreamResource>();
+            foreach (var value in files.EnumerateValues()) {
+                if (value.TryGetValueAsDreamResource(out var resource)) {
+                    loaded.Add(resource);
+                } else if (value.TryGetValueAsString(out var path)) {
+                    if (path != string.Empty && resources.DoesFileExist(path) && !path.EndsWith('/'))
+                        loaded.Add(resources.LoadResource(path));
+                } else if (value.TryGetValueAsDreamObject<DreamObjectIcon>(out _) && resources.TryLoadIcon(value, out var icon)) {
+                    loaded.Add(icon);
+                }
+            }
+
+            if (receiver is DreamObjectWorld) {
+                foreach (var connection in state.DreamManager.Connections)
+                    connection.LoadResources(loaded);
+            } else if (receiver is DreamList list) {
+                foreach (var entry in list.EnumerateValues()) {
+                    if (entry.TryGetValueAsDreamObject(out var entryObj))
+                        SendTo(entryObj);
+                }
+            } else {
+                SendTo(receiver);
+            }
+
+            return ProcStatus.Continue;
+
+            void SendTo(DreamObject? player) {
+                if (player is DreamObjectMob mob)
+                    mob.Connection?.LoadResources(loaded);
+                else if (player is DreamObjectClient client)
+                    client.Connection.LoadResources(loaded);
+            }
+        }
+
         public static ProcStatus DeleteObject(DMProcState state) {
             using var value = state.Pop();
             if (value.IsNull)

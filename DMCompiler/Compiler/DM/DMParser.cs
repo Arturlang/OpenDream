@@ -800,6 +800,23 @@ namespace DMCompiler.Compiler.DM {
                                         : new DMASTConstantNull(loc);
                                     return new DMASTProcStatementFtp(loc, leftShift.LHS, file, name);
                                 }
+                                case "load_resource": {
+                                    if (procCall.Parameters.Length == 0) {
+                                        Emit(WarningCode.InvalidArgumentCount, procCall.Location,
+                                            "load_resource() requires at least 1 parameter");
+                                        return new DMASTInvalidProcStatement(procCall.Location);
+                                    }
+
+                                    // Any number of files and keep times, so pass them as a list
+                                    var files = new DMASTCallParameter[procCall.Parameters.Length];
+                                    for (var i = 0; i < files.Length; i++) {
+                                        var value = procCall.Parameters[i].Value;
+                                        files[i] = new DMASTCallParameter(value.Location, value);
+                                    }
+
+                                    return new DMASTProcStatementLoadResource(loc, leftShift.LHS,
+                                        new DMASTList(procCall.Location, files, false));
+                                }
                             }
                         }
 

@@ -209,6 +209,14 @@ public sealed class DMASTProcStatementFtp(
     public readonly DMASTExpression Name = name;
 }
 
+public sealed class DMASTProcStatementLoadResource(
+    Location location,
+    DMASTExpression receiver,
+    DMASTExpression files) : DMASTProcStatement(location) {
+    public readonly DMASTExpression Receiver = receiver;
+    public readonly DMASTExpression Files = files;
+}
+
 public sealed class DMASTProcStatementOutput(Location location, DMASTExpression a, DMASTExpression b)
     : DMASTProcStatement(location) {
     public readonly DMASTExpression A = a, B = b;

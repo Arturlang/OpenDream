@@ -87,6 +87,7 @@ public sealed partial class DreamManager {
         _netManager.RegisterNetMessage<MsgMeasureText>();
         _netManager.RegisterNetMessage<MsgLink>();
         _netManager.RegisterNetMessage<MsgFtp>();
+        _netManager.RegisterNetMessage<MsgLoadResource>();
         _netManager.RegisterNetMessage<MsgLoadInterface>();
         _netManager.RegisterNetMessage<MsgAckLoadInterface>(RxAckLoadInterface);
         _netManager.RegisterNetMessage<MsgSound>();

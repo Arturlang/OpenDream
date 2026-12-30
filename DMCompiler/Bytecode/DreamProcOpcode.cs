@@ -318,6 +318,8 @@ public enum DreamProcOpcode : byte {
     /// <summary>As CreateAssociativeList; the string has a '1' for each entry with a key, so a null key stays a key</summary>
     [OpcodeMetadata(0, OpcodeArgType.ListSize, OpcodeArgType.String)]
     CreateAssociativeListMasked = 0x9F,
+    [OpcodeMetadata(-2)]
+    LoadResource = 0xA0,
 }
 // ReSharper restore MissingBlankLines
 

@@ -87,6 +87,7 @@ internal sealed class DMProcBuilder(DMCompiler compiler, DMObject dmObject, DMPr
             case DMASTProcStatementOutputControl statementOutputControl: ProcessStatementOutputControl(statementOutputControl); break;
             case DMASTProcStatementLink statementLink: ProcessStatementLink(statementLink); break;
             case DMASTProcStatementFtp statementFtp: ProcessStatementFtp(statementFtp); break;
+            case DMASTProcStatementLoadResource statementLoadResource: ProcessStatementLoadResource(statementLoadResource); break;
             case DMASTProcStatementOutput statementOutput: ProcessStatementOutput(statementOutput); break;
             case DMASTProcStatementInput statementInput: ProcessStatementInput(statementInput); break;
             case DMASTProcStatementVarDeclaration varDeclaration: ProcessStatementVarDeclaration(varDeclaration); break;
@@ -845,6 +846,12 @@ internal sealed class DMProcBuilder(DMCompiler compiler, DMObject dmObject, DMPr
         _exprBuilder.Emit(statementFtp.File);
         _exprBuilder.Emit(statementFtp.Name);
         proc.Ftp();
+    }
+
+    private void ProcessStatementLoadResource(DMASTProcStatementLoadResource statementLoadResource) {
+        _exprBuilder.Emit(statementLoadResource.Receiver);
+        _exprBuilder.Emit(statementLoadResource.Files);
+        proc.LoadResource();
     }
 
     private void ProcessStatementOutput(DMASTProcStatementOutput statementOutput) {

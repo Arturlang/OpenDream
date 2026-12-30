@@ -924,6 +924,19 @@ public sealed partial class DreamConnection {
         Send(msg);
     }
 
+    /// <summary>Makes the client load sounds and icons ahead of time</summary>
+    public void LoadResources(List<DreamResource> resources) {
+        foreach (var resource in resources) {
+            var extension = Path.GetExtension(resource.ResourcePath)?.ToLowerInvariant();
+            var isSound = extension is ".ogg" or ".wav";
+            if (!isSound && resource is not IconResource)
+                continue;
+
+            var kind = isSound ? MsgLoadResource.FileKind.Sound : MsgLoadResource.FileKind.Icon;
+            SendBatched(new MsgLoadResource { ResourceId = resource.Id, Kind = kind });
+        }
+    }
+
     public bool TryConvertPromptResponse(DreamValueType type, object? value, out DreamValue converted) {
         bool CanBe(DreamValueType canBeType) => (type == DreamValueType.Anything) || ((type & canBeType) != 0x0);
 

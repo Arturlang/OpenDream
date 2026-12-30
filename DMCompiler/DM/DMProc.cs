@@ -799,6 +799,10 @@ internal sealed class DMProc {
         WriteOpcode(DreamProcOpcode.Ftp);
     }
 
+    public void LoadResource() {
+        WriteOpcode(DreamProcOpcode.LoadResource);
+    }
+
     public void OutputReference(DMReference leftRef) {
         WriteOpcode(DreamProcOpcode.OutputReference);
         WriteReference(leftRef);

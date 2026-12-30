@@ -29,6 +29,7 @@ public sealed class MsgBatch : NetMessage {
             NetMessage message = buffer.ReadByte() switch {
                 0 => new MsgOutput(),
                 1 => new MsgSound(),
+                2 => new MsgLoadResource(),
                 var kind => throw new InvalidOperationException($"Unknown message kind {kind} in a batch")
             };
 
@@ -55,11 +56,12 @@ public sealed class MsgBatch : NetMessage {
         PayloadCompression.Write(buffer, raw, 0, raw.Length);
     }
 
-    public static bool CanHold(NetMessage message) => message is MsgOutput or MsgSound;
+    public static bool CanHold(NetMessage message) => message is MsgOutput or MsgSound or MsgLoadResource;
 
     private static byte Kind(NetMessage message) => message switch {
         MsgOutput => 0,
         MsgSound => 1,
+        MsgLoadResource => 2,
         _ => throw new ArgumentException($"{message.GetType().Name} cannot go in a batch")
     };
 }

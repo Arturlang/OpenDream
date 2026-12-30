@@ -411,6 +411,7 @@ public sealed class DMProcState : ProcState {
         {DreamProcOpcode.PushNRefs, DMOpcodeHandlers.PushNRefs},
         {DreamProcOpcode.RaiseValue, DMOpcodeHandlers.RaiseValue},
         {DreamProcOpcode.CreateAssociativeListMasked, DMOpcodeHandlers.CreateAssociativeListMasked},
+        {DreamProcOpcode.LoadResource, DMOpcodeHandlers.LoadResource},
         {DreamProcOpcode.PushNFloats, DMOpcodeHandlers.PushNFloats},
         {DreamProcOpcode.PushNStrings, DMOpcodeHandlers.PushNStrings},
         {DreamProcOpcode.PushNResources, DMOpcodeHandlers.PushNResources},
