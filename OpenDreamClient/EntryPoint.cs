@@ -94,8 +94,8 @@ public sealed partial class EntryPoint : GameClient {
         // Load localization. Needed for some engine texts, such as the ones in Robust ViewVariables.
         IoCManager.Resolve<ILocalizationManager>().LoadCulture(new CultureInfo("en-US"));
 
-        IoCManager.Resolve<IClyde>().SetWindowTitle($"OpenDream {OpenDreamShared.BuildInfo.Commit}");
-        Logger.GetSawmill("opendream").Info($"OpenDream client, commit {OpenDreamShared.BuildInfo.Commit}");
+        IoCManager.Resolve<IClyde>().SetWindowTitle($"OpenDream {OpenDreamShared.BuildInfo.Name}");
+        Logger.GetSawmill("opendream").Info($"OpenDream client {OpenDreamShared.BuildInfo.Version}, commit {OpenDreamShared.BuildInfo.Commit}");
     }
 
     public override void PostInit() {

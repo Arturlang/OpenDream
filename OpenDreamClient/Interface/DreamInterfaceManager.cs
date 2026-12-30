@@ -779,7 +779,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         var clientColor = msg.ClientColor;
         var mob = msg.Mob;
         var pixelEntity = msg.PixelEntity;
-        var (mobType, worldName, serverCommit) = (msg.MobType, msg.WorldName, msg.ServerCommit);
+        var (mobType, worldName, serverCommit, serverVersion) = (msg.MobType, msg.WorldName, msg.ServerCommit, msg.ServerVersion);
 
         RunOnMainThread(() => {
             ClientInfoReceived++;
@@ -787,6 +787,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             MobType = mobType;
             WorldName = worldName;
             ServerCommit = serverCommit;
+            ServerVersion = serverVersion;
             ClientColor = clientColor;
             Mob = mob;
             _pixelEntity = pixelEntity;
@@ -807,10 +808,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     /// <summary>client.fps as the server sent it (null before the first client info)</summary>
     public int? ClientFps => _clientFps;
-    /// <summary>For bug reports: the mob's type, world.name and the server's OpenDream commit</summary>
+    /// <summary>Info for bug reports, like the mob's type, world.name and the server's version</summary>
     public string MobType { get; private set; } = string.Empty;
     public string WorldName { get; private set; } = string.Empty;
     public string ServerCommit { get; private set; } = string.Empty;
+    public string ServerVersion { get; private set; } = string.Empty;
     public EntityUid PixelEntity => _entityManager.GetEntity(_pixelEntity);
 
     /// <summary>The frame cap: client.fps, or with client.fps 0 the world's fps (BYOND), not the display's rate</summary>

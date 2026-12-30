@@ -355,7 +355,8 @@ public sealed partial class DreamConnection {
         a.IconSize == b.IconSize && a.View.Width == b.View.Width && a.View.Height == b.View.Height &&
         a.MapFormat == b.MapFormat && a.ShowPopupMenus == b.ShowPopupMenus && a.CursorResource == b.CursorResource &&
         a.Fps == b.Fps && a.ClientColor.Equals(b.ClientColor) && a.Mob == b.Mob && a.PixelEntity == b.PixelEntity &&
-        a.MobType == b.MobType && a.WorldName == b.WorldName && a.ServerCommit == b.ServerCommit;
+        a.MobType == b.MobType && a.WorldName == b.WorldName && a.ServerCommit == b.ServerCommit &&
+        a.ServerVersion == b.ServerVersion;
 
     /// <summary>Sends the client info now, also when it did not change (a new session)</summary>
     public void SendClientInfoUpdate() {
@@ -380,7 +381,8 @@ public sealed partial class DreamConnection {
             // For the client's bug reports
             MobType = _mob?.ObjectDefinition.Type ?? string.Empty,
             WorldName = _dreamManager.WorldInstance.GetVariable("name").TryGetValueAsString(out var worldName) ? worldName : string.Empty,
-            ServerCommit = OpenDreamShared.BuildInfo.Commit
+            ServerCommit = OpenDreamShared.BuildInfo.Commit,
+            ServerVersion = OpenDreamShared.BuildInfo.Version
         };
     }
 

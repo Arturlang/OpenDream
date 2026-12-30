@@ -513,10 +513,10 @@ public sealed partial class ControlWindow : InterfaceControl {
         }
 
         if (osWindow != null) osWindow.Title = Title;
-        // The main window's title ends with the build's commit: a bug report then says which code it is against
+        // Show the version in the main window's title, so it's in the screenshots of bug reports
         else if (clydeWindow != null) clydeWindow.Title = string.IsNullOrWhiteSpace(Title)
-            ? $"OpenDream {OpenDreamShared.BuildInfo.Commit}"
-            : $"{Title} - OpenDream {OpenDreamShared.BuildInfo.Commit}";
+            ? $"OpenDream {OpenDreamShared.BuildInfo.Name}"
+            : $"{Title} - OpenDream {OpenDreamShared.BuildInfo.Name}";
 
         WindowRoot? root = null;
         if (osWindow?.Window != null)

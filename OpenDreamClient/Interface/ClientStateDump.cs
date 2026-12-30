@@ -159,6 +159,8 @@ internal static class ClientStateDump {
 
         var main = clyde.MainWindow;
         var state = new Dictionary<string, object?> {
+            ["od_version"] = OpenDreamShared.BuildInfo.Version,
+            ["server_od_version"] = manager.ServerVersion,
             ["od_commit"] = OpenDreamShared.BuildInfo.Commit,
             ["server_od_commit"] = manager.ServerCommit,
             ["system"] = clyde.SystemDescription,

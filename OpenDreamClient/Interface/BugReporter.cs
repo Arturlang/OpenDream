@@ -254,7 +254,7 @@ public sealed class BugReporter {
             : $"{Get(who, "place", "x")},{Get(who, "place", "y")},{Get(who, "place", "z")}";
 
         return new List<string> {
-            $"OpenDream client `{Get("od_commit")}`, server `{Get("server_od_commit")}`",
+            $"OpenDream client {Get("od_version")} (`{Get("od_commit")}`), server {Get("server_od_version")} (`{Get("server_od_commit")}`)",
             $"Game: {Get("game")}",
             $"Mob: `{Get("mob", "type")}` at {Place("mob")}; eye at {Place("eye")}",
             $"View {Get("view")}, icon size {Get("icon_size")}, {Get("map_format")}, client pixel offset {Get("client_pixel_offset_tiles")} tiles",
