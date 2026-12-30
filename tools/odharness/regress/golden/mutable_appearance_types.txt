@@ -1,0 +1,15 @@
+type	v=0 st= l=-1 p=0 a=255 x=0 n= af=0
+type, null	v=0 st= l=-1 p=0 a=255 x=0 n= af=0
+type, text	v=0 st=x l=-1 p=-32767 a=255 x=0 n= af=0
+type, icon	v=0 st= l=-1 p=-32767 a=255 x=0 n= af=0
+type, appearance	v=0 st= l=-1 p=0 a=255 x=0 n= af=0
+subtype	v=0 st= l=-1 p=0 a=255 x=0 n= af=0
+type{}	v=0 st= l=-1 p=0 a=50 x=0 n= af=0
+base{}	v=6 st= l=9 p=0 a=50 x=0 n= af=0
+base{}, text	v=6 st=x l=9 p=-32767 a=255 x=0 n= af=0
+before ..()	v=0 l=-1
+after ..()	v=0 l=-1
+with New()	v=0 st= l=-1 p=0 a=255 x=0 n= af=0
+New() with no parent call	v=0 st= l=-1 p=0 a=255 x=0 n= af=0
+type path as overlay	v=6 st=p l=7 p=3 a=100 x=4 n=nn af=3
+initial	6 7 p

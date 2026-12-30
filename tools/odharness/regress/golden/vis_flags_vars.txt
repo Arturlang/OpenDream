@@ -1,0 +1,244 @@
+MA default	0, not in vars, vars[] 0
+MA = 1	1
+MA = 2	2
+MA = 4	4
+MA = 8	8
+MA = 16	16
+MA = 32	32
+MA = 64	64
+MA = 128	128
+MA = 255	255
+MA = 256	256
+MA = 512	512
+MA = 32768	32768
+MA = 65535	65535
+MA = 65536	65535
+MA = 70000	65535
+MA = 16777216	65535
+MA = -1	0
+MA = -5	0
+MA = 3.7	3
+MA = 0.5	0
+MA = 1e+30	65535
+MA = null	0
+MA = text	0
+MA = list	0
+MA = datum	0
+MA = combination	133
+MA vars[] = 9	9
+MA |= and &=	3
+image default	runtime, not in vars, vars[] runtime
+image = 1	runtime
+image = 2	runtime
+image = 4	runtime
+image = 8	runtime
+image = 16	runtime
+image = 32	runtime
+image = 64	runtime
+image = 128	runtime
+image = 255	runtime
+image = 256	runtime
+image = 512	runtime
+image = 32768	runtime
+image = 65535	runtime
+image = 65536	runtime
+image = 70000	runtime
+image = 16777216	runtime
+image = -1	runtime
+image = -5	runtime
+image = 3.7	runtime
+image = 0.5	runtime
+image = 1e+30	runtime
+image = null	runtime
+image = text	runtime
+image = list	runtime
+image = datum	runtime
+image = combination	runtime
+image vars[] = 9	runtime
+image |= and &=	runtime
+obj default	0, in vars, vars[] 0
+obj = 1	1
+obj = 2	2
+obj = 4	4
+obj = 8	8
+obj = 16	16
+obj = 32	32
+obj = 64	64
+obj = 128	128
+obj = 255	255
+obj = 256	256
+obj = 512	512
+obj = 32768	32768
+obj = 65535	65535
+obj = 65536	65535
+obj = 70000	65535
+obj = 16777216	65535
+obj = -1	0
+obj = -5	0
+obj = 3.7	3
+obj = 0.5	0
+obj = 1e+30	65535
+obj = null	0
+obj = text	0
+obj = list	0
+obj = datum	0
+obj = combination	133
+obj vars[] = 9	9
+obj |= and &=	3
+mob default	0, in vars, vars[] 0
+mob = 1	1
+mob = 2	2
+mob = 4	4
+mob = 8	8
+mob = 16	16
+mob = 32	32
+mob = 64	64
+mob = 128	128
+mob = 255	255
+mob = 256	256
+mob = 512	512
+mob = 32768	32768
+mob = 65535	65535
+mob = 65536	65535
+mob = 70000	65535
+mob = 16777216	65535
+mob = -1	0
+mob = -5	0
+mob = 3.7	3
+mob = 0.5	0
+mob = 1e+30	65535
+mob = null	0
+mob = text	0
+mob = list	0
+mob = datum	0
+mob = combination	133
+mob vars[] = 9	9
+mob |= and &=	3
+turf default	0, in vars, vars[] 0
+turf = 1	1
+turf = 2	2
+turf = 4	4
+turf = 8	8
+turf = 16	16
+turf = 32	32
+turf = 64	64
+turf = 128	128
+turf = 255	255
+turf = 256	256
+turf = 512	512
+turf = 32768	32768
+turf = 65535	65535
+turf = 65536	65535
+turf = 70000	65535
+turf = 16777216	65535
+turf = -1	0
+turf = -5	0
+turf = 3.7	3
+turf = 0.5	0
+turf = 1e+30	65535
+turf = null	0
+turf = text	0
+turf = list	0
+turf = datum	0
+turf = combination	133
+turf vars[] = 9	9
+turf |= and &=	3
+area default	runtime, not in vars, vars[] runtime
+area = 1	runtime, runtime
+area = 2	runtime, runtime
+area = 4	runtime, runtime
+area = 8	runtime, runtime
+area = 16	runtime, runtime
+area = 32	runtime, runtime
+area = 64	runtime, runtime
+area = 128	runtime, runtime
+area = 255	runtime, runtime
+area = 256	runtime, runtime
+area = 512	runtime, runtime
+area = 32768	runtime, runtime
+area = 65535	runtime, runtime
+area = 65536	runtime, runtime
+area = 70000	runtime, runtime
+area = 16777216	runtime, runtime
+area = -1	runtime, runtime
+area = -5	runtime, runtime
+area = 3.7	runtime, runtime
+area = 0.5	runtime, runtime
+area = 1e+30	runtime, runtime
+area = null	runtime, runtime
+area = text	runtime, runtime
+area = list	runtime, runtime
+area = datum	runtime, runtime
+area = combination	runtime, runtime
+area vars[] = 9	runtime, runtime
+area |= and &=	runtime
+typed MA default	0
+typed MA	48
+initial MA	0
+nameof	vis_flags
+:: 	128
+MA preset	0 initial 128
+MA preset, null	0
+MA preset, text	0
+MA preset, icon	0
+MA preset, obj	0
+MA modified type	6
+obj preset	64 initial 64
+turf preset	32 initial 32
+obj.appearance = MA	5
+mob.appearance = MA.appearance	5
+turf.appearance = MA	5
+area.appearance = MA	runtime appearance runtime
+image.appearance = MA	runtime appearance runtime
+obj.appearance = that image	5
+obj.appearance = that image.appearance	5
+obj.appearance = plain image	0
+obj.appearance = null	7
+obj.appearance = icon	0
+new MA(obj)	12
+new MA(obj.appearance)	12
+new MA(MA)	5
+new MA(image of MA)	5
+MA.appearance = obj	12
+MA.appearance = plain image	0
+image(obj)	runtime appearance runtime MA 12
+obj.appearance's vis_flags	runtime
+MA.appearance's vis_flags	runtime
+set on an appearance	runtime, runtime
+a later look change keeps it	7
+overlay of MA	runtime
+underlay of MA	runtime
+owner after it	64
+new MA(overlay)	5
+obj.appearance = overlay	5
+obj.appearance = overlay, type	/image
+overlay of obj	runtime MA 6
+set on an overlay	runtime, runtime
+overlay in an MA	5
+same objs ==	1
+other vis_flags ==	0
+same vis_flags ==	1
+ref changed	1
+ref back	1
+both added	2
+overlays ==	0
+second taken out	1 left runtime
+other vis_flags taken out	1
+no vis_flags taken out	1
+other vis_flags in overlays	0
+|= other vis_flags	2
+obj, other vis_flags taken out	1
+image, MA with vis_flags taken out	1
+animate vis_flags	runtime, 1 alpha 255
+after it	1
+animate appearance	24
+set on an image, then on an obj	5
+set on an image, then on an MA	5
+cleared on an image, then on an obj	0
+saved MA	0 a
+saved obj	6
+vis_contents += image	1
+vis_contents += MA	1
+vis_contents += appearance	0
+vis_contents += area	0
+vis_contents += obj with the MA's look	1
