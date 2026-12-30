@@ -77,6 +77,8 @@ seconds per case.
 | `macro_variadic` | `#ARG` of a variadic macro argument wasn't turned into a string, and `__VA_ARGS__` wasn't supported. |
 | `call_text_path` | `call("/proc/name")()` always gave "bad proc", so /tg/'s Advanced ProcCall returned null for every global proc. `text2path()` found BYOND's own procs, which BYOND doesn't. |
 | `locate_container` | `locate(x) in c` with a number, text or path as `c` left an extra value on the stack, which shifted the other values of a string or call. `locate(x) in T ? 1 : 0` hits this because everything after `in` is the container. |
+| `vis_flags_vars` | A typed `mutable_appearance.vis_flags` didn't compile. Areas had the var and `animate(O, vis_flags = x)` worked, which BYOND doesn't allow. Also tests which appearances have the flags and how they compare. |
+| `mutable_appearance_types` | `new` of a `/mutable_appearance` type used the look set by the type, which BYOND ignores. |
 
 A case folder may hold its own `scene.dme` (when the include order matters) and more `.dm` files.
 
