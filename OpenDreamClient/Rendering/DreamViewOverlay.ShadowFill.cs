@@ -38,11 +38,11 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>Half a lamp's width in tiles, for the Cast shadows look</summary>
     private float LampWidth(float range) => MathF.Min(LampSize * range, LampSizeMax) * Feather / LampSizeFeather;
 
-    private (float, float, float, float, float) _lightLookKey;
+    private (float, float, float, float, float, bool) _lightLookKey;
 
     /// <summary>A change of these settings has to draw the frame again</summary>
     private void UpdateLightLookKey() {
-        var key = (ShadowFill, Feather, LampSize, FovSoftness, FovThin);
+        var key = (ShadowFill, Feather, LampSize, FovSoftness, FovThin, _configManager.GetCVar(OpenDreamCVars.EngineLightSoftEdge));
         if (key == _lightLookKey)
             return;
         _lightLookKey = key;
