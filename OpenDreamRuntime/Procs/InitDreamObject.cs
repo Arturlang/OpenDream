@@ -1,6 +1,7 @@
 using System.Text;
 using JetBrains.Annotations;
 using OpenDreamRuntime.Objects;
+using OpenDreamRuntime.Objects.Types;
 
 namespace OpenDreamRuntime.Procs;
 
@@ -111,7 +112,8 @@ internal sealed class InitDreamObjectState(DreamManager dreamManager, DreamObjec
                         goto switch_start;
 
                     var args = _arguments.AsSpan(0, _argumentCount);
-                    var newProcState = newProc.CreateState(Thread, src, _usr, new DreamProcArguments(args));
+                    var usr = src is DreamObjectMob ? src : _usr; // A mob is the usr of its own New(), same as BYOND
+                    var newProcState = newProc.CreateState(Thread, src, usr, new DreamProcArguments(args));
                     Thread.PushProcState(newProcState);
                     return ProcStatus.Called;
                 }
