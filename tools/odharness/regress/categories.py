@@ -77,7 +77,7 @@ CASE_CATS = {
     "busycrowd": "perf render", "rejoin": "net", "screendel": "render net", "bugreport": "window", "autoscreenshot": "window",
     "odmenu": "window", "connectaddr": "window net", "clientlog": "window", "mobdraw": "movement render",
     "fontface": "text", "boldtext": "text", "mapzoom": "window render", "playonce": "anim", "mirage": "render",
-    "kingbeam": "anim render", "soundstarve": "sound", "movestate": "anim movement", "winsize": "window",
+    "kingbeam": "anim render", "soundstarve": "sound", "soundpreload": "sound resources", "movestate": "anim movement", "winsize": "window",
     "rtstencil": "render perf",
     # shuttle_cases.py, shipsee_cases.py, camera_cases.py, walk_cases.py, smooth_cases.py
     "shuttleout": "shuttle render", "shuttlehole": "shuttle render", "shuttleboard": "shuttle render sight",

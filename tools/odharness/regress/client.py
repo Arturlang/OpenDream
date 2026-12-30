@@ -10392,6 +10392,9 @@ CASES["podhigh"] = lambda case, golden: pod_cases.run_podhigh(case, golden, odh,
 import rsc_cases  # noqa: E402
 CASES["rscfill"] = lambda case, golden: rsc_cases.run_rscfill(case, golden, odh, Probe, ProbeError, scene_state, SCENE_CVARS)
 CASES["rscslow"] = lambda case, golden: rsc_cases.run_rscslow(case, golden, odh, Probe, ProbeError, scene_state, SCENE_CVARS)
+import sound_cases  # noqa: E402
+CASES["soundpreload"] = lambda case, golden: sound_cases.run_soundpreload(case, golden, odh, Probe, ProbeError,
+                                                                          SCENES)
 import boomcost_cases  # noqa: E402
 CASES["bigicons"] = lambda case, golden: boomcost_cases.run_bigicons(case, golden, odh, Probe, ProbeError,
                                                                      server_log)
