@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace OpenDreamRuntime.Objects.Types;
@@ -20,9 +21,11 @@ namespace OpenDreamRuntime.Objects.Types;
 /// after each byte. Children are in the order of their index.
 /// A value is a type byte, then: 00 null; 01 text (u16 length, UTF-8); 02 file (u32 length, u32 crc, u8 kind,
 /// u16 name length, name, data); 03 type path (as text); 04 float32; 0B object (as text: the path of its directory);
-/// 0C a list that comes before in the same directory data (text, u32 byte offset of that list); 0D list; 0F matrix
-/// (6 float32s); 11 vector (u8 count, float32s). Other types (09 appearance, 0E mutable_appearance) are not read:
-/// the directory's value is null, as BYOND does for a type it does not know.
+/// 0C a list, file or look stored before (text, the path of its directory, "" for the same one; u32 byte offset in that
+/// directory's data); 0D list; 0F matrix (6 float32s); 11 vector (u8 count, float32s); 09 a look in the older form
+/// (u8 with a bit for each var of <see cref="SaveAppearance.OldFormVars"/>, then their values); 0E a look (the type it
+/// starts from or null, u32 count, then text and value of each var). BYOND 516 writes 0E when the game is compiled
+/// with something that needs 516, such as vector(). For any other type the directory's value is null, as in BYOND.
 /// A list is runs of u32 count, u8 "more runs follow". Runs change between "no values" and "with values", the
 /// first is "no values". Run one holds count keys. Each later run starts with the value slot of the last key of
 /// the run before (a value in a "with values" run), then count - 1 keys; in a "with values" run each key has its
@@ -122,6 +125,8 @@ public static class SavefileByondBinary {
                     stack.Push((kid, child));
                 }
             }
+
+            SavefileRefs.Resolve(root, byOffset: true, result.Unsupported);
         }
 
         return result;
@@ -178,6 +183,7 @@ public static class SavefileByondBinary {
         WriteBlock(output, header);
 
         uint nextIndex = 0;
+        var refs = new SavefileRefs();
         var stack = new Stack<(SaveNode Node, byte[] Name, int Parent)>();
         stack.Push((root, Array.Empty<byte>(), -1));
         while (stack.Count > 0) {
@@ -190,7 +196,7 @@ public static class SavefileByondBinary {
                 continue;
             }
 
-            WriteDirectory(output, index, parent, name, EncodeValues(node.Values, null));
+            WriteDirectory(output, index, parent, name, EncodeValues(node, refs));
             for (int i = node.ChildNames.Count - 1; i >= 0; i--) {
                 string childName = node.ChildNames[i];
                 if (childName.Length == 0 || !node.TryGetChild(childName, out var child))
@@ -228,32 +234,21 @@ public static class SavefileByondBinary {
         }
     }
 
-    /// <summary>
-    /// A directory's values as BYOND stores them (not XORed). listStarts, if given, gets for each value the byte
-    /// offsets of its lists in the order they start (BYOND's N in object("",N)).
-    /// </summary>
-    public static byte[] EncodeValues(IReadOnlyList<SaveValue> values, List<List<int>>? listStarts) {
-        var writer = new ValueWriter();
-        foreach (var value in values) {
-            writer.ListStarts.Clear();
+    /// <summary>A directory's values in BYOND's format, before the XOR</summary>
+    private static byte[] EncodeValues(SaveNode node, SavefileRefs refs) {
+        var writer = new ValueWriter(node, refs, new MemoryStream(), null);
+        foreach (var value in node.Values)
             writer.Write(value);
-            listStarts?.Add(new List<int>(writer.ListStarts));
-        }
-
         return writer.ToArray();
     }
 
-    /// <summary>
-    /// object("",N) of a BYOND text export: N is a byte offset in the binary data of the directory's values.
-    /// Changes each such reference (read as <see cref="SaveListRef"/> with the offset) to the list's number.
-    /// A reference to no list start becomes null.
-    /// </summary>
-    public static void ResolveListOffsets(List<SaveValue> values) {
-        var writer = new ValueWriter { ResolveOffsets = true };
-        foreach (var value in values) {
-            writer.ListStarts.Clear();
+    /// <summary>The lists, files and appearances in a directory's values, with their BYOND byte offsets</summary>
+    public static List<(SaveValue Value, int Offset)> FindStarts(SaveNode node, SavefileRefs refs) {
+        var starts = new List<(SaveValue, int)>();
+        var writer = new ValueWriter(node, refs, null, starts);
+        foreach (var value in node.Values)
             writer.Write(value);
-        }
+        return starts;
     }
 
     /// <summary>BYOND's file kind byte for a file name (BYOND 516, by extension; a savefile object is 7)</summary>
@@ -310,42 +305,48 @@ public static class SavefileByondBinary {
         return result;
     }
 
-    private sealed class ValueWriter {
-        private readonly MemoryStream _data = new();
+    /// <summary>Writes to data, or just counts the bytes if it's null</summary>
+    private sealed class ValueWriter(SaveNode node, SavefileRefs refs, MemoryStream? data, List<(SaveValue, int)>? starts) {
+        private int _position;
 
-        public readonly List<int> ListStarts = new();
-        public bool ResolveOffsets;
+        public byte[] ToArray() => data!.ToArray();
 
-        public byte[] ToArray() => _data.ToArray();
+        private void Raw(ReadOnlySpan<byte> bytes) {
+            data?.Write(bytes);
+            _position += bytes.Length;
+        }
 
-        private void U8(byte b) => _data.WriteByte(b);
+        private void U8(byte b) => Raw([b]);
 
         private void U16(ushort v) {
             Span<byte> b = stackalloc byte[2];
             BinaryPrimitives.WriteUInt16LittleEndian(b, v);
-            _data.Write(b);
+            Raw(b);
         }
 
         private void U32(uint v) {
             Span<byte> b = stackalloc byte[4];
             BinaryPrimitives.WriteUInt32LittleEndian(b, v);
-            _data.Write(b);
+            Raw(b);
         }
 
         private void F32(float v) {
             Span<byte> b = stackalloc byte[4];
             BinaryPrimitives.WriteSingleLittleEndian(b, v);
-            _data.Write(b);
+            Raw(b);
         }
 
         private void Text(string text) {
             var bytes = Encoding.UTF8.GetBytes(text);
             int length = Math.Min(bytes.Length, MaxTextBytes);
             U16((ushort)length);
-            _data.Write(bytes, 0, length);
+            Raw(bytes.AsSpan(0, length));
         }
 
         public void Write(SaveValue value) {
+            if (value is SaveList or SaveFile or SaveAppearance)
+                starts?.Add((value, _position));
+
             switch (value) {
                 case SaveNull:
                     U8(0x00);
@@ -369,18 +370,50 @@ public static class SavefileByondBinary {
                 case SaveFile file:
                     U8(0x02);
                     U32((uint)file.Data.Length);
-                    U32(SavefileText.Crc32(file.Data));
+                    U32(data == null ? 0 : SavefileText.Crc32(file.Data));
                     U8(file.Kind ?? FileKind(file.Name, file.Ext));
                     Text(file.Name);
-                    _data.Write(file.Data);
+                    Raw(file.Data);
                     break;
-                case SaveListRef listRef:
-                    U8(0x0C);
-                    Text(string.Empty);
-                    U32(listRef.Index >= 0 && listRef.Index < ListStarts.Count ? (uint)ListStarts[listRef.Index] : uint.MaxValue);
+                case SaveUnresolvedRef unresolved:
+                    WriteRef(unresolved.Path, 0);
                     break;
+                case SaveRef reference:
+                    if (!refs.HasTarget(node, reference))
+                        refs.InPlace(reference, Write);
+                    else
+                        WriteRef(reference.Path, data == null ? 0 : (uint)refs.Find(node, reference)!.Value.Offset);
+                    break;
+                case SaveAppearance { OldForm: true } look: {
+                    U8(0x09);
+                    byte given = 0;
+                    for (int i = 0; i < SaveAppearance.OldFormVars.Length; i++) {
+                        if (look.Vars.Exists(v => v.Name == SaveAppearance.OldFormVars[i]))
+                            given |= (byte)(1 << i);
+                    }
+
+                    U8(given);
+                    foreach (string name in SaveAppearance.OldFormVars) {
+                        if (look.Vars.Find(v => v.Name == name).Value is { } lookValue)
+                            Write(lookValue);
+                    }
+
+                    break;
+                }
+                case SaveAppearance look: {
+                    U8(0x0E);
+                    Write(look.Vars.Find(v => v.Name == "appearance").Value ?? SaveNull.Instance);
+                    U32((uint)look.Vars.Count(v => v.Name != "appearance"));
+                    foreach (var (name, lookValue) in look.Vars) {
+                        if (name == "appearance")
+                            continue;
+                        Text(name);
+                        Write(lookValue);
+                    }
+
+                    break;
+                }
                 case SaveList list:
-                    ListStarts.Add((int)_data.Position);
                     U8(0x0D);
                     WriteList(list.Items);
                     break;
@@ -401,6 +434,12 @@ public static class SavefileByondBinary {
             }
         }
 
+        private void WriteRef(string path, uint offset) {
+            U8(0x0C);
+            Text(path);
+            U32(offset);
+        }
+
         private void WriteList(List<(SaveValue Key, SaveValue? Value)> items) {
             var runs = ListRuns(items);
             for (int r = 0; r < runs.Count; r++) {
@@ -411,25 +450,14 @@ public static class SavefileByondBinary {
                 for (int i = first; i < first + length; i++) {
                     // A later run's first key is in the run before; its value (if any) starts this run
                     if (r == 0 || i > first)
-                        WriteItem(items, i, items[i].Key, true);
+                        Write(items[i].Key);
                     if (items[i].Value is { } value)
-                        WriteItem(items, i, value, false);
+                        Write(value);
                 }
 
                 if (more)
-                    WriteItem(items, first + length, items[first + length].Key, true);
+                    Write(items[first + length].Key);
             }
-        }
-
-        private void WriteItem(List<(SaveValue Key, SaveValue? Value)> items, int index, SaveValue value, bool isKey) {
-            if (ResolveOffsets && value is SaveListRef { Index: var offset }) {
-                int found = ListStarts.IndexOf(offset);
-                SaveValue resolved = found >= 0 ? new SaveListRef(found) : SaveNull.Instance;
-                items[index] = isKey ? (resolved, items[index].Value) : (items[index].Key, resolved);
-                value = resolved;
-            }
-
-            Write(value);
         }
     }
 
@@ -483,15 +511,9 @@ public static class SavefileByondBinary {
     private sealed class ValueReader(byte[] data) {
         private int _pos;
 
-        /// <summary>The byte offsets of the lists of the value being read, in the order they start</summary>
-        private readonly List<int> _listStarts = new();
-
         public bool AtEnd => _pos >= data.Length;
 
-        public SaveValue ReadTopValue() {
-            _listStarts.Clear();
-            return ReadValue(0);
-        }
+        public SaveValue ReadTopValue() => ReadValue(0);
 
         private byte U8() {
             if (_pos >= data.Length)
@@ -516,7 +538,6 @@ public static class SavefileByondBinary {
             if (depth > MaxDepth)
                 throw new UnsupportedException("lists nested too deep");
 
-            int start = _pos;
             byte type = U8();
             switch (type) {
                 case 0x00: return SaveNull.Instance;
@@ -536,14 +557,30 @@ public static class SavefileByondBinary {
                 }
                 case 0x0C: {
                     string path = Text();
-                    uint offset = U32();
-                    int index = offset <= int.MaxValue ? _listStarts.IndexOf((int)offset) : -1;
-                    if (path.Length != 0 || index < 0)
-                        throw new UnsupportedException($"list reference \"{path}\",{offset}");
-                    return new SaveListRef(index);
+                    return new SaveUnresolvedRef(path, U32());
+                }
+                case 0x09: {
+                    byte given = U8();
+                    var vars = new List<(string, SaveValue)>();
+                    for (int i = 0; i < SaveAppearance.OldFormVars.Length; i++) {
+                        if ((given & 1 << i) != 0)
+                            vars.Add((SaveAppearance.OldFormVars[i], ReadValue(depth + 1)));
+                    }
+
+                    return new SaveAppearance(vars) { OldForm = true };
+                }
+                case 0x0E: {
+                    var vars = new List<(string, SaveValue)>();
+                    if (ReadValue(depth + 1) is var baseType and not SaveNull)
+                        vars.Add(("appearance", baseType));
+                    for (uint count = U32(); count > 0; count--) {
+                        string name = Text();
+                        vars.Add((name, ReadValue(depth + 1)));
+                    }
+
+                    return new SaveAppearance(vars);
                 }
                 case 0x0D:
-                    _listStarts.Add(start);
                     return ReadList(depth);
                 case 0x0F: {
                     var numbers = new float[6];

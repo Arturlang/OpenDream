@@ -15,7 +15,7 @@ namespace OpenDreamRuntime.Objects.Types;
 /// (by default, the vars that differ from their initial values). OpenDream keeps savefiles on disk as ExportText(),
 /// after a header line. Each savefile datum has its own copy of the file's contents, as in BYOND.
 /// </summary>
-public sealed class DreamObjectSavefile : DreamObject {
+public sealed partial class DreamObjectSavefile : DreamObject {
     public override bool ShouldCallNew => false;
 
     /// <summary>
@@ -67,11 +67,11 @@ public sealed class DreamObjectSavefile : DreamObject {
     /// <summary>The objects made so far by the current read, by their directory path</summary>
     private Dictionary<string, DreamObject>? _readObjects;
 
-    /// <summary>The lists of the value being written, by the order they start in it, so a second reference points to the first</summary>
-    private Dictionary<DreamList, int>? _writtenLists;
+    /// <summary>Lists, files and appearances already stored by the current write, so repeats become references</summary>
+    private Dictionary<object, (string Path, SaveValue Saved)>? _written;
 
-    /// <summary>The lists of the value being read, by the order they start in it</summary>
-    private List<DreamList>? _readLists;
+    /// <summary>Lists created by the current read. Holds a ref to each.</summary>
+    private Dictionary<SaveValue, DreamList>? _readLists;
 
     /// <summary>The dir list. It is the same list each time, and it is deleted with the savefile.</summary>
     private SavefileDirList? _dirList;
@@ -245,7 +245,7 @@ public sealed class DreamObjectSavefile : DreamObject {
         if (_position < CurrentDir.Values.Count)
             CurrentDir.Values.RemoveRange(_position, CurrentDir.Values.Count - _position);
 
-        CurrentDir.Values.Add(WriteTopValue(CurrentDir, _currentPath, value, true));
+        CurrentDir.Values.Add(WithWriteContext(() => WriteValue(CurrentDir, _currentPath, value, true)));
         _position = CurrentDir.Values.Count;
         _wroteLast = true;
         MarkChanged();
@@ -263,14 +263,14 @@ public sealed class DreamObjectSavefile : DreamObject {
             return DreamValue.Null;
 
         var saved = CurrentDir.Values[_position++];
-        return ReadTopValue(_currentPath, saved);
+        return WithReadContext(() => ReadValue(_currentPath, saved));
     }
 
     /// <summary>savefile["path"] &gt;&gt; var: the first value at path, which is made if it does not exist.</summary>
     [MustDisposeResource]
     public DreamValue ReadEntry(string entryPath) {
         var (node, path) = Walk(entryPath, true)!.Value;
-        return node.Values.Count > 0 ? ReadTopValue(path, node.Values[0]) : DreamValue.Null;
+        return node.Values.Count > 0 ? WithReadContext(() => ReadValue(path, node.Values[0])) : DreamValue.Null;
     }
 
     /// <summary>savefile["path"] &lt;&lt; value: replaces the values at path, and the objects of the old value.</summary>
@@ -279,56 +279,41 @@ public sealed class DreamObjectSavefile : DreamObject {
         var (node, path) = Walk(entryPath, true)!.Value;
         node.Values.Clear();
         node.RemoveObjectChildren();
-        node.Values.Add(WriteTopValue(node, path, value, false));
+        node.Values.Add(WithWriteContext(() => WriteValue(node, path, value, false)));
         MarkChanged();
     }
 
-    /// <summary>Writes one stored value. Its lists are counted from 0, so a list it holds twice is stored once.</summary>
-    private SaveValue WriteTopValue(SaveNode holder, string holderPath, DreamValue value, bool stream) {
-        var oldLists = _writtenLists;
-        _writtenLists = new Dictionary<DreamList, int>();
-        try {
-            return WithWriteContext(() => WriteValue(holder, holderPath, value, stream));
-        } finally {
-            _writtenLists = oldLists;
-        }
-    }
-
-    /// <summary>Reads one stored value, with its own count of lists (see <see cref="SaveListRef"/>).</summary>
-    [MustDisposeResource]
-    private DreamValue ReadTopValue(string holderPath, SaveValue saved) {
-        var oldLists = _readLists;
-        _readLists = new List<DreamList>();
-        try {
-            return WithReadContext(() => ReadValue(holderPath, saved));
-        } finally {
-            _readLists = oldLists;
-        }
-    }
-
-    /// <summary>Runs write with an object map for the whole write, so an object written twice is stored once.</summary>
+    /// <summary>Tracks references during the whole write, so repeated values are only stored once</summary>
     private SaveValue WithWriteContext(Func<SaveValue> write) {
         if (_writtenObjects != null)
             return write();
 
         _writtenObjects = new Dictionary<DreamObject, string>();
+        _written = new Dictionary<object, (string, SaveValue)>();
         try {
             return write();
         } finally {
+            foreach (var key in _written.Keys)
+                (key as DreamList)?.DecRef();
             _writtenObjects = null;
+            _written = null;
         }
     }
 
-    /// <summary>Runs read with an object map for the whole read, so an object stored once is made once.</summary>
+    /// <summary>Tracks references during the whole read, so a value that was stored once is only created once</summary>
     private DreamValue WithReadContext(Func<DreamValue> read) {
         if (_readObjects != null)
             return read();
 
         _readObjects = new Dictionary<string, DreamObject>();
+        _readLists = new Dictionary<SaveValue, DreamList>(ReferenceEqualityComparer.Instance);
         try {
             return read();
         } finally {
+            foreach (var list in _readLists.Values)
+                list.DecRef();
             _readObjects = null;
+            _readLists = null;
         }
     }
 
@@ -541,9 +526,16 @@ public sealed class DreamObjectSavefile : DreamObject {
             }
             case DreamValue.DreamValueType.DreamResource: {
                 var resource = value.MustGetValueAsDreamResource();
+                if (WrittenBefore(resource, holderPath) is { } file)
+                    return file;
+
                 var name = Path.GetFileName(resource.ResourcePath ?? string.Empty);
-                return new SaveFile(name, Path.GetExtension(name), resource.ResourceData ?? Array.Empty<byte>());
+                var saved = new SaveFile(name, Path.GetExtension(name), resource.ResourceData ?? Array.Empty<byte>());
+                _written![resource] = (holderPath, saved);
+                return saved;
             }
+            case DreamValue.DreamValueType.Appearance:
+                return WriteAppearance(holder, holderPath, value.MustGetValueAsAppearance());
             case DreamValue.DreamValueType.DreamObject:
                 if (!value.TryGetValueAsDreamObject(out var dreamObject) || dreamObject == null)
                     return SaveNull.Instance;
@@ -555,17 +547,22 @@ public sealed class DreamObjectSavefile : DreamObject {
         }
     }
 
+    private SaveRef? WrittenBefore(object value, string holderPath) =>
+        _written!.TryGetValue(value, out var written) ? new SaveRef(RelativePath(holderPath, written.Path), written.Saved) : null;
+
     private SaveValue WriteObject(SaveNode holder, string holderPath, DreamObject dreamObject, bool stream) {
         switch (dreamObject) {
             case DreamList list: {
-                _writtenLists ??= new Dictionary<DreamList, int>();
-                if (_writtenLists.TryGetValue(list, out var listIndex))
-                    return new SaveListRef(listIndex);
-                _writtenLists[list] = _writtenLists.Count;
+                if (WrittenBefore(list, holderPath) is { } listRef)
+                    return listRef;
+
+                var items = new List<(SaveValue, SaveValue?)>();
+                var savedList = new SaveList(items);
+                list.IncRef();
+                _written![list] = (holderPath, savedList);
 
                 // Every object of the list gets its directory before any is filled, so they can refer to each other
                 var listPending = new List<(DreamObject, SaveNode, string)>();
-                var items = new List<(SaveValue, SaveValue?)>();
                 foreach (var key in list.EnumerateValues()) {
                     SaveValue? assocValue = null;
                     if (list.IsAssociative && list.ContainsKey(key)) {
@@ -578,8 +575,10 @@ public sealed class DreamObjectSavefile : DreamObject {
 
                 foreach (var (pendingObject, dir, dirPath) in listPending)
                     FillObject(pendingObject, dir, dirPath);
-                return new SaveList(items);
+                return savedList;
             }
+            case DreamObjectFilter filter:
+                return WriteFilter(holder, holderPath, filter.Filter);
             case DreamObjectMatrix matrix:
                 return new SaveMatrix([matrix.A, matrix.B, matrix.C, matrix.D, matrix.E, matrix.F]);
             case DreamObjectVector vector:
@@ -607,7 +606,7 @@ public sealed class DreamObjectSavefile : DreamObject {
     /// <summary>A list item: an object gets a directory now and is filled later, other values are written now.</summary>
     private SaveValue WriteListItem(SaveNode holder, string holderPath, DreamValue value, bool stream, List<(DreamObject, SaveNode, string)> pending) {
         if (value.TryGetValueAsDreamObject(out var dreamObject) && dreamObject != null &&
-            dreamObject is not (DreamList or DreamObjectMatrix or DreamObjectVector or DreamObjectWorld or DreamObjectRegex or DreamObjectSavefile))
+            dreamObject is not (DreamList or DreamObjectFilter or DreamObjectMatrix or DreamObjectVector or DreamObjectWorld or DreamObjectRegex or DreamObjectSavefile))
             return ReserveObject(holder, holderPath, dreamObject, stream, pending);
         return WriteValue(holder, holderPath, value, stream);
     }
@@ -666,8 +665,14 @@ public sealed class DreamObjectSavefile : DreamObject {
                     return new DreamValue(treeEntry);
                 return TryGetProc(type.Path, out var proc) ? new DreamValue(proc) : DreamValue.Null;
             case SaveList list: {
+                if (_readLists!.TryGetValue(list, out var readBefore)) {
+                    readBefore.IncRef();
+                    return new DreamValue(readBefore);
+                }
+
                 var result = ObjectTree.CreateList();
-                (_readLists ??= new List<DreamList>()).Add(result);
+                result.IncRef();
+                _readLists.Add(list, result);
                 foreach (var (key, assoc) in list.Items) {
                     if (assoc == null) {
                         using var keyValue = ReadValue(holderPath, key);
@@ -682,13 +687,10 @@ public sealed class DreamObjectSavefile : DreamObject {
 
                 return new DreamValue(result);
             }
-            case SaveListRef listRef: {
-                if (_readLists == null || listRef.Index < 0 || listRef.Index >= _readLists.Count)
-                    return DreamValue.Null;
-                var referenced = _readLists[listRef.Index];
-                referenced.IncRef();
-                return new DreamValue(referenced);
-            }
+            case SaveRef reference:
+                return ReadValue(CombinePath(holderPath, reference.Path), reference.Target);
+            case SaveAppearance look:
+                return new DreamValue(ReadAppearance(holderPath, look));
             case SaveObject obj:
                 return ReadObject(CombinePath(holderPath, obj.Path));
             case SaveFile file:
@@ -738,8 +740,8 @@ public sealed class DreamObjectSavefile : DreamObject {
     }
 
     /// <summary>
-    /// Makes the object stored at path: New() runs, then Read() with cd at its directory. A turf is the existing
-    /// turf at its x, y and z.
+    /// Creates the object stored at path. Runs New(), then Read() with cd set to its directory. A turf replaces the
+    /// one at its x, y and z.
     /// </summary>
     [MustDisposeResource]
     private DreamValue ReadObject(string path) {
@@ -762,7 +764,14 @@ public sealed class DreamObjectSavefile : DreamObject {
             if (type.ObjectDefinition.IsSubtypeOf(ObjectTree.Turf)) {
                 int Coordinate(string name) =>
                     dir.TryGetChild(name, out var node) && node.Values.FirstOrDefault() is SaveNumber number ? (int)number.Value : 0;
-                return DreamMapManager.TryGetTurfAt(new Vector2i(Coordinate("x"), Coordinate("y")), Coordinate("z"), out var turf) ? new DreamValue(turf) : DreamValue.Null;
+                if (!DreamMapManager.TryGetTurfAt(new Vector2i(Coordinate("x"), Coordinate("y")), Coordinate("z"), out var turf))
+                    return DreamValue.Null;
+
+                _readObjects[dirPath] = turf;
+                DreamMapManager.SetTurf(turf, type.ObjectDefinition, new DreamProcArguments(new DreamValue(turf)));
+                turf.IncRef();
+                CallRead(turf, dir, dirPath);
+                return new DreamValue(turf);
             }
 
             DreamObject created;
@@ -778,16 +787,19 @@ public sealed class DreamObjectSavefile : DreamObject {
             _readObjects[dirPath] = created;
             created.InitSpawn(new DreamProcArguments());
 
-            // Read() runs with the object's directory as cd
-            var (oldDir, oldPath, oldPosition, oldWrote) = (CurrentDir, _currentPath, _position, _wroteLast);
-            SetCurrent(dir, dirPath);
-            try {
-                created.SpawnProc("Read", null, new DreamValue(this)).Dispose();
-            } finally {
-                (CurrentDir, _currentPath, _position, _wroteLast) = (oldDir, oldPath, oldPosition, oldWrote);
-            }
-
+            CallRead(created, dir, dirPath);
             return new DreamValue(created);
+        }
+    }
+
+    /// <summary>Runs the object's Read() with cd set to its directory</summary>
+    private void CallRead(DreamObject dreamObject, SaveNode dir, string dirPath) {
+        var (oldDir, oldPath, oldPosition, oldWrote) = (CurrentDir, _currentPath, _position, _wroteLast);
+        SetCurrent(dir, dirPath);
+        try {
+            dreamObject.SpawnProc("Read", null, new DreamValue(this)).Dispose();
+        } finally {
+            (CurrentDir, _currentPath, _position, _wroteLast) = (oldDir, oldPath, oldPosition, oldWrote);
         }
     }
 
@@ -799,20 +811,28 @@ public sealed class DreamObjectSavefile : DreamObject {
     private static bool IsSavedVar(DreamObjectDefinition definition, string name) {
         if (definition.ConstVariables?.Contains(name) == true || definition.TmpVariables?.Contains(name) == true)
             return false;
-        return name is not ("type" or "parent_type" or "vars" or "loc" or "x" or "y" or "z" or "contents" or "locs"
-            or "vis_locs" or "client" or "key" or "ckey" or "verbs" or "overlays" or "underlays" or "vis_contents"
-            or "filters" or "appearance" or "pixloc");
+        return name is not ("type" or "parent_type" or "vars" or "loc" or "x" or "y" or "z" or "locs"
+            or "vis_locs" or "client" or "key" or "ckey" or "verbs" or "appearance" or "pixloc");
     }
 
     /// <summary>/datum/Write(F): stores each var that differs from its initial value in the current directory.</summary>
     public void WriteVars(DreamObject dreamObject) {
         var definition = dreamObject.ObjectDefinition;
-        foreach (var (name, initial) in definition.Variables) {
+        IEnumerable<string> names = definition.Variables.Keys;
+        if (dreamObject is DreamObjectAtom or DreamObjectImage)
+            names = names.OrderBy(name => Array.IndexOf(BuiltInOrder, name)); // The game's own vars give -1 and come first
+
+        foreach (string name in names) {
             if (!IsSavedVar(definition, name))
                 continue;
 
+            var initial = definition.Variables[name];
             using var current = dreamObject.GetVariable(name);
             if (current.Equals(initial))
+                continue;
+            // Don't store an atom's built-in lists when they're empty
+            if (name is "contents" or "overlays" or "underlays" or "vis_contents" or "filters" &&
+                current.TryGetValueAsDreamList(out var builtInList) && builtInList.GetLength() == 0)
                 continue;
             // An identity transform is the same as no transform
             if (initial.IsNull && current.TryGetValueAsDreamObject<DreamObjectMatrix>(out var matrix) &&
@@ -836,9 +856,18 @@ public sealed class DreamObjectSavefile : DreamObject {
             if (CurrentDir.TryGetChild(name, out var child) && child.Values.Count == 0)
                 continue;
 
-            using var value = ReadEntry(name);
+            using var value = name == "transform" && ListAsMatrix(child) is { } matrix ? matrix : ReadEntry(name);
             dreamObject.SetVariable(name, value);
         }
+    }
+
+    /// <summary>Reads a transform in BYOND's older list(a,b,c,d,e,f) format</summary>
+    private DreamValue? ListAsMatrix(SaveNode? saved) {
+        if (saved?.Values[0] is not SaveList { Items: { Count: 6 } items } || items.Any(item => item.Key is not SaveNumber))
+            return null;
+
+        var m = items.Select(item => ((SaveNumber)item.Key).Value).ToArray();
+        return new DreamValue(DreamObjectMatrix.MakeMatrix(ObjectTree, m[0], m[1], m[2], m[3], m[4], m[5]));
     }
 
     #endregion

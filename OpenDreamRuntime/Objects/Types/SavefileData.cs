@@ -15,6 +15,8 @@ public sealed class SaveNode {
     private readonly List<string> _order = new();
     private readonly Dictionary<string, SaveNode> _children = new();
 
+    public SaveNode? Parent { get; private init; }
+
     public IReadOnlyList<string> ChildNames => _order;
     public int ChildCount => _order.Count;
 
@@ -25,7 +27,7 @@ public sealed class SaveNode {
         if (_children.TryGetValue(name, out var child))
             return child;
 
-        child = new SaveNode();
+        child = new SaveNode { Parent = this };
         _children[name] = child;
         _order.Add(name);
         return child;
@@ -84,8 +86,25 @@ public sealed record SaveList(List<(SaveValue Key, SaveValue? Value)> Items) : S
 /// <summary>An object, stored in the directory at Path (relative to the directory holding this value, or absolute).</summary>
 public sealed record SaveObject(string Path) : SaveValue;
 
-/// <summary>A list that the same value holds before, by the order the lists start in it (0 is the value itself). Text: object("",N).</summary>
-public sealed record SaveListRef(int Index) : SaveValue;
+/// <summary>
+/// Refers to a list, file or appearance that was already stored. Target is in the directory at Path, which is relative
+/// to the reference's own directory ("" for the same one). Written as object("path",N) in text.
+/// </summary>
+public sealed record SaveRef(string Path, SaveValue Target) : SaveValue;
+
+/// <summary>A reference read from a file, before <see cref="SavefileRefs.Resolve"/> finds its target</summary>
+public sealed record SaveUnresolvedRef(string Path, long Number) : SaveValue;
+
+/// <summary>
+/// An appearance, like an entry of an overlays list. Holds the vars that differ from a blank /mutable_appearance, or
+/// from the type in "appearance".
+/// </summary>
+public sealed record SaveAppearance(List<(string Name, SaveValue Value)> Vars) : SaveValue {
+    /// <summary>The only vars in BYOND's older format, appearance(icon,icon_state,...)</summary>
+    public static readonly string[] OldFormVars = ["icon", "icon_state", "layer", "dir", "pixel_x", "pixel_y", "text", "pixel_z"];
+
+    public bool OldForm { get; init; }
+}
 
 public sealed record SaveFile(string Name, string? Ext, byte[] Data) : SaveValue {
     /// <summary>BYOND's file kind byte, when known (see <see cref="SavefileByondBinary.FileKind"/>)</summary>
@@ -105,64 +124,55 @@ public static class SavefileText {
 
     /// <summary>
     /// The text of a directory: its own values on the first line (as ". = ..."), then its subdirectories.
-    /// With byondForm (ExportText()), as BYOND writes it: object("",N) gives the byte offset of the list in BYOND's
-    /// binary data, and each key of a long list run is on its own line. OpenDream's files keep N as the list's number.
+    /// byondForm writes it like BYOND's ExportText(), with each key of a long list on its own line and the byte offset
+    /// in BYOND's binary data as the N in object("path",N). In OpenDream's own files N is an index instead, see
+    /// <see cref="SavefileRefs"/>.
     /// </summary>
     public static string Write(SaveNode node, bool byondForm = false) {
         var builder = new StringBuilder();
+        var refs = new SavefileRefs();
         if (node.Values.Count > 0)
-            builder.Append(". = ").Append(WriteValues(node.Values, byondForm, -1));
+            WriteValues(builder.Append(". = "), node, new TextForm(refs, node, byondForm, 1));
         builder.Append('\n');
-        WriteChildren(builder, node, 0, byondForm);
+        WriteChildren(builder, node, 0, refs, byondForm);
         return builder.ToString();
     }
 
-    private static void WriteChildren(StringBuilder builder, SaveNode node, int indent, bool byondForm) {
+    private static void WriteChildren(StringBuilder builder, SaveNode node, int indent, SavefileRefs refs, bool byondForm) {
         foreach (string name in node.ChildNames) {
             node.TryGetChild(name, out var child);
             builder.Append('\t', indent).Append(EscapeName(name));
             if (child!.Values.Count > 0)
-                builder.Append(" = ").Append(WriteValues(child.Values, byondForm, indent));
+                WriteValues(builder.Append(" = "), child, new TextForm(refs, child, byondForm, indent + 2));
             builder.Append('\n');
-            WriteChildren(builder, child, indent + 1, byondForm);
+            WriteChildren(builder, child, indent + 1, refs, byondForm);
         }
     }
 
-    private static string WriteValues(List<SaveValue> values, bool byondForm, int indent) {
-        if (!byondForm)
-            return string.Join(",", values.Select(WriteValue));
-
-        var listStarts = new List<List<int>>();
-        SavefileByondBinary.EncodeValues(values, listStarts);
-        var builder = new StringBuilder();
-        for (int i = 0; i < values.Count; i++) {
+    private static void WriteValues(StringBuilder builder, SaveNode node, TextForm form) {
+        for (int i = 0; i < node.Values.Count; i++) {
             if (i > 0)
                 builder.Append(',');
-            WriteValue(builder, values[i], new TextForm(listStarts[i], indent + 2));
+            form.TopValue = node.Values[i];
+            WriteValue(builder, node.Values[i], form);
         }
-
-        return builder.ToString();
     }
 
-    /// <summary>BYOND's text form of one value: the byte offsets of its lists, and the tabs before a broken line</summary>
-    private sealed record TextForm(List<int> ListStarts, int Indent);
-
-    public static string WriteValue(SaveValue value) {
-        var builder = new StringBuilder();
-        WriteValue(builder, value, null);
-        return builder.ToString();
+    /// <summary>The directory being written, and the indentation for wrapped lines in BYOND's format</summary>
+    private sealed record TextForm(SavefileRefs Refs, SaveNode Node, bool Byond, int Indent) {
+        public SaveValue TopValue = SaveNull.Instance;
     }
 
-    private static void WriteValue(StringBuilder builder, SaveValue value, TextForm? form) {
+    private static void WriteValue(StringBuilder builder, SaveValue value, TextForm form) {
         switch (value) {
             case SaveList list: {
                 builder.Append("list(");
-                int[]? runCounts = form == null ? null : SavefileByondBinary.KeyRunCounts(list.Items);
+                int[]? runCounts = form.Byond ? SavefileByondBinary.KeyRunCounts(list.Items) : null;
                 for (int i = 0; i < list.Items.Count; i++) {
                     if (i > 0)
                         builder.Append(',');
                     if (runCounts?[i] > 10)
-                        builder.Append('\n').Append('\t', form!.Indent);
+                        builder.Append('\n').Append('\t', form.Indent);
                     WriteValue(builder, list.Items[i].Key, form);
                     if (list.Items[i].Value is { } assoc) {
                         builder.Append(" = ");
@@ -173,9 +183,48 @@ public static class SavefileText {
                 builder.Append(')');
                 return;
             }
-            case SaveListRef listRef when form != null:
-                builder.Append("object(\"\",").Append(listRef.Index >= 0 && listRef.Index < form.ListStarts.Count ? form.ListStarts[listRef.Index] : 0).Append(')');
+            case SaveAppearance { OldForm: true } look: {
+                builder.Append("appearance(");
+                int commas = 0;
+                for (int i = 0; i < SaveAppearance.OldFormVars.Length; i++) {
+                    if (look.Vars.Find(v => v.Name == SaveAppearance.OldFormVars[i]).Value is not { } lookValue)
+                        continue;
+                    builder.Append(',', i - commas);
+                    commas = i;
+                    WriteValue(builder, lookValue, form);
+                }
+
+                builder.Append(')');
                 return;
+            }
+            case SaveAppearance look:
+                builder.Append("mutable_appearance(");
+                bool hasType = look.Vars.Count > 0 && look.Vars[0].Name == "appearance";
+                bool broken = form.Byond && look.Vars.Count - (hasType ? 1 : 0) > 5;
+                for (int i = 0; i < look.Vars.Count; i++) {
+                    if (i > 0)
+                        builder.Append(broken ? "," : ", ");
+                    if (broken && (i > 0 || hasType))
+                        builder.Append('\n').Append('\t', form.Indent);
+                    builder.Append(look.Vars[i].Name).Append(" = ");
+                    WriteValue(builder, look.Vars[i].Value, form);
+                }
+
+                builder.Append(')');
+                return;
+            case SaveRef reference: {
+                int listNumber = form.Byond || reference.Path.Length > 0 ? -1 : SavefileRefs.ListsOf(form.TopValue).IndexOf(reference.Target);
+                if (listNumber >= 0) {
+                    builder.Append("object(\"\",").Append(listNumber).Append(')');
+                } else if (form.Refs.Find(form.Node, reference) is { } found) {
+                    string path = reference.Path.Length == 0 && !form.Byond ? "." : reference.Path;
+                    builder.Append("object(\"").Append(EscapeText(path)).Append("\",").Append(form.Byond ? found.Offset : found.Number).Append(')');
+                } else {
+                    form.Refs.InPlace(reference, target => WriteValue(builder, target, form));
+                }
+
+                return;
+            }
             default:
                 builder.Append(WriteSimpleValue(value));
                 return;
@@ -194,8 +243,6 @@ public static class SavefileText {
                 return type.Path;
             case SaveObject obj:
                 return "object(\"" + EscapeText(obj.Path) + "\")";
-            case SaveListRef listRef:
-                return "object(\"\"," + listRef.Index + ")";
             case SaveMatrix matrix:
                 return "matrix(" + string.Join(",", matrix.Values.Select(v => DreamProcNativeHelpers.FormatSignificant(v, 32))) + ")";
             case SaveVector vector:
@@ -289,6 +336,11 @@ public static class SavefileText {
     /// as in BYOND, and "-nan(ind)" cannot be read.
     /// </summary>
     public static void Read(string text, SaveNode node, bool import = false) {
+        ReadLines(text, node, import);
+        SavefileRefs.Resolve(node, byOffset: import);
+    }
+
+    private static void ReadLines(string text, SaveNode node, bool import) {
         var parents = new List<SaveNode> { node };
         var lines = text.Replace("\r", "").Split('\n');
         for (int i = 0; i < lines.Length; i++) {
@@ -355,8 +407,6 @@ public static class SavefileText {
         }
 
         if (values.Count > 0 && reader.AtEnd) {
-            if (import)
-                SavefileByondBinary.ResolveListOffsets(values);
             target.Values.Clear();
             target.Values.AddRange(values);
         } else {
@@ -536,8 +586,8 @@ public static class SavefileText {
                 var path = ReadText();
                 if (path == null)
                     return null;
-                if (TryRead(',')) // object("",N): a list of the same value
-                    return path.Length == 0 && ReadNumber() is { } index && TryRead(')') ? new SaveListRef((int)index) : null;
+                if (TryRead(',')) // object("path",N), a reference
+                    return ReadNumber() is { } number and >= 0 && TryRead(')') ? new SaveUnresolvedRef(path, (long)number) : null;
                 return TryRead(')') ? new SaveObject(path) : null;
             }
 
@@ -548,7 +598,48 @@ public static class SavefileText {
             if (TryReadWord("filedata("))
                 return ReadFile();
 
-            return ReadNumber() is { } number ? new SaveNumber(number) : null;
+            if (TryReadWord("appearance("))
+                return ReadOldAppearance();
+            if (TryReadWord("mutable_appearance("))
+                return ReadAppearance();
+
+            return ReadNumber() is { } simpleNumber ? new SaveNumber(simpleNumber) : null;
+        }
+
+        private SaveAppearance? ReadOldAppearance() {
+            var vars = new List<(string, SaveValue)>();
+            int index = 0;
+            while (!TryRead(')')) {
+                if (TryRead(',')) {
+                    index++;
+                    continue;
+                }
+
+                if (index >= SaveAppearance.OldFormVars.Length || ReadValue() is not { } value)
+                    return null;
+                vars.Add((SaveAppearance.OldFormVars[index], value));
+            }
+
+            return new SaveAppearance(vars) { OldForm = true };
+        }
+
+        private SaveAppearance? ReadAppearance() {
+            var vars = new List<(string, SaveValue)>();
+            if (TryRead(')'))
+                return new SaveAppearance(vars);
+
+            do {
+                SkipSpace();
+                int start = _pos;
+                while (_pos < text.Length && (char.IsAsciiLetterOrDigit(text[_pos]) || text[_pos] == '_'))
+                    _pos++;
+                string name = text[start.._pos];
+                if (name.Length == 0 || !TryRead('=') || ReadValue() is not { } value)
+                    return null;
+                vars.Add((name, value));
+            } while (TryRead(','));
+
+            return TryRead(')') ? new SaveAppearance(vars) : null;
         }
 
         private float? ReadNumber() {

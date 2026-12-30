@@ -1,0 +1,35 @@
+
+obj = object(".0")
+	.0
+		type = /obj
+		icon = filedata("name=x.dmi;length=202;crc32=0x58bf80eb;encoding=base64",{"
+iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAb3pUWHREZXNjcmlwdGlvbgAAeJxT
+VnBydff0U3Dx9eQqSy0qzszPU7BVMNEz4OIsz0wpyQBxuDgzUjPTM0rA7OKSxJJUBVsFpaLUFCUu
+zpTMomIFWwVDLs60osTcVAgbriYppzQVlyJlBVc/F7C9AE+uIyqtwpXrAAAAFklEQVR4nGP4z8Dw
+Hxmjcf9jiFBfAQBRFD/BaDC6RQAAAABJRU5ErkJggg==
+"})
+		overlays = list(appearance(object("../icon",0)),appearance(,"text"),object("",22),appearance(object("../icon",0),"blue",7,4,3,2),appearance(object("../icon",0),"red",3,,,,"i"))
+		underlays = list(object("../overlays",22))
+		contents = list(object(".0"))
+			.0
+				type = /obj/item
+				overlays = list(object("../../../overlays",6))
+		transform = list(2,0,3,0,2,4)
+look = appearance(filedata("name=x.dmi;length=202;crc32=0x58bf80eb;encoding=base64",{"
+iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAb3pUWHREZXNjcmlwdGlvbgAAeJxT
+VnBydff0U3Dx9eQqSy0qzszPU7BVMNEz4OIsz0wpyQBxuDgzUjPTM0rA7OKSxJJUBVsFpaLUFCUu
+zpTMomIFWwVDLs60osTcVAgbriYppzQVlyJlBVc/F7C9AE+uIyqtwpXrAAAAFklEQVR4nGP4z8Dw
+Hxmjcf9jiFBfAQBRFD/BaDC6RQAAAABJRU5ErkJggg==
+"}),"blue",7,4,3,2)
+list = list(appearance(,"text"),object("",6),filedata("name=x.dmi;length=202;crc32=0x58bf80eb;encoding=base64",{"
+iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAb3pUWHREZXNjcmlwdGlvbgAAeJxT
+VnBydff0U3Dx9eQqSy0qzszPU7BVMNEz4OIsz0wpyQBxuDgzUjPTM0rA7OKSxJJUBVsFpaLUFCUu
+zpTMomIFWwVDLs60osTcVAgbriYppzQVlyJlBVc/F7C9AE+uIyqtwpXrAAAAFklEQVR4nGP4z8Dw
+Hxmjcf9jiFBfAQBRFD/BaDC6RQAAAABJRU5ErkJggg==
+"}),object("",22))
+many = appearance(filedata("name=x.dmi;length=202;crc32=0x58bf80eb;encoding=base64",{"
+iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAb3pUWHREZXNjcmlwdGlvbgAAeJxT
+VnBydff0U3Dx9eQqSy0qzszPU7BVMNEz4OIsz0wpyQBxuDgzUjPTM0rA7OKSxJJUBVsFpaLUFCUu
+zpTMomIFWwVDLs60osTcVAgbriYppzQVlyJlBVc/F7C9AE+uIyqtwpXrAAAAFklEQVR4nGP4z8Dw
+Hxmjcf9jiFBfAQBRFD/BaDC6RQAAAABJRU5ErkJggg==
+"}),"red",3,,1,2)

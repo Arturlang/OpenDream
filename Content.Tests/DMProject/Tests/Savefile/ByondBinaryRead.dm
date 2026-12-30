@@ -171,13 +171,18 @@
 	ASSERT(length(file("bsav_tgmc_prefs.sav.byond.bak")) == length(file(BSAV_DIR + "tgmc_prefs.sav")))
 #endif
 
-	// A value that OpenDream cannot read (an appearance in overlays) is null; the rest is read
-	S = bsav_open("unsupported")
-	ASSERT(S["after"] == 1 && S["obj/.0/type"] == /obj)
-#ifdef OPENDREAM
-	ASSERT(isnull(S["obj/.0/overlays"]))
-#endif
-	del(S)
+	// Appearances in both of BYOND's formats, with references. The older format has no color or plane.
+	for(var/form in list("looks", "looks_old"))
+		S = bsav_open(form)
+		L = S["obj/.0/overlays"]
+		ASSERT(length(L) == 5 && L[2]:icon_state == "text" && L[3]:icon_state == "text")
+		ASSERT("[L[1]:icon]" == "x.dmi" && "[L[4]:icon]" == "x.dmi" && L[4]:layer == 7 && L[4]:pixel_x == 3)
+		ASSERT(L[4]:color == (form == "looks" ? "#123456" : null))
+		L = S["obj/.0/underlays"]
+		ASSERT(length(L) == 1 && L[1]:icon_state == "text")
+		L = S["list"]
+		ASSERT(length(L) == 4 && L[2]:icon_state == "text" && "[L[4]]" == "x.dmi")
+		del(S)
 
 	// A damaged file (cut inside a block): what comes before the damage is read. The file is kept as
 	// name_bad_000.sav, and what was read as name_bad_000.txt (BYOND: when it reads the damage; OpenDream: at open).
@@ -193,5 +198,5 @@
 	ASSERT(S["new"] == 1 && S["datum/.0/a"] == 5)
 	del(S)
 
-	for(var/name in list("values", "lists", "dirs", "objects", "files", "tgmc_prefs", "unsupported", "damaged"))
+	for(var/name in list("values", "lists", "dirs", "objects", "files", "tgmc_prefs", "looks", "looks_old", "damaged"))
 		bsav_clean(name)

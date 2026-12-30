@@ -98,6 +98,17 @@ public static class DreamFilterHelpers {
         return newFilter == filter ? null : newFilter;
     }
 
+    /// <summary>The filter's type, its name if it has one, and the vars that were set</summary>
+    public static IEnumerable<string> GivenVars(DreamFilter filter) {
+        yield return "type";
+        if (filter.FilterName != null)
+            yield return "name";
+        foreach (var (name, field) in GetFields(filter.GetType())) {
+            if ((filter.SetVars & field.Bit) != 0)
+                yield return name;
+        }
+    }
+
     /// <summary>The value of a filter var as BYOND gives it</summary>
     public static DreamValue GetVar(DreamFilter filter, string varName, DreamObjectTree objectTree) {
         switch (varName) {

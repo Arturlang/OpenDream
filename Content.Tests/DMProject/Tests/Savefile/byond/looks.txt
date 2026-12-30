@@ -1,0 +1,64 @@
+
+obj = object(".0")
+	.0
+		type = /obj
+		icon = filedata("name=x.dmi;length=202;crc32=0x58bf80eb;encoding=base64",{"
+iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAb3pUWHREZXNjcmlwdGlvbgAAeJxT
+VnBydff0U3Dx9eQqSy0qzszPU7BVMNEz4OIsz0wpyQBxuDgzUjPTM0rA7OKSxJJUBVsFpaLUFCUu
+zpTMomIFWwVDLs60osTcVAgbriYppzQVlyJlBVc/F7C9AE+uIyqtwpXrAAAAFklEQVR4nGP4z8Dw
+Hxmjcf9jiFBfAQBRFD/BaDC6RQAAAABJRU5ErkJggg==
+"})
+		overlays = list(mutable_appearance(icon = object("../icon",0), visibility = 0, plane = -32767),mutable_appearance(icon_state = "text", plane = -32767),object("",61),mutable_appearance(
+				appearance = /image,
+				icon = object("../icon",0),
+				icon_state = "blue",
+				overlays = list(mutable_appearance(icon_state = "deep", plane = -32767)),
+				dir = 4,
+				layer = 7,
+				pixel_x = 3,
+				pixel_y = 2,
+				color = "#123456"),mutable_appearance(appearance = /obj/item))
+		underlays = list(object("../overlays",61))
+		contents = list(object(".0"))
+			.0
+				type = /obj/item
+				overlays = list(object("../../../overlays",6))
+		transform = matrix(2,0,3,0,2,4)
+look = mutable_appearance(
+		appearance = /image,
+		icon = filedata("name=x.dmi;length=202;crc32=0x58bf80eb;encoding=base64",{"
+iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAb3pUWHREZXNjcmlwdGlvbgAAeJxT
+VnBydff0U3Dx9eQqSy0qzszPU7BVMNEz4OIsz0wpyQBxuDgzUjPTM0rA7OKSxJJUBVsFpaLUFCUu
+zpTMomIFWwVDLs60osTcVAgbriYppzQVlyJlBVc/F7C9AE+uIyqtwpXrAAAAFklEQVR4nGP4z8Dw
+Hxmjcf9jiFBfAQBRFD/BaDC6RQAAAABJRU5ErkJggg==
+"}),
+		icon_state = "blue",
+		overlays = list(mutable_appearance(icon_state = "deep", plane = -32767)),
+		dir = 4,
+		layer = 7,
+		pixel_x = 3,
+		pixel_y = 2,
+		color = "#123456")
+list = list(mutable_appearance(icon_state = "text", plane = -32767),object("",6),filedata("name=x.dmi;length=202;crc32=0x58bf80eb;encoding=base64",{"
+iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAb3pUWHREZXNjcmlwdGlvbgAAeJxT
+VnBydff0U3Dx9eQqSy0qzszPU7BVMNEz4OIsz0wpyQBxuDgzUjPTM0rA7OKSxJJUBVsFpaLUFCUu
+zpTMomIFWwVDLs60osTcVAgbriYppzQVlyJlBVc/F7C9AE+uIyqtwpXrAAAAFklEQVR4nGP4z8Dw
+Hxmjcf9jiFBfAQBRFD/BaDC6RQAAAABJRU5ErkJggg==
+"}),object("",50))
+many = mutable_appearance(name = "n",
+		icon = filedata("name=x.dmi;length=202;crc32=0x58bf80eb;encoding=base64",{"
+iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAYAAACzzX7wAAAAb3pUWHREZXNjcmlwdGlvbgAAeJxT
+VnBydff0U3Dx9eQqSy0qzszPU7BVMNEz4OIsz0wpyQBxuDgzUjPTM0rA7OKSxJJUBVsFpaLUFCUu
+zpTMomIFWwVDLs60osTcVAgbriYppzQVlyJlBVc/F7C9AE+uIyqtwpXrAAAAFklEQVR4nGP4z8Dw
+Hxmjcf9jiFBfAQBRFD/BaDC6RQAAAABJRU5ErkJggg==
+"}),
+		icon_state = "red",
+		overlays = list(mutable_appearance(icon_state = "deep", plane = -32767)),
+		desc = "d",
+		layer = 3,
+		pixel_x = 1,
+		pixel_y = 2,
+		maptext = "m",
+		color = "#111111",
+		alpha = 5,
+		plane = 2)
