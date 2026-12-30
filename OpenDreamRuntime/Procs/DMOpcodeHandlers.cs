@@ -1673,8 +1673,8 @@ namespace OpenDreamRuntime.Procs {
         */
         private static readonly string[] AnimatePositionalParams = ["time", "loop", "easing", "flags", "delay", "tag", "command"];
 
-        // BYOND 516 takes only these from a list
-        private static readonly HashSet<string> AnimateListVars = [
+        // BYOND 516 only accepts these, by name or in a list
+        private static readonly HashSet<string> AnimateVars = [
             "alpha", "appearance", "color", "dir", "icon", "icon_state", "infra_luminosity", "invisibility", "layer",
             "luminosity", "maptext", "maptext_height", "maptext_width", "maptext_x", "maptext_y", "pixel_w", "pixel_x",
             "pixel_y", "pixel_z", "space", "suffix", "transform"
@@ -1692,10 +1692,9 @@ namespace OpenDreamRuntime.Procs {
 
             try {
                 var argumentsArray = callArguments.ToArray();
-                List<string>? listNames = null; // Vars named by a list given as the appearance
                 foreach (var (name, value) in argumentsArray) {
                     if (name.TryGetValueAsString(out var argName))
-                        AddAnimateArgument(arguments, ref listNames, argName, value);
+                        AddAnimateArgument(arguments, argName, value);
                 }
 
                 // An unnamed appearance or list of vars is the appearance argument, but only if there's also a named one
@@ -1716,7 +1715,7 @@ namespace OpenDreamRuntime.Procs {
 
                     if (IsAnimateLook(argumentsArray[i].Value)) {
                         if (takesUnnamedLook)
-                            AddAnimateArgument(arguments, ref listNames, "appearance", argumentsArray[i].Value);
+                            AddAnimateArgument(arguments, "appearance", argumentsArray[i].Value);
                         continue;
                     }
 
@@ -1764,9 +1763,9 @@ namespace OpenDreamRuntime.Procs {
                     return ProcStatus.Continue;
                 }
 
-                if (listNames != null && obj is not DreamObjectFilter) {
-                    foreach (var name in listNames) {
-                        if (!AnimateListVars.Contains(name) && Array.IndexOf(AnimatePositionalParams, name) < 0)
+                if (obj is not DreamObjectFilter) {
+                    foreach (var name in arguments.Keys) {
+                        if (name != "Object" && !AnimateVars.Contains(name) && Array.IndexOf(AnimatePositionalParams, name) < 0)
                             throw new DMException($"bad arg name '{name}'"); // BYOND's message
                     }
                 }
@@ -1926,7 +1925,7 @@ namespace OpenDreamRuntime.Procs {
                    (value.TryGetValueAsDreamObject<DreamObjectImage>(out var image) && image.IsMutableAppearance);
         }
 
-        private static void AddAnimateArgument(Dictionary<string, DreamValue> arguments, ref List<string>? listNames, string name, DreamValue value) {
+        private static void AddAnimateArgument(Dictionary<string, DreamValue> arguments, string name, DreamValue value) {
             if (name == "appearance" && value.TryGetValueAsDreamList(out var list)) {
                 // A list of vars and their values
                 foreach (var key in list.EnumerateValues().ToArray()) {
@@ -1934,8 +1933,7 @@ namespace OpenDreamRuntime.Procs {
                         continue;
 
                     using var varValue = list.GetValue(key);
-                    (listNames ??= new()).Add(varName);
-                    AddAnimateArgument(arguments, ref listNames, varName, varValue);
+                    AddAnimateArgument(arguments, varName, varValue);
                 }
 
                 return;
