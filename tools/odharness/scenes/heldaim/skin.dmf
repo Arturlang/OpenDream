@@ -6,6 +6,7 @@ window "mainwindow"
 		is-default = true
 	elem "map"
 		type = MAP
+		right-click = true
 		pos = 0,0
 		size = 288x288
 		anchor1 = 0,0

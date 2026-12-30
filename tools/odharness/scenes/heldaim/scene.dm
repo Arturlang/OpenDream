@@ -25,6 +25,14 @@
 	name = "hud"
 	screen_loc = "8,8"
 
+// Like SS13's click catcher, covers the whole view and catches clicks where there's no visible turf
+/atom/movable/catcher
+	icon = 'tiles.dmi'
+	icon_state = "other"
+	name = "catcher"
+	mouse_opacity = 2
+	screen_loc = "1,1 to 9,9"
+
 /obj/box
 	icon = 'tiles.dmi'
 	icon_state = "box"
@@ -47,6 +55,7 @@
 /mob/proc/listen()
 	var/last
 	var/obj/box/box = new(locate(12, 7, 1))
+	var/atom/movable/catcher/catcher = new
 	while(TRUE)
 		sleep(1)
 		if(!fexists("go.txt"))
@@ -62,7 +71,11 @@
 					step(src, words[2] == "east" ? EAST : WEST)
 					note("at [x],[y]")
 					sleep(4)
+			if("catcher")
+				client.screen += catcher
 			if("start")
+				client.screen -= catcher
+				client.dragged_from = null
 				loc = locate(10, 6, 1)
 				box.loc = locate(12, 7, 1)
 			if("edge")
@@ -93,14 +106,19 @@
 /client/MouseUp(atom/object, location, control, params)
 	note("MouseUp object=[where(object)] loc=[where(location)] control=[control] [params]")
 
+// SS13's middle drag aimbot check. Marks the dragged atom, and only a drop clears it
+/client/var/atom/dragged_from
+
 /client/MouseDrag(atom/src_object, over_object, src_location, over_location, src_control, over_control, params)
+	if(params2list(params)["middle"])
+		dragged_from = src_location != over_location ? src_object : null
 	note("MouseDrag src=[where(src_object)] over=[where(over_object)] src_loc=[where(src_location)] over_loc=[where(over_location)] control=[src_control] [over_control] [params]")
 
 /client/MouseDrop(atom/src_object, over_object, src_location, over_location, src_control, over_control, params)
 	note("MouseDrop src=[where(src_object)] over=[where(over_object)] [params]")
 
 /client/Click(atom/object, location, control, params)
-	note("Click object=[where(object)] loc=[where(location)] [params]")
+	note("Click object=[where(object)] loc=[where(location)] mark=[where(dragged_from)] [params]")
 
 /client/MouseEntered(atom/object, location, control, params)
 	note("MouseEntered object=[where(object)] [params]")
