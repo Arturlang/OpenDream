@@ -1,0 +1,54 @@
+caller mob's own usr	null
+no usr: caller before	null
+datum New	null
+obj New	null
+turf New	null
+no usr: mob New	itself
+no usr: a proc it calls	itself
+no usr: after ..()	itself
+obj New	other /mob/thing
+no usr: after new obj	itself
+no usr: spawn in New	itself
+no usr: after a sleep in New	itself
+no usr: caller after	null
+outer New	itself
+inner New	itself
+outer New after the inner one	itself
+usr set in New	caller
+no usr: caller after usr was set in New	null
+New called as a proc	itself
+proc usr	null
+New called as a proc	null
+no usr: caller after M.New()	null
+mob Del	null
+vars	mob var null, plain mob var null
+usr set: caller before	caller
+datum New	caller
+obj New	caller
+turf New	caller
+usr set: mob New	itself
+usr set: a proc it calls	itself
+usr set: after ..()	itself
+obj New	other /mob/thing
+usr set: after new obj	itself
+usr set: spawn in New	itself
+usr set: after a sleep in New	itself
+usr set: caller after	caller
+outer New	itself
+inner New	itself
+outer New after the inner one	itself
+usr set in New	caller
+usr set: caller after usr was set in New	caller
+New called as a proc	itself
+proc usr	caller
+New called as a proc	caller
+usr set: caller after M.New()	caller
+mob Del	null
+vars	mob var caller, plain mob var caller
+by path: mob New	itself
+by path: a proc it calls	itself
+by path: after ..()	itself
+obj New	other /mob/thing
+by path: after new obj	itself
+by path: spawn in New	itself
+by path: after a sleep in New	itself
