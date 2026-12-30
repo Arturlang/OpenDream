@@ -302,7 +302,7 @@ def run_verbrange(case, golden, odh, Probe, ProbeError):
 MENUVERBS_KNOWN = {("hidden", "144,144", "floor"): ["none"]}
 
 
-def run_menuverbs(case, golden, odh, Probe, ProbeError):
+def run_menuverbs(case, golden, odh, Probe, ProbeError, prompts_now):
     """Compares every verb in the right-click menu of scenes/menuverbs with BYOND's menu"""
     want = json.loads((Path(__file__).resolve().parent / "golden" / f"client_{case}.json").read_text("utf-8"))
     scene = Path(__file__).resolve().parent.parent / "scenes" / case
@@ -339,6 +339,15 @@ def run_menuverbs(case, golden, odh, Probe, ProbeError):
                     if have != verbs:
                         fails.append(f"{case}: {phase} {point} {name}: not on BYOND {[v for v in have if v not in verbs]}, "
                                      f"missing {[v for v in verbs if v not in have]}")
+        # A verb prompts for an argument the click doesn't provide
+        p.context(176, 144)
+        verbs = p.context_item(0).get("verbs") or []
+        p.keys("{DOWN}{RIGHT}" + "{DOWN}" * verbs.index("takes num") + "{ENTER}")
+        end = time.time() + 5
+        while time.time() < end and not prompts_now():
+            time.sleep(0.05)
+        if not prompts_now():
+            fails.append(f"{case}: \"takes num\" picked in the menu doesn't ask for its number")
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     finally:
