@@ -217,6 +217,10 @@ Scenes live in `scenes/<name>/scene.dme`, are compiled by both compilers, run on
 Add `--scene` to shot/click/perf/windows to act on the scene engines. `mkdmi.py` makes solid-colour
 DMIs so scenes need no game assets.
 
+`python -I version_check.py` checks the version a build has when it comes from git tags, a source archive or the
+`VERSION` file. It uses its own small repository and takes 5 s. The client case `buildversion` checks where the version is
+shown and the message for a client with a different build.
+
 `python -I acz_check.py` (ODH_SLOT): made icons in the resource package (ACZ). A made icon's PNG is made when
 first needed; this starts scenes/lazyacz with the status host on, reads /manifest.txt and checks the hash of each
 made icon's file (about 1.5 s). Only a server with a Content.Client.zip beside it (a release: "hybrid ACZ") puts

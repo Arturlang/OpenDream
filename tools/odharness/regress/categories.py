@@ -103,6 +103,7 @@ CASE_CATS = {
     "throwspin": "movement anim", "lightpace": "light perf", "podfall": "anim render", "podhigh": "anim render",
     "bigicons": "perf resources", "lookchurn": "perf resources", "isbanned": "net", "login": "net", "loginhooks": "net",
     "loginwire": "net", "loginoff": "net", "loginpaused": "net", "loginlast": "net",
+    "buildversion": "net",
     "bannedpaused": "net", "soundburst": "sound perf",
     "glideburst": "movement perf", "noconsole": "net window", "reboot": "net window", "rebootstop": "net window",
     "watchdogstop": "net window", "sleepoffline": "net",

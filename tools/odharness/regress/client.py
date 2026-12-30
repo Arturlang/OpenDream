@@ -10415,6 +10415,9 @@ CASES["loginwire"] = lambda case, golden: login_cases.run_loginwire(case, golden
                                                                     scene_state)
 CASES["loginoff"] = lambda case, golden: login_cases.run_loginoff(case, golden, Probe, ProbeError, server_log,
                                                                   scene_state)
+import version_cases  # noqa: E402
+CASES["buildversion"] = lambda case, golden: version_cases.run_buildversion(case, golden, Probe, ProbeError, server_log,
+                                                                            scene_state)
 import boomspike_cases  # noqa: E402
 CASES["soundburst"] = lambda case, golden: boomspike_cases.run_soundburst(case, golden, odh, Probe, ProbeError,
                                                                           server_log)
