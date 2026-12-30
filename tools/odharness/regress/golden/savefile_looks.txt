@@ -1,0 +1,126 @@
+text before	/obj/thing over(icon_state=x plane=-32767) vis 0 filters 0 in 0
+text after	/obj/thing over(icon_state=x plane=-32767) vis 0 filters 0 in 0
+file before	/obj/thing over(icon=t.dmi plane=-32767) vis 0 filters 0 in 0
+file after	/obj/thing over(icon=t.dmi plane=-32767) vis 0 filters 0 in 0
+type before	/obj/thing over(name=look icon=t.dmi icon_state=turf desc=dd dir=4 layer=3 text=l pixel_x=3 pixel_w=2 color=#ff0000 alpha=50 plane=5 mouse_drop_pointer=1) vis 0 filters 0 in 0
+type after	/obj/thing over(name=look icon=t.dmi icon_state=turf desc=dd dir=4 layer=3 text=l pixel_x=3 pixel_w=2 color=#ff0000 alpha=50 plane=5 mouse_drop_pointer=1) vis 0 filters 0 in 0
+obj before	/obj/thing over(name=look icon=t.dmi icon_state=turf desc=dd dir=4 layer=3 text=l pixel_x=3 pixel_w=2 color=#ff0000 alpha=50 plane=5 mouse_drop_pointer=1 over(icon_state=inner plane=-32767)) vis 0 filters 0 in 0
+obj after	/obj/thing over(name=look icon=t.dmi icon_state=turf desc=dd dir=4 layer=3 text=l pixel_x=3 pixel_w=2 color=#ff0000 alpha=50 plane=5 mouse_drop_pointer=1 over(icon_state=inner plane=-32767)) vis 0 filters 0 in 0
+image of obj before	/obj/thing over(name=look icon=t.dmi icon_state=turf desc=dd dir=4 layer=3 text=l pixel_x=3 pixel_w=2 color=#ff0000 alpha=50 plane=5 mouse_drop_pointer=1 over(icon_state=inner plane=-32767)) vis 0 filters 0 in 0
+image of obj after	/obj/thing over(name=look icon=t.dmi icon_state=turf desc=dd dir=4 layer=3 text=l pixel_x=3 pixel_w=2 color=#ff0000 alpha=50 plane=5 mouse_drop_pointer=1 over(icon_state=inner plane=-32767)) vis 0 filters 0 in 0
+image before	/obj/thing over(icon=t.dmi icon_state=s dir=0 color=#123456 plane=-32767 mouse_drop_pointer=1 transform=[2,0,3,0,2,4] over(icon_state=deep plane=-32767) filter blur) vis 0 filters 0 in 0
+image after	/obj/thing over(icon=t.dmi icon_state=s dir=0 color=#123456 plane=-32767 mouse_drop_pointer=1 transform=[2,0,3,0,2,4] over(icon_state=deep plane=-32767) filter blur) vis 0 filters 0 in 0
+MA before	/obj/thing over(name=look icon=t.dmi icon_state=turf desc=dd dir=4 layer=3 text=l pixel_x=3 pixel_w=2 color=#ff0000 alpha=50 plane=5 mouse_drop_pointer=1 over(icon_state=inner plane=-32767)) vis 0 filters 0 in 0
+MA after	/obj/thing over(name=look icon=t.dmi icon_state=turf desc=dd dir=4 layer=3 text=l pixel_x=3 pixel_w=2 color=#ff0000 alpha=50 plane=5 mouse_drop_pointer=1 over(icon_state=inner plane=-32767)) vis 0 filters 0 in 0
+presets before	/obj/presets over(name=look icon=t.dmi icon_state=turf desc=dd dir=4 layer=3 text=l pixel_x=3 pixel_w=2 color=#ff0000 alpha=50 plane=5 mouse_drop_pointer=1) over(icon=t.dmi plane=-32767) over(icon_state=st plane=-32767) vis 0 filters 0 in 0
+presets after	/obj/presets over(name=look icon=t.dmi icon_state=turf desc=dd dir=4 layer=3 text=l pixel_x=3 pixel_w=2 color=#ff0000 alpha=50 plane=5 mouse_drop_pointer=1) over(icon=t.dmi plane=-32767) over(icon_state=st plane=-32767) vis 0 filters 0 in 0
+on new before	/obj/on_new over(icon_state=from new plane=-32767) vis 0 filters 0 in 0
+on new after	/obj/on_new over(icon_state=from new plane=-32767) vis 0 filters 0 in 0
+on new, cut before	/obj/on_new vis 0 filters 0 in 0
+on new, cut after	/obj/on_new over(icon_state=from new plane=-32767) vis 0 filters 0 in 0
+presets, other before	/obj/presets over(icon_state=only plane=-32767) vis 0 filters 0 in 0
+presets, other after	/obj/presets over(icon_state=only plane=-32767) vis 0 filters 0 in 0
+mob before	/mob over(icon_state=x plane=-32767) vis 0 filters 0 in 0
+mob after	/mob over(icon_state=x plane=-32767) vis 0 filters 0 in 0
+saved image	/image  s over 1
+overlay's name	name=v
+overlay's icon	icon=t.dmi
+overlay's icon_state	icon_state=v
+overlay's desc	desc=v
+overlay's dir	dir=0
+overlay's layer	layer=5
+overlay's opacity	opacity=1
+overlay's density	density=1
+overlay's gender	gender=male
+overlay's luminosity	luminosity=5
+overlay's infra_luminosity	infra_luminosity=5
+overlay's suffix	suffix=v
+overlay's text	text=v
+overlay's mouse_drop_zone	mouse_drop_zone=1
+overlay's mouse_opacity	mouse_opacity=2
+overlay's override	override=1
+overlay's appearance_flags	appearance_flags=5
+overlay's pixel_x	pixel_x=5
+overlay's pixel_y	pixel_y=5
+overlay's pixel_z	pixel_z=5
+overlay's pixel_w	pixel_w=5
+overlay's glide_size	glide_size=5
+overlay's invisibility	invisibility=5
+overlay's maptext	maptext=v
+overlay's maptext_width	maptext_width=5
+overlay's maptext_height	maptext_height=5
+overlay's maptext_x	maptext_x=5
+overlay's maptext_y	maptext_y=5
+overlay's color	color=#123456
+overlay's alpha	alpha=5
+overlay's blend_mode	blend_mode=5
+overlay's plane	plane=5
+overlay's render_source	render_source=v
+overlay's render_target	render_target=v
+overlay's icon_w	icon_w=5
+overlay's icon_z	icon_z=5
+overlay's mouse_over_pointer	mouse_over_pointer=5
+overlay's mouse_drag_pointer	mouse_drag_pointer=5
+overlay's mouse_drop_pointer	mouse_drop_pointer=5
+overlay's color matrix	color=[1,0,0,0,0,1,0,0,0,0,1,0.5,0,0,0,1,0,0,0,0]
+obj vars	name=thing layer=3 text=t appearance_flags=32 maptext=<b>x</b> color=[1,0,0,0,0,1,0,0,0,0,1,0.5,0,0,0,1,0,0,0,0] mouse_drop_pointer=1 transform=[1,0,5,0,1,0] vis_flags 128
+order before	/obj/thing over(icon_state=1 plane=-32767) over(icon_state=2 plane=-32767) over(icon_state=1 plane=-32767) under(icon_state=a plane=-32767) under(icon_state=1 plane=-32767) vis 0 filters 0 in 0
+order after	/obj/thing over(icon_state=1 plane=-32767) over(icon_state=2 plane=-32767) over(icon_state=1 plane=-32767) under(icon_state=a plane=-32767) under(icon_state=1 plane=-32767) vis 0 filters 0 in 0
+order text	. = object(".0")|.0|>type = /obj/thing|>overlays = list(mutable_appearance(icon_state = "1", plane = -32767),mutable_appearance(icon_state = "2", plane = -32767),object("",6))|>underlays = list(mutable_appearance(icon_state = "a", plane = -32767),object("../overlays",6))|
+filter angular_blur	name= x=1 y=2 size=3 offset=0 no color no space no icon no blend_mode no flags
+filter bloom	name= no x no y size=1 offset=2 no color no space no icon no blend_mode no flags
+filter color	name= no x no y no size no offset color=[1,0,0,0,0,1,0,0,0,0,0.5,0,0,0,0,1,0,0,0,0] space=1 no icon no blend_mode no flags
+filter displace	name= x=1 y=2 size=3 no offset no color no space icon=t.dmi no blend_mode flags=0
+filter drop_shadow	name= x=1 y=2 size=3 offset=1 color=#00ff00 no space no icon no blend_mode no flags
+filter layer	name= x=1 y=2 no size no offset color=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1,0,0,0,0] no space icon=t.dmi blend_mode=1 flags=0
+filter motion_blur	name= x=1 y=2 no size no offset no color no space no icon no blend_mode no flags
+filter outline	name= no x no y size=1 no offset color=#ff0000 no space no icon no blend_mode flags=0
+filter ripple	name= x=1 y=2 size=3 no offset no color no space no icon no blend_mode flags=0
+filter wave	name=w x=1 y=2 size=3 offset=0 no color no space no icon no blend_mode flags=0
+contents before	/obj/thing vis 0 filters 0 in 2
+contents after	/obj/thing vis 0 filters 0 in 2
+contents has	/obj/thing vis 0 filters 0 in 0 loc 1
+contents has	/obj/look over(icon_state=inner plane=-32767) over(icon_state=inside plane=-32767) vis 0 filters 0 in 1 loc 1
+mob's contents before	/mob vis 0 filters 0 in 1
+mob's contents after	/mob vis 0 filters 0 in 1
+emptied contents before	/obj/holder vis 0 filters 0 in 0
+emptied contents after	/obj/holder vis 0 filters 0 in 1
+vis_contents before	/obj/thing vis 1 filters 0 in 0
+vis_contents after	/obj/thing vis 1 filters 0 in 0
+vis_contents has	/obj/thing over(icon_state=in vis plane=-32767) vis 0 filters 0 in 0
+vars and lists before	/obj/vars over(icon_state=x plane=-32767) vis 0 filters 0 in 0
+vars and lists after	/obj/vars over(icon_state=x plane=-32767) vis 0 filters 0 in 0
+temp, plain, lists	1 6 1 icon_state=x plane=-32767 t.dmi t.dmi
+vars and lists text	. = object(".0")|.0|>type = /obj/vars|>plain = 6|>L = list(mutable_appearance(icon_state = "x", plane = -32767))|>L2 = object("../L",0)|>f1 = FILE|>f2 = object("../f1",0)|>overlays = list(object("../L",6))|
+a var with overlays	/list 1
+a var with overlays text	. = object(".0")|.0|>type = /obj/vars|>plain = 6|>L = list(mutable_appearance(icon_state = "x", plane = -32767))|>L2 = list(object("../L",6))|>f1 = FILE|>f2 = object("../f1",0)|>overlays = object("../L",0)|
+two files text	. = list(FILE,object("",6))|
+lists of one read	1 1
+twice text	. = object(".0")|.0|>type = /obj/twice|>a = list(1)|>ref = object("../a",0)|
+floor	New
+turf text	. = object(".0")|.0|>type = /turf/floor|>x = 2|>y = 2|>z = 1|>name = "saved"|>overlays = list(mutable_appearance(icon_state = "x", plane = -32767))|>contents = list(object(".0"))|>>.0|>>>type = /obj/thing|
+floor	New
+floor	Read
+turf	1 saved /turf/floor over(icon_state=x plane=-32767) vis 0 filters 0 in 1 has the thing old one's loc 
+floor	New
+floor	Read
+turf twice	1 in 1
+own Write and Read before	/obj/own over(icon_state=x plane=-32767) vis 0 filters 0 in 0
+own Write and Read after	/obj/own over(icon_state=x plane=-32767) over(icon_state=x plane=-32767) over(icon_state=own read plane=-32767) vis 0 filters 0 in 0
+appearance	icon_state=q dir=4
+appearance text	. = mutable_appearance(icon_state = "q", dir = 4)|
+overlays[1]	icon=t.dmi icon_state=s dir=6 plane=-32767 mouse_drop_pointer=1
+list of looks	icon_state=q dir=4 over(icon_state=deep plane=-32767), icon_state=q dir=4 over(icon_state=deep plane=-32767)
+import old	icon_state=q dir=4 layer=5 text=tt pixel_x=1 pixel_y=2 pixel_z=9 plane=-32767
+import no_type	icon_state=b pixel_x=3
+import no_var	icon_state=b pixel_y=4
+import none	plane=-32767
+import old_obj	/obj/thing over(icon_state=x plane=-32767) over(icon_state=x plane=-32767) under(icon_state=x plane=-32767) under(icon_state=txt plane=-32767) vis 0 filters 0 in 0 [2,0,3,0,2,4]
+reopened image	/obj/thing over(icon=t.dmi icon_state=s dir=0 color=#123456 plane=-32767 mouse_drop_pointer=1 transform=[2,0,3,0,2,4] over(icon_state=deep plane=-32767) filter blur) vis 0 filters 0 in 0
+reopened presets	/obj/presets over(name=look icon=t.dmi icon_state=turf desc=dd dir=4 layer=3 text=l pixel_x=3 pixel_w=2 color=#ff0000 alpha=50 plane=5 mouse_drop_pointer=1) over(icon=t.dmi plane=-32767) over(icon_state=st plane=-32767) vis 0 filters 0 in 0
+reopened order	/obj/thing over(icon_state=1 plane=-32767) over(icon_state=2 plane=-32767) over(icon_state=1 plane=-32767) under(icon_state=a plane=-32767) under(icon_state=1 plane=-32767) vis 0 filters 0 in 0
+reopened contents	/obj/thing vis 0 filters 0 in 2
+reopened vars and lists	/obj/vars over(icon_state=x plane=-32767) vis 0 filters 0 in 0
+reopened a var with overlays	/obj/vars over(icon_state=x plane=-32767) vis 0 filters 0 in 0
+reopened old_obj	/obj/thing over(icon_state=x plane=-32767) over(icon_state=x plane=-32767) under(icon_state=x plane=-32767) under(icon_state=txt plane=-32767) vis 0 filters 0 in 0
+reopened lists	1 t.dmi t.dmi
