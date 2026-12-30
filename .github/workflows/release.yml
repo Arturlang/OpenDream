@@ -1,65 +1,118 @@
 name: Release
 
-# A tag v* (for example v2026.12.07) builds the Windows client and server and the Linux client and
-# publishes them as a GitHub release. A tag test-* builds the same archives and keeps them as a run
-# artifact only (no release): use it to check this workflow.
+# A tag like v0.13.0 builds the four release archives, checks them and makes a GitHub release with them.
+# A tag like test-2026.12.30 does the same without the release. The run keeps the archives in both cases.
+# The engine commit has to be on the RobustToolbox fork before the tag is pushed, or the checkout fails.
 on:
   push:
     tags:
-      - 'v*'
+      - 'v[0-9]*.[0-9]*.[0-9]*'
       - 'test-*'
 
+env:
+  # true makes a draft that has to be published by hand
+  DRAFT_RELEASE: true
+
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  # The Linux archives are built on Windows too, the same way as by hand
+  build:
     runs-on: windows-latest
     timeout-minutes: 60
-
     steps:
     - uses: actions/checkout@v4
       with:
         submodules: recursive
+        # The version comes from the tags
+        fetch-depth: 0
 
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+    - uses: actions/setup-dotnet@v4
       with:
         dotnet-version: 10.0.x
 
-    - name: Build (Windows)
+    - name: Build and pack
+      shell: bash
+      run: python tools/packaging/pack.py --build --out dist
+
+    - name: Check the Windows server
       shell: bash
       run: |
-        dotnet build DMCompiler/DMCompiler.csproj -c Release -p:NuGetAudit=false --nologo -v q
-        dotnet build OpenDreamServer/OpenDreamServer.csproj -c Release -p:NuGetAudit=false --nologo -v q
-        dotnet build OpenDreamClient/OpenDreamClient.csproj -c Release -p:NuGetAudit=false --nologo -v q
+        version=()
+        if [[ "$GITHUB_REF_NAME" == v* ]]; then version=(--version "${GITHUB_REF_NAME#v}"); fi
+        python tools/packaging/check.py dist/OpenDream-server-??????????.zip "${version[@]}"
 
-    - name: Build (Linux client)
-      shell: bash
-      run: dotnet build OpenDreamClient -c Release -r linux-x64 --self-contained false -p:TargetOS=Linux -p:NuGetAudit=false --nologo -v q
-
-    - name: Pack
-      shell: bash
-      run: python tools/packaging/pack.py --out dist --label "${GITHUB_REF_NAME}"
-
-    - name: Upload archives (run artifact)
-      uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v4
       with:
         name: OpenDream-${{ github.ref_name }}
         path: |
           dist/*.zip
           dist/*.tar.gz
+        if-no-files-found: error
         retention-days: 14
         compression-level: 0
 
-    - name: Publish release
-      if: startsWith(github.ref_name, 'v')
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 10.0.x
+
+    - name: Unit tests
       shell: bash
-      env:
-        GH_TOKEN: ${{ github.token }}
+      run: dotnet test Content.Tests/Content.Tests.csproj -c Tools -p:NuGetAudit=false
+
+  check-linux:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 10.0.x
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: OpenDream-${{ github.ref_name }}
+        path: dist
+
+    - name: Check the Linux archives
       run: |
-        gh release create "${GITHUB_REF_NAME}" dist/*.zip dist/*.tar.gz \
-          --repo "${GITHUB_REPOSITORY}" \
-          --title "OpenDream ${GITHUB_REF_NAME}" \
-          --generate-notes \
-          --notes "Windows client and server, Linux client. All computers need the .NET 10 runtime (x64). Compile the game again with this build's compile.bat. Client and server must be from the same build."
+        version=()
+        if [[ "$GITHUB_REF_NAME" == v* ]]; then version=(--version "${GITHUB_REF_NAME#v}"); fi
+        python3 tools/packaging/check.py dist/OpenDream-server-linux-*.tar.gz "${version[@]}"
+        python3 tools/packaging/check.py dist/OpenDream-client-linux-*.tar.gz
+
+  release:
+    needs: [build, tests, check-linux]
+    if: startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: OpenDream-${{ github.ref_name }}
+        path: dist
+
+    - name: Make the release
+      run: |
+        if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+        else
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --draft="$DRAFT_RELEASE" --notes "" \
+            --title "$GITHUB_REF_NAME ($(date -u +%F))"
+        fi
