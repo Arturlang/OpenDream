@@ -15,6 +15,7 @@ public static class TgsPackaging {
             Directory.Delete(options.OutputDir, true);
         }
 
+        TgsVersion.Write();
         var platform = DeterminePlatform();
 
         // Package the server to <output dir>/bin/server
