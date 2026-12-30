@@ -97,7 +97,10 @@ public sealed class DreamObjectImage : DreamObject {
         // /mutable_appearance.overlays and /mutable_appearance.underlays are normal lists
         IsMutableAppearance = objectDefinition.IsSubtypeOf(ObjectTree.MutableAppearance);
 
-        AtomManager.SetAtomAppearance(this, AtomManager.GetAppearanceFromDefinition(ObjectDefinition));
+        // The look that a /mutable_appearance type sets is ignored, as in BYOND
+        AtomManager.SetAtomAppearance(this, IsMutableAppearance
+            ? MutableAppearance.Default
+            : AtomManager.GetAppearanceFromDefinition(ObjectDefinition));
     }
 
     public override void Initialize(DreamProcArguments args) {
