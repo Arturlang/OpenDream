@@ -411,8 +411,29 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             selected.IsDrag = true;
             UpdateMouseCursor(viewport, selected.Atom);
         }
-        if (selected.IsDrag)
+        if (!selected.IsDrag)
+            return;
+        if (over != null && _dreamInterfaceManager.ClientPixelShake != Vector2.Zero && GetAimedAtom(selected) is { } aimed)
+            SendDragOver(selected, aimed.Atom, aimed.IconPosition, aimed.VisPosition, false);
+        else
             SendDragOver(selected, over, iconPos, vis, false);
+    }
+
+    /// <summary>The atom under the held mouse, ignoring view shake so gun recoil doesn't move the aim</summary>
+    private (ClientObjectReference Atom, Vector2i IconPosition, bool IsScreen, Vector2i? VisPosition)? GetAimedAtom(EntityClickInformation selected) {
+        var under = GetAtomUnderMouse(selected.Viewport, selected.MouseRelative, selected.MouseGlobal);
+        var shake = ShakePixels(selected.Viewport);
+        if (shake == Vector2.Zero || under is null or { IsScreen: true })
+            return under;
+
+        var global = new ScreenCoordinates(selected.MouseGlobal.Position + shake, selected.MouseGlobal.Window);
+        var aimed = GetAtomUnderMouse(selected.Viewport, selected.MouseRelative + shake, global);
+        return aimed is { IsScreen: true } ? null : aimed;
+    }
+
+    private Vector2 ShakePixels(ScalingViewport viewport) {
+        var shake = _dreamInterfaceManager.ClientPixelShake * _dreamInterfaceManager.IconSize;
+        return new Vector2(-shake.X, shake.Y) * viewport.GetDrawBox().Size / viewport.ViewportSize;
     }
 
     /// <summary>Sends MouseDrag when the view moves under a still mouse. Releasing is still a click.</summary>
@@ -425,7 +446,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             return;
         _lastHeldCheck = now;
 
-        if (GetAtomUnderMouse(selected.Viewport, selected.MouseRelative, selected.MouseGlobal) is not { } under)
+        if (GetAimedAtom(selected) is not { } under)
             return;
 
         var moved = !Equals(under.Atom, selected.LastDragOver ?? selected.Atom);
@@ -439,7 +460,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (_dreamViewOverlay == null)
             return null;
 
-        var map = selected.Viewport.ScreenToMap(selected.MouseGlobal.Position);
+        var map = selected.Viewport.ScreenToMap(selected.MouseGlobal.Position + ShakePixels(selected.Viewport));
         var pos = _dreamViewOverlay.EngineToView(map.Position) + new Vector2(0.5f);
         return new Vector2i((int)MathF.Floor(pos.X), (int)MathF.Floor(pos.Y));
     }

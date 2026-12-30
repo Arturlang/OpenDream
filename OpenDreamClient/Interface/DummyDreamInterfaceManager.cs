@@ -25,6 +25,7 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public ViewRange View => new(5);
     public Vector2 CameraPan => Vector2.Zero;
     public Vector2 ClientPixelOffset => Vector2.Zero;
+    public Vector2 ClientPixelShake => Vector2.Zero;
     public ScreenLocationBounds DefaultMapBounds => new(0, 0, 5, 5);
     public void UpdateDefaultMapScreenBounds(ScreenLocationBounds bounds) { }
     public bool ShowPopupMenus => true;

@@ -110,6 +110,21 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         return delays;
     }
 
+    /// <summary>The appearance once all running animate() steps are done</summary>
+    public ImmutableAppearance? SettledAppearance {
+        get {
+            var look = _appearance;
+            if (_appearanceAnimations == null)
+                return look;
+            foreach (var animation in _appearanceAnimations) {
+                if (animation.LastInSequence && animation.Sequence.Loops != -1)
+                    look = animation.EndAppearance;
+            }
+
+            return look;
+        }
+    }
+
     /// <summary>animate() steps are running on this icon</summary>
     public bool AnimatesValues => _appearanceAnimations is { Count: > 0 };
 

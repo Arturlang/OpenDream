@@ -891,16 +891,25 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     /// <inheritdoc/>
     public Vector2 ClientPixelOffset { get; private set; }
 
+    /// <inheritdoc/>
+    public Vector2 ClientPixelShake { get; private set; }
+
     private NetEntity _pixelEntity = NetEntity.Invalid;
 
     /// <summary>client.pixel_x/y (and w/z) in tiles, as animated now. They move the view, not the screen objects.</summary>
     private Vector2 GetClientPixelOffset() {
+        ClientPixelShake = Vector2.Zero;
         if (!_pixelEntity.IsValid() || !_entityManager.TryGetEntity(_pixelEntity, out var uid) ||
             !_entityManager.TryGetComponent<DMISpriteComponent>(uid, out var sprite) ||
             sprite.Icon.Appearance is not { } appearance || IconSize <= 0)
             return Vector2.Zero;
 
         var offset = appearance.GetTotalPixelOffset(MapFormat);
+        if (sprite.Icon.Animating && sprite.Icon.SettledAppearance is { } settled) {
+            var shake = offset - settled.GetTotalPixelOffset(MapFormat);
+            ClientPixelShake = new Vector2(shake.X, shake.Y) / IconSize;
+        }
+
         return new Vector2(offset.X, offset.Y) / IconSize;
     }
 
@@ -2389,6 +2398,9 @@ public interface IDreamInterfaceManager {
 
     /// <summary>client.pixel_x/y in tiles: the view moves by them</summary>
     public Vector2 ClientPixelOffset { get; }
+
+    /// <summary>The part of <see cref="ClientPixelOffset"/> that comes from a running animation, like gun recoil</summary>
+    public Vector2 ClientPixelShake { get; }
 
     /// <summary>
     /// The default map's displayed region in tiles, relative to the view's bottom-left: the view,
