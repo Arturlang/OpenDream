@@ -1,0 +1,3 @@
+// What vis_flags do on overlays, underlays, images and vis_contents items
+#include "skin.dmf"
+#include "scene.dm"

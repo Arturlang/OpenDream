@@ -10522,6 +10522,7 @@ CASES["lyingclick"] = lambda case, golden: click_cases.run_lyingclick(case, gold
 CASES["verbrange"] = lambda case, golden: click_cases.run_verbrange(case, golden, odh, Probe, ProbeError)
 CASES["menuparts"] = lambda case, golden: click_cases.run_grid(case, golden, odh, Probe, ProbeError)
 CASES["menugroups"] = CASES["menuparts"]
+CASES["visflags"] = lambda case, golden: click_cases.run_visflags(case, golden, odh, Probe, ProbeError)
 CASES["chatclick"] = CASES["menuparts"]
 CASES["menuplace"] = CASES["menuparts"]
 CASES["chatlook"] = lambda case, golden: click_cases.run_chatlook(case, golden, odh, Probe, ProbeError)

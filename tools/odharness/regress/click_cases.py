@@ -196,6 +196,45 @@ def run_grid(case, golden, odh, Probe, ProbeError, size=(608, 480)):
         return [f"{case}: probe: {e}"]
 
 
+def run_visflags(case, golden, odh, Probe, ProbeError):
+    """scenes/visflags: colours and left clicks on a grid of points compared with a BYOND recording, for vis_flags on
+    overlays, underlays, images and vis_contents"""
+    from PIL import Image
+    p = Probe("odprobe")
+    odh("scene", case, 624, 519, "--od-only", "--wait", 0, "--cvar", p.cvar)  # the map is 608x480
+    want = json.loads((Path(__file__).parent / "golden" / f"client_{case}.json").read_text("utf-8"))
+    look = want.pop("look")
+
+    def wrong():
+        """{(row, column) of the cell: number of points with a different colour}"""
+        p.framedump(1, 1)
+        frame = Image.open(sorted((p.dir / "framedump").glob("*.png"))[-1]).convert("RGB")
+        if frame.size != (608, 480):
+            return {(0, 0): frame.size}
+        cells, step = {}, look["step"]
+        for r, line in enumerate(look["rows"]):
+            for c, letter in enumerate(line):
+                x, y = c * step + step // 2, r * step + step // 2
+                if "%02x%02x%02x" % frame.getpixel((x, y)) != look["names"][letter]:
+                    cell = (480 - y) // 64 + 1, x // 64 + 1
+                    cells[cell] = cells.get(cell, 0) + 1
+        return cells
+
+    try:
+        p.wait_ready()
+        end, cells = time.time() + 5, None
+        while time.time() < end:
+            cells = wrong()
+            if not cells:
+                break
+            time.sleep(0.1)
+        print(f"  {case}: {len(cells)} cells have points of another colour")
+        return [f"{case}: row {r}, column {c}: {n} points of another colour" for (r, c), n in sorted(cells.items())] + \
+            grid_differences(p, want, case)
+    except ProbeError as e:
+        return [f"{case}: probe: {e}"]
+
+
 def run_chatlook(case, golden, odh, Probe, ProbeError):
     """scenes/chatlook: stacked runechat on a map stretched 1.74 times, compared with byond.png after the messages have
     moved up. A pixel is wrong if BYOND has no similar one within a pixel of it"""
