@@ -73,7 +73,15 @@
 					sleep(4)
 			if("catcher")
 				client.screen += catcher
+			if("recoil") // like TGMC guns, moves the view back a tile and returns
+				for(var/i in 1 to 6)
+					animate(client, pixel_x = -40, time = 1, flags = ANIMATION_RELATIVE)
+					animate(pixel_x = 0, time = 2)
+					sleep(3)
+			if("pan")
+				client.pixel_x = 64
 			if("start")
+				client.pixel_x = 0
 				client.screen -= catcher
 				client.dragged_from = null
 				loc = locate(10, 6, 1)

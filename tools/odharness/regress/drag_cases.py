@@ -50,11 +50,11 @@ def run_dragclick(case, golden, odh, Probe, ProbeError, server_log):
 
 
 def run_heldaim(case, golden, odh, Probe, ProbeError, scenes):
-    """A button held on the map while the player walks, the mouse still (scenes/heldaim): each new atom under the
-    mouse is a MouseDrag(), so a TGMC gun's aim follows. OD sent none until the mouse moved, and the gun fired at the
-    first tile. The release stays a Click(). Through the input manager, with each button and modifier key. Over a
-    click catcher on the whole view each new tile counts too. A held middle button leaves no aimbot mark, and Shift
-    pressed or let go in a hold doesn't end it."""
+    """Holds a button on the map with a still mouse while the player walks (scenes/heldaim). Every new atom under the mouse
+    must send a MouseDrag(), since TGMC guns aim with it, and releasing must still be a Click(). Runs through the input
+    manager with each button and modifier key. With a click catcher over the whole view, each new tile counts too.
+    Holding the middle button must not leave an aimbot mark, pressing or releasing Shift must not end the hold, and
+    recoil (an animated client.pixel_x) must not move the aim."""
     p = Probe("odprobe")
     events, cmd_file = scenes / case / "events_od.txt", scenes / case / "go.txt"
     odh("scene", case, 288, 288, "--od-only", "--wait", 0, "--cvar", p.cvar)
@@ -117,6 +117,9 @@ def run_heldaim(case, golden, odh, Probe, ProbeError, scenes):
              ("middle button", (tile, "east"), {"button": "MouseMiddle"}, walk),
              ("shift pressed in the hold", (tile, "+Shift", "east", "-Shift"), {}, walk),
              ("shift let go in the hold", (tile, "-Shift", "east"), {"mod": "Shift"}, walk),
+             ("recoil", (tile, "recoil"), {}, []),
+             ("recoil on the click catcher", (tile, "recoil"), {"catcher": True}, []),
+             ("view moved", (tile, "pan"), {}, ["14,6"]),
              ("click catcher", (tile, "east"), {"catcher": True}, ["catcher"] * 5),
              ("walk off the box", (box, "east"), {}, [t.replace(",6", ",7") for t in walk]),
              ("on the hud", ((240, 48), "east"), {}, []),
