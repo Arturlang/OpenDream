@@ -14,6 +14,7 @@ var/global/datum/od_memory_tools/od_memory_tools = new
 		"client" = "Client", "ping" = "Ping", "entities" = "Entities", "queued" = "Queued", "resent" = "Resent",
 		"sent_mb" = "Sent MB", "received_mb" = "Received MB", "files" = "Files", "files_mb" = "Files MB",
 		"file_hashes" = "File Hashes", "files_left" = "Files Left", "screen" = "Screen", "images" = "Images",
+		"holder" = "Held By", "line" = "Line", "lists" = "Lists", "shared" = "Shared", "items" = "Items",
 	)
 	/// Rows of Memory Stats
 	var/list/names = list(
@@ -75,21 +76,67 @@ var/global/datum/od_memory_tools/od_memory_tools = new
 	if(sizes)
 		info += "[number(result["list_items"])] list items"
 		info += "server stopped for [number(result["ms"])] ms"
-	var/form = "<form action='byond://' method='get'><input type='hidden' name='src' value='\ref[src]'><input type='hidden' name='od_memory' value='types'>\
-		Type: <input type='text' name='filter' value='[html_encode(filter)]'> <input type='submit' value='Filter'></form>"
 	present(user, "od_memory_types", "Memory By Type", list(
 		link("Refresh", "types", list("filter" = filter)),
 		link("Measure Sizes", "types", list("filter" = filter, "sizes" = 1)),
-	), list("[info.Join(", ")]" = result["rows"]), form)
+	), list("[info.Join(", ")]" = result["rows"]), filter_form("Type", "types", filter))
 
-/datum/od_memory_tools/proc/mark(client/user)
+/datum/od_memory_tools/proc/show_list_holders(client/user, filter, since)
+	if(!allowed(user))
+		return
+	note(user, "measured list holders")
+	var/list/result = od_memory_list_holders(filter, top, since)
+	if(!result)
+		tell(user, "That mark doesn't include list holders, use Mark Lists instead.")
+		return
+	present(user, "od_memory_list_holders", "List Holders", list(
+		link("Refresh", "holders", list("filter" = filter, "mark" = since)),
+		link("Mark Lists", "mark_lists"),
+	) + since_links("holders", filter), list(
+		"[list_info(result, since)], server stopped for [number(result["ms"])] ms" = result["rows"],
+	), filter_form("Held by", "holders", filter, since))
+
+/datum/od_memory_tools/proc/show_list_makers(client/user, command = "get", filter, since)
+	if(!allowed(user))
+		return
+	if(command != "get")
+		note(user, "[command == "start" ? "started" : "stopped"] tracking list makers")
+	var/list/result = od_memory_list_makers(command, filter, top, since)
+	if(!result)
+		tell(user, "That mark was made before tracking started.")
+		return
+	var/info = "Not started"
+	if(result["running"])
+		info = "Running for [duration(result["seconds"])], [list_info(result, since)], server stopped for [number(result["ms"])] ms"
+	present(user, "od_memory_list_makers", "List Makers", list(
+		link("Start", "makers", list("command" = "start")),
+		link("Stop", "makers", list("command" = "stop")),
+		link("Refresh", "makers", list("filter" = filter, "mark" = since)),
+	) + (result["running"] ? since_links("makers", filter) : list()), list("[info]" = result["rows"]), filter_form("Proc", "makers", filter, since))
+
+/datum/od_memory_tools/proc/list_info(list/result, since)
+	. = "[number(result["lists"])] lists, [number(result["items"])] items, [number(result["kb"])] KB"
+	if(since)
+		. += ", since [since], [duration(result["age"])] ago"
+
+/// Links to compare with each mark
+/datum/od_memory_tools/proc/since_links(action, filter)
+	. = list()
+	var/list/marks = od_memory_marks()
+	for(var/name in marks)
+		. += link("Since [name] ([duration(marks[name])] ago)", action, list("filter" = filter, "mark" = name))
+
+/// With lists it also saves the list holders, which stops the server for a moment
+/datum/od_memory_tools/proc/mark(client/user, lists)
 	if(!allowed(user))
 		return
 	var/name = input(user, "Name of the mark. Memory Growth shows what changed since then.", "Mark Memory", time2text(world.timeofday, "hh:mm")) as text|null
 	if(!name || !allowed(user))
 		return
 	name = copytext(name, 1, 41)
-	od_memory_mark(name)
+	if(lists)
+		note(user, "marked list holders")
+	od_memory_mark(name, lists)
 	tell(user, "Marked memory as \"[html_encode(name)]\".")
 
 /datum/od_memory_tools/proc/show_growth(client/user, name, filter)
@@ -153,6 +200,13 @@ var/global/datum/od_memory_tools/od_memory_tools = new
 			show_types(user, href_list["filter"], text2num(href_list["sizes"] || "0"))
 		if("growth")
 			show_growth(user, href_list["mark"])
+		if("holders")
+			show_list_holders(user, href_list["filter"], href_list["mark"])
+		if("makers")
+			var/command = href_list["command"]
+			show_list_makers(user, (command == "start" || command == "stop") ? command : "get", href_list["filter"], href_list["mark"])
+		if("mark_lists")
+			mark(user, TRUE)
 		if("procs")
 			var/command = href_list["command"]
 			show_proc_times(user, (command == "start" || command == "stop") ? command : "get")
@@ -170,6 +224,12 @@ var/global/datum/od_memory_tools/od_memory_tools = new
 		if(params[key])
 			href += ";[key]=[url_encode("[params[key]]")]"
 	return "<a href='[href]'>[html_encode(text)]</a>"
+
+/datum/od_memory_tools/proc/filter_form(label, action, filter, since)
+	. = "<form action='byond://' method='get'><input type='hidden' name='src' value='\ref[src]'><input type='hidden' name='od_memory' value='[action]'>"
+	if(since)
+		. += "<input type='hidden' name='mark' value='[html_encode(since)]'>"
+	. += "[label]: <input type='text' name='filter' value='[html_encode(filter)]'> <input type='submit' value='Filter'></form>"
 
 /datum/od_memory_tools/proc/number(value)
 	if(abs(value) < 1)

@@ -17,6 +17,7 @@
 	icon_state = "mob"
 
 /obj/leaky
+	var/list/leaked
 
 var/global/scene_admin = 1
 var/global/list/scene_leaks = list()
@@ -39,6 +40,12 @@ var/global/list/scene_leaks = list()
 /mob/verb/memory_growth()
 	od_memory_tools.show_growth(client)
 
+/mob/verb/list_holders()
+	od_memory_tools.show_list_holders(client)
+
+/mob/verb/list_makers()
+	od_memory_tools.show_list_makers(client)
+
 /mob/verb/proc_times()
 	od_memory_tools.show_proc_times(client)
 
@@ -47,7 +54,12 @@ var/global/list/scene_leaks = list()
 
 /mob/verb/leak()
 	for(var/i in 1 to 25)
-		scene_leaks += new /obj/leaky(loc)
+		var/obj/leaky/L = new(loc)
+		L.leaked = list(1, 2)
+		scene_leaks += L
+
+/mob/verb/mark_lists()
+	od_memory_mark("lists", 1)
 
 /mob/verb/admin_off()
 	scene_admin = 0

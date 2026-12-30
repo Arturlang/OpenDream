@@ -11,6 +11,8 @@ ROW = ("(function(t){var r=[].slice.call(document.querySelectorAll('tbody tr')).
        "return r.cells[0].textContent==t})[0];return r?[].slice.call(r.cells).map(function(c){return c.textContent})"
        ".join(' '):'none'})('%s')")
 
+LINK = "[].filter.call(document.links,function(a){return a.textContent.indexOf('%s')==0})[0].click()"
+
 
 def run_memtools(case, golden, odh, Probe, ProbeError, server_log):
     p = Probe("odprobe")
@@ -55,8 +57,29 @@ def run_memtools(case, golden, odh, Probe, ProbeError, server_log):
         p.js_eval("od_memory_types", "(function(f){f.elements['filter'].value='/turf';f.submit()})(document.forms[0])")
         page("od_memory_types", "document.querySelectorAll('tbody tr').length", "1")
 
+        p.command("list-makers")
+        page("od_memory_list_makers", "/Not started/.test(document.body.textContent)", "true")
+        p.js_eval("od_memory_list_makers", LINK % "Start")
+        page("od_memory_list_makers", "/Running for/.test(document.body.textContent)", "true")
+        p.command("list-holders")
+        page("od_memory_list_holders", ROW % "global.scene_leaks", r"global.scene_leaks 1 0 1 [\d.]+")
+        # Mark Lists opens an input window, so a verb of the scene makes the mark instead
+        p.command("mark-lists")
+        time.sleep(0.2)
         p.command("leak")
         time.sleep(0.2)
+        p.command("list-makers")
+        page("od_memory_list_makers", ROW % "/mob/verb/leak", r"/mob/verb/leak \S*scene.dm:\d+ 25 50 [\d.]+")
+        p.js_eval("od_memory_list_makers", LINK % "Since lists")
+        page("od_memory_list_makers", ROW % "/mob/verb/leak", r"/mob/verb/leak \S*scene.dm:\d+ 25 25 0 [\d.]+")
+        p.command("list-holders")
+        page("od_memory_list_holders", ROW % "/obj/leaky.leaked", r"/obj/leaky.leaked 25 0 50 [\d.]+")
+        p.js_eval("od_memory_list_holders", LINK % "Since lists")
+        page("od_memory_list_holders", ROW % "/obj/leaky.leaked", r"/obj/leaky.leaked 25 25 0 [\d.]+")
+        p.js_eval("od_memory_list_holders", "(function(f){f.elements['filter'].value='/obj';f.submit()})(document.forms[0])")
+        page("od_memory_list_holders", "document.querySelectorAll('tbody tr').length", "1")
+        p.js_eval("od_memory_list_makers", LINK % "Stop")
+        page("od_memory_list_makers", "/Not started/.test(document.body.textContent)", "true")
         p.command("memory-growth")
         page("od_memory_growth", ROW % "/obj/leaky", r"/obj/leaky 25 26 1")
         p.command("proc-times")
@@ -69,7 +92,7 @@ def run_memtools(case, golden, odh, Probe, ProbeError, server_log):
         page("od_memory_clients", "document.querySelectorAll('tbody tr').length", "1")
         log = SCENE / "memtools_out.log"
         text = log.read_text("utf-8", "replace") if log.exists() else ""
-        for title in ("Memory Stats", "Memory By Type", "Memory Growth", "Proc Times", "Client Traffic"):
+        for title in ("Memory Stats", "Memory By Type", "Memory Growth", "Proc Times", "Client Traffic", "List Holders", "List Makers"):
             if title not in text:
                 fails.append(f"{case}: no {title} in the log file")
 
