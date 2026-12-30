@@ -185,43 +185,28 @@ public sealed partial class ControlWindow : InterfaceControl {
         return false;
     }
 
-    /// <summary>
-    /// titlebar, can-close or can-minimize changed: the OS window only takes its style when it's made, so the contents
-    /// move to a new one at the same place
-    /// </summary>
+    /// <summary>Called when titlebar, can-close or can-minimize changes</summary>
     public void UpdateTitleBar() {
-        if (_myWindow.osWindow is not { ClydeWindow: { } oldWindow } osWindow || _titleBarOptions == TitleBarOptions)
+        // Skip this for title and size changes, the say box resizes without setting any of these
+        if (_titleBarOptions == TitleBarOptions)
             return;
 
         _titleBarOptions = TitleBarOptions;
-        if (osWindow.WindowStyles == GetWindowStyles())
-            return;
-
-        var (position, size, placed) = (oldWindow.Position, oldWindow.Size, _placed);
-        var hadKeys = HasKeyboardFocus();
-        _switchingHost = true;
-        try {
-            UIElement.Orphan();
-            osWindow.Close();
-            _myWindow = (null, _myWindow.clydeWindow);
-            var newWindow = CreateWindow();
-            SetOsWindowSize(newWindow, size);
-            if (placed && newWindow.ClydeWindow != null) {
-                newWindow.ClydeWindow.Position = position;
-                _placed = true;
+        var styles = GetWindowStyles();
+        if (_myWindow.osWindow is { ClydeWindow: { } window } osWindow) {
+            if (osWindow.WindowStyles != styles) {
+                osWindow.WindowStyles = styles;
+                window.SetStyles(styles);
             }
-        } finally {
-            _switchingHost = false;
+        } else {
+            _myWindow.clydeWindow?.SetStyles(styles);
         }
-
-        if (hadKeys && WindowDescriptor.IsVisible.Value)
-            FocusFirstControl();
     }
 
     private (bool, bool, bool) TitleBarOptions =>
         (WindowDescriptor.TitleBar.Value, WindowDescriptor.CanClose.Value, WindowDescriptor.CanMinimize.Value);
 
-    // Those the OS window was made with
+    // The options currently applied to the OS window
     private (bool, bool, bool) _titleBarOptions;
 
     private void MoveHost(bool wants) {
@@ -353,8 +338,11 @@ public sealed partial class ControlWindow : InterfaceControl {
 
         if (!WindowDescriptor.TitleBar.Value || IsSmallBrowserOnlyWindow()) {
             styles |= OSWindowStyles.NoTitleBar;
-        } else if (!WindowDescriptor.CanClose.Value || !WindowDescriptor.CanMinimize.Value) {
-            styles |= OSWindowStyles.NoTitleOptions;
+        } else {
+            if (!WindowDescriptor.CanClose.Value)
+                styles |= OSWindowStyles.NoTitleOptions; // BYOND hides the other buttons too
+            if (!WindowDescriptor.CanMinimize.Value)
+                styles |= OSWindowStyles.NoMinimize;
         }
 
         return styles;
@@ -381,6 +369,7 @@ public sealed partial class ControlWindow : InterfaceControl {
         }
 
         _myWindow = (null, window);
+        UpdateTitleBar();
         LetParentControlSizeWindow();
         UpdateWindowAttributes(_myWindow);
     }

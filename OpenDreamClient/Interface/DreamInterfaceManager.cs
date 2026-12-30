@@ -2126,6 +2126,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         PromptWindow.CloseAll();
         _uploads.Reset();
 
+        // titlebar=false was set by the old skin
+        _clyde.MainWindow.SetStyles(OSWindowStyles.None);
         Windows.Clear();
         Menus.Clear();
         OpenDreamMenu.SkinGone();
