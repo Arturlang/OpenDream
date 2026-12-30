@@ -582,6 +582,10 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<string> BugReportDir =
         CVarDef.Create("opendream.bug_report_dir", "bugreports", CVar.CLIENTONLY | CVar.ARCHIVE);
 
+    /// <summary>The folder in the client's user data where .screenshot auto saves</summary>
+    public static readonly CVarDef<string> ScreenshotDir =
+        CVarDef.Create("opendream.screenshot_dir", "screenshots", CVar.CLIENTONLY | CVar.ARCHIVE);
+
     /// <summary>
     /// Bug report: the last 20 lines of the output control go in the state file. Off by default: they can hold
     /// other players' chat, and the issue tracker is public.

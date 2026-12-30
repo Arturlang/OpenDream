@@ -267,7 +267,7 @@ public sealed class BugReporter {
     }
 
     /// <summary>A short line for the user: in the output control, and a note at the top of the window for 15 s</summary>
-    private void Note(string text) {
+    public void Note(string text) {
         _sawmill.Info(text);
         if (_manager.DefaultOutput != null)
             _manager.Output(null, text);

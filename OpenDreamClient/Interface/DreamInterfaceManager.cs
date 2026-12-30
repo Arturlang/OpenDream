@@ -1211,20 +1211,6 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         return null;
     }
 
-    public void SaveScreenshot(bool openDialog) {
-        // ReSharper disable once AsyncVoidLambda
-        DefaultMap?.Viewport.Screenshot(async img => {
-            //TODO: Support automatically choosing a location if openDialog == false
-            var filters = new FileDialogFilters(new FileDialogFilters.Group("png"));
-            var tuple = await _fileDialogManager.SaveFile(filters);
-            if (tuple == null)
-                return;
-
-            await using var file = tuple.Value.fileStream;
-            await img.SaveAsPngAsync(file);
-        });
-    }
-
     public void Prompt(DreamValueType types, string title, string message, string defaultValue, Action<DreamValueType, object?>? onClose) {
         PromptWindow? prompt = null;
         bool canCancel = (types & DreamValueType.Null) == DreamValueType.Null;
