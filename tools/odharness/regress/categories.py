@@ -74,7 +74,7 @@ CASE_CATS = {
     "preloadbusy": "resources net", "preloadtotal": "resources net", "preloadslow": "resources net",
     "preloadresume": "resources net", "iconwait": "resources", "coldglide": "resources movement",
     "agentswap": "resources", "madeicon": "resources", "netstorm": "net sound perf", "stormdraw": "perf render",
-    "busycrowd": "perf render", "rejoin": "net", "screendel": "render net", "bugreport": "window",
+    "busycrowd": "perf render", "rejoin": "net", "screendel": "render net", "bugreport": "window", "autoscreenshot": "window",
     "odmenu": "window", "connectaddr": "window net", "clientlog": "window", "mobdraw": "movement render",
     "fontface": "text", "boldtext": "text", "mapzoom": "window render", "playonce": "anim", "mirage": "render",
     "kingbeam": "anim render", "soundstarve": "sound", "movestate": "anim movement", "winsize": "window",

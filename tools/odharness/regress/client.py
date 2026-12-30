@@ -10567,6 +10567,8 @@ import pastepage_cases  # noqa: E402
 CASES["pastepage"] = lambda case, golden: pastepage_cases.run_pastepage(case, golden, odh, Probe, ProbeError, SCENE_CVARS)
 import fileprompt_cases  # noqa: E402
 CASES["fileprompt"] = lambda case, golden: fileprompt_cases.run_fileprompt(case, golden, odh, Probe, ProbeError, SCENE_CVARS)
+import screenshot_cases  # noqa: E402
+CASES["autoscreenshot"] = lambda case, golden: screenshot_cases.run_autoscreenshot(case, golden, odh, Probe, OUT / "scene_od_client.log", slot_name)
 import anim_cases  # noqa: E402
 CASES["moveonly"] = lambda case, golden: anim_cases.run_moveonly(case, golden, odh, Probe, ProbeError)
 SOLO.add("moveonly")
