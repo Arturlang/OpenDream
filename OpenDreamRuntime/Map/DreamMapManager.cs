@@ -202,7 +202,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     /// same tick (use_level) and its tile bounds clear them before any is sent</summary>
     private bool _atomsInitialized;
 
-    private void SetTurf(Vector2i pos, int z, DreamObjectDefinition type, DreamProcArguments creationArguments) {
+    private void SetTurf(Vector2i pos, int z, DreamObjectDefinition type, DreamProcArguments creationArguments, DreamObject? usr = null) {
         if (IsInvalidCoordinate(pos, z))
             throw new ArgumentException("Invalid coordinates");
 
@@ -227,17 +227,17 @@ public sealed partial class DreamMapManager : IDreamMapManager {
             SetTurfAppearance(cell.Turf, appearance);
         }
 
-        cell.Turf.InitSpawn(creationArguments);
+        cell.Turf.InitSpawn(creationArguments, usr);
     }
 
-    public void SetTurf(DreamObjectTurf turf, DreamObjectDefinition type, DreamProcArguments creationArguments) {
+    public void SetTurf(DreamObjectTurf turf, DreamObjectDefinition type, DreamProcArguments creationArguments, DreamObject? usr = null) {
         turf.RunDelOverride(); // Runs the old turf's Del()
         if (turf.Deleted) {
             creationArguments.Dispose();
             return;
         }
 
-        SetTurf((turf.X, turf.Y), turf.Z, type, creationArguments);
+        SetTurf((turf.X, turf.Y), turf.Z, type, creationArguments, usr);
     }
 
     public void ResetTurf(DreamObjectTurf turf) {
@@ -715,7 +715,7 @@ public interface IDreamMapManager {
     public void InitializeAtoms();
     public void UpdateTiles();
 
-    public void SetTurf(DreamObjectTurf turf, DreamObjectDefinition type, DreamProcArguments creationArguments);
+    public void SetTurf(DreamObjectTurf turf, DreamObjectDefinition type, DreamProcArguments creationArguments, DreamObject? usr = null);
     /// <summary>Replaces the turf with a new world.turf</summary>
     public void ResetTurf(DreamObjectTurf turf);
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance);

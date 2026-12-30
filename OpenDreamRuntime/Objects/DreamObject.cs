@@ -958,7 +958,7 @@ public class DreamObject {
         return ObjectDefinition.TryGetProc(procName, out proc);
     }
 
-    public void InitSpawn([HandlesResourceDisposal] DreamProcArguments creationArguments) {
+    public void InitSpawn([HandlesResourceDisposal] DreamProcArguments creationArguments, DreamObject? usr = null) {
         if (ObjectDefinition.NoConstructors) {
             // Skip thread spinup.
             Initialize(creationArguments);
@@ -967,7 +967,7 @@ public class DreamObject {
         }
 
         var thread = new DreamThread("new " + ObjectDefinition.Type);
-        var procState = InitProc(thread, null, creationArguments);
+        var procState = InitProc(thread, usr, creationArguments);
 
         thread.PushProcState(procState);
         thread.Resume().Dispose();

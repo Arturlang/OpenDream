@@ -339,7 +339,7 @@ namespace OpenDreamRuntime.Procs {
                     return ProcStatus.Continue;
                 }
 
-                state.Proc.DreamMapManager.SetTurf(turf, objectDef, newArguments);
+                state.Proc.DreamMapManager.SetTurf(turf, objectDef, newArguments, state.Usr);
                 if (overrides is not null) {
                     foreach (var varOverride in overrides) {
                         using var overrideValue = state.Proc.ObjectTree.GetDreamValueFromJsonElement(varOverride.Value);

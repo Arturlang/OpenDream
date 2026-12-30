@@ -58,7 +58,7 @@ public sealed partial class DummyDreamMapManager : IDreamMapManager {
 
     public void InitializeAtoms() { }
 
-    public void SetTurf(DreamObjectTurf turf, DreamObjectDefinition type, DreamProcArguments creationArguments) {
+    public void SetTurf(DreamObjectTurf turf, DreamObjectDefinition type, DreamProcArguments creationArguments, DreamObject? usr = null) {
         turf.SetTurfType(type);
     }
 
