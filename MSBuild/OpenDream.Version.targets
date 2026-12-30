@@ -1,0 +1,37 @@
+<Project>
+  <!-- Puts the OpenDream version in an assembly. Set OdBuildInfoNamespace to also get a BuildInfo class with it. -->
+  <PropertyGroup>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+  <Target Name="ReadOpenDreamVersion">
+    <!-- Same properties from every project, so MSBuild runs git only once -->
+    <MSBuild Projects="$(MSBuildThisFileDirectory)OpenDream.Version.proj" Targets="GetOpenDreamVersion"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained;PublishDir;OutputPath;Configuration;Platform">
+      <Output TaskParameter="TargetOutputs" ItemName="_OpenDreamVersion" />
+    </MSBuild>
+    <PropertyGroup>
+      <OpenDreamVersion>%(_OpenDreamVersion.Identity)</OpenDreamVersion>
+      <OpenDreamCommit>%(_OpenDreamVersion.Commit)</OpenDreamCommit>
+      <OpenDreamFileVersion>%(_OpenDreamVersion.FileVersion)</OpenDreamFileVersion>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="SetOpenDreamVersion" BeforeTargets="GetAssemblyVersion" DependsOnTargets="ReadOpenDreamVersion">
+    <PropertyGroup>
+      <InformationalVersion>$(OpenDreamVersion)</InformationalVersion>
+      <FileVersion>$(OpenDreamFileVersion)</FileVersion>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="WriteOpenDreamBuildInfo" BeforeTargets="CoreCompile" DependsOnTargets="ReadOpenDreamVersion"
+          Condition="'$(OdBuildInfoNamespace)' != ''">
+    <PropertyGroup>
+      <OdBuildInfoFile>$(IntermediateOutputPath)BuildInfo.g.cs</OdBuildInfoFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(OdBuildInfoFile)" Overwrite="true" WriteOnlyWhenDifferent="true" Lines="namespace $(OdBuildInfoNamespace)%3B;public static partial class BuildInfo {;    public static readonly string Version = &quot;$(OpenDreamVersion)&quot;%3B;    public static readonly string Commit = &quot;$(OpenDreamCommit)&quot;%3B;}" />
+    <ItemGroup>
+      <Compile Include="$(OdBuildInfoFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

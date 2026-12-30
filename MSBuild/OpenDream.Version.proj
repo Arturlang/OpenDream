@@ -1,0 +1,51 @@
+<Project DefaultTargets="GetOpenDreamVersion">
+  <!-- Works out the version once per build, for OpenDream.Version.targets. It comes from git, or without a .git from the
+       VERSION file, which git archive (GitHub's source downloads) and the package tool's TGS build fill in. -->
+  <PropertyGroup>
+    <OdRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</OdRoot>
+    <!-- v1.2.3, v1.2.3-45-gabcdef12 or nothing, then the commit if the version doesn't have it -->
+    <OdDescribePattern>^(?:v([0-9]+\.[0-9]+\.[0-9]+)(?:-([0-9]+)-g([0-9a-f]+))?)?(?: ?([0-9a-f]{7,40}))?$</OdDescribePattern>
+  </PropertyGroup>
+
+  <Target Name="GetOpenDreamVersion" Returns="@(OpenDreamVersion)">
+    <Exec Condition="Exists('$(OdRoot).git')" Command="git describe --tags --long --always --abbrev=8 --match &quot;v[0-9]*.[0-9]*.[0-9]*&quot;"
+          WorkingDirectory="$(OdRoot)" ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low"
+          IgnoreStandardErrorWarningFormat="true" IgnoreExitCode="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="OdDescribe" />
+      <Output TaskParameter="ExitCode" PropertyName="OdDescribeExit" />
+    </Exec>
+    <Exec Condition="'$(OdDescribeExit)' == '0'" Command="git status --porcelain --untracked-files=no --ignore-submodules"
+          WorkingDirectory="$(OdRoot)" ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low"
+          IgnoreStandardErrorWarningFormat="true" IgnoreExitCode="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="OdDirty" />
+    </Exec>
+
+    <PropertyGroup>
+      <OdDescribe Condition="'$(OdDescribeExit)' != '0'"></OdDescribe>
+      <OdDescribe Condition="'$(OdDescribeExit)' == '' And Exists('$(OdRoot)VERSION')">$([System.IO.File]::ReadAllText('$(OdRoot)VERSION').Trim())</OdDescribe>
+      <OdDescribe Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(OdDescribe)', '$(OdDescribePattern)'))"></OdDescribe>
+      <OdBase>$([System.Text.RegularExpressions.Regex]::Replace('$(OdDescribe)', '$(OdDescribePattern)', '$1'))</OdBase>
+      <OdDistance>$([System.Text.RegularExpressions.Regex]::Replace('$(OdDescribe)', '$(OdDescribePattern)', '$2'))</OdDistance>
+      <OdCommit>$([System.Text.RegularExpressions.Regex]::Replace('$(OdDescribe)', '$(OdDescribePattern)', '$3$4'))</OdCommit>
+      <OdCommit Condition="$(OdCommit.Length) &gt; 8">$(OdCommit.Substring(0, 8))</OdCommit>
+      <OdDistance Condition="'$(OdDistance)' == ''">0</OdDistance>
+
+      <OdVersion>$(OdBase)</OdVersion>
+      <OdVersion Condition="'$(OdBase)' != '' And '$(OdDistance)' != '0'">$(OdBase)+$(OdDistance).g$(OdCommit)</OdVersion>
+      <OdVersion Condition="'$(OdBase)' != '' And '$(OdDirty)' != '' And '$(OdDistance)' != '0'">$(OdVersion).dirty</OdVersion>
+      <OdVersion Condition="'$(OdBase)' != '' And '$(OdDirty)' != '' And '$(OdDistance)' == '0'">$(OdVersion)+dirty</OdVersion>
+      <OdVersion Condition="'$(OdBase)' == ''">unknown</OdVersion>
+      <OdFileVersion>0.0.0.0</OdFileVersion>
+      <OdFileVersion Condition="'$(OdBase)' != ''">$(OdBase).$(OdDistance)</OdFileVersion>
+      <OdCommit Condition="'$(OdCommit)' == ''">unknown</OdCommit>
+      <OdCommit Condition="'$(OdDirty)' != ''">$(OdCommit)+</OdCommit>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <OpenDreamVersion Include="$(OdVersion)">
+        <Commit>$(OdCommit)</Commit>
+        <FileVersion>$(OdFileVersion)</FileVersion>
+      </OpenDreamVersion>
+    </ItemGroup>
+  </Target>
+</Project>

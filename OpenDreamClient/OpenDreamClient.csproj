@@ -41,4 +41,5 @@
   <PropertyGroup>
     <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;obj.stock/**</DefaultItemExcludes>
   </PropertyGroup>
+  <Import Project="..\MSBuild\OpenDream.Version.targets" />
 </Project>

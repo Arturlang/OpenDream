@@ -11,4 +11,5 @@
     <ItemGroup>
       <ProjectReference Include="..\RobustToolbox\Robust.Packaging\Robust.Packaging.csproj" />
     </ItemGroup>
+  <Import Project="..\MSBuild\OpenDream.Version.targets" />
 </Project>

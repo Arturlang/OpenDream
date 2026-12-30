@@ -7,6 +7,7 @@
     <Platforms>AnyCPU</Platforms>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <OutputPath>..\bin\DMCompiler\</OutputPath>
+    <OdBuildInfoNamespace>DMCompiler</OdBuildInfoNamespace>
     <!-- A full tgstation compile allocates its way to a ~2.7 GB peak in well under
          a minute. Workstation GC collects that on one thread and spends about a
          third of the wall clock doing it; server GC gives each core its own heap
@@ -29,4 +30,5 @@
   <Target Name="CopyDMStandardOnPublish" AfterTargets="Publish">
     <Copy SourceFiles="@(DMStandard)" DestinationFiles="@(DMStandard->'$(PublishDir)\DMStandard\%(RecursiveDir)%(Filename)%(Extension)')" />
   </Target>
+  <Import Project="..\MSBuild\OpenDream.Version.targets" />
 </Project>
