@@ -19,6 +19,84 @@ def _frame(p):
     return np.asarray(Image.open(files[-1]).convert("RGB"), dtype=np.int16)
 
 
+def run_planekeep(case, golden, odh, Probe, ProbeError, server_log):
+    """While something small animates, only its own plane and the ones that show it are drawn again
+    (opendream.plane_hold). Each frame is drawn in full as well: not a pixel may differ. Then the switch "planehold
+    break", which keeps planes that changed, must be found by that check, and a click must find the same atoms with
+    kept planes as without. PLANEKEEP_OLD=1: the option is off."""
+    p = Probe("odprobe", timeout=15)
+    fails = []
+
+    def act(name):
+        seen = len(re.findall(rf"HITANIM did {name}\b", server_log().read_text("utf-8", "replace")))
+        p.command(f"act {name}")
+        end = time.time() + 12
+        while time.time() < end:
+            if len(re.findall(rf"HITANIM did {name}\b", server_log().read_text("utf-8", "replace"))) > seen:
+                return
+            time.sleep(0.03)
+        fails.append(f"{case}: {name}: not done")
+
+    def picks():
+        found = []
+        for x in range(24, 600, 64):
+            for y in range(24, 470, 64):
+                r = p.pick(x, y)
+                found.append((x, y, r.get("name"), r.get("icon_x"), r.get("icon_y")))
+        return found
+
+    try:
+        odh("scene", "hitanim", 640, 520, "--od-only", "--wait", 0, "--cvar", p.cvar)
+        p.wait_ready()
+        p.set_cvar("opendream.engine_lighting", "true")
+        p.set_cvar("opendream.light_look", "1")
+        keep = "false" if os.environ.get("PLANEKEEP_OLD") else "true"
+        p.set_cvar("opendream.plane_hold", keep)
+        p.framewatch(20)
+        for name in ("body", "vishit", "imagehit", "pick", "drop", "blink", "group", "under", "lamp"):
+            p.send("planehold", "verify", "on")
+            a = p.send("planehold", "get")
+            act(name)
+            b = p.send("planehold", "get")
+            p.send("planehold", "verify", "off")
+            frames = b["frames_rendered"] - a["frames_rendered"]
+            held, drawn = b["held"] - a["held"], b["drawn"] - a["drawn"]
+            print(f"  {case}: {name}: {frames} frames, a frame {drawn / max(frames, 1):.1f} planes drawn, {held / max(frames, 1):.1f} kept; "
+                  f"{b['compared']} compared, {b['differ']} differ")
+            if b["differ"] or b["compared"] < 3:
+                fails.append(f"{case}: {name}: {b['differ']} of {b['compared']} frames differ: {b['last']}")
+            if held < 2 * frames:
+                fails.append(f"{case}: {name}: {held / max(frames, 1):.1f} planes kept a frame, want 2 or more")
+        with_kept = picks()
+        p.set_cvar("opendream.plane_hold", "false")
+        p.framewatch(5)
+        if picks() != with_kept:
+            fails.append(f"{case}: clicks find other atoms with kept planes")
+        p.set_cvar("opendream.plane_hold", keep)
+        p.framewatch(5)
+        p.send("planehold", "break", "on")
+        p.send("planehold", "verify", "on")
+        act("vishit")
+        broken = p.send("planehold", "get")
+        print(f"  {case}: with the break {broken['differ']} of {broken['compared']} frames differ")
+        if not broken["differ"]:
+            fails.append(f"{case}: the check didn't find planes that were kept wrongly")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        for args in (("planehold", "break", "off"), ("planehold", "verify", "off")):
+            try:
+                p.send(*args)
+            except Exception:  # noqa: BLE001 - the client may be gone
+                pass
+        for name, value in (("opendream.plane_hold", "true"), ("opendream.light_look", "0"), ("opendream.engine_lighting", "false")):
+            try:
+                p.set_cvar(name, value)
+            except Exception:  # noqa: BLE001 - the client may be gone
+                pass
+    return fails
+
+
 def run_hitsmooth(case, golden, odh, Probe, ProbeError, server_log):
     """With Smooth rotations on, the map is drawn at a larger scale while something turned is in view. Items put on a table
     and attacking mobs only turn for a moment, so those must not scale it up. Anything that stays turned or keeps turning

@@ -10348,6 +10348,7 @@ CASES["holdanim"] = lambda case, golden: holdanim_cases.run_holdanim(case, golde
 CASES["stepanim"] = lambda case, golden: holdanim_cases.run_stepanim(case, golden, odh, Probe, ProbeError, server_log)
 import hitanim_cases  # noqa: E402
 CASES["hitanim"] = lambda case, golden: hitanim_cases.run_hitanim(case, golden, odh, Probe, ProbeError, server_log)
+CASES["planekeep"] = lambda case, golden: hitanim_cases.run_planekeep(case, golden, odh, Probe, ProbeError, server_log)
 CASES["hitsmooth"] = lambda case, golden: hitanim_cases.run_hitsmooth(case, golden, odh, Probe, ProbeError, server_log)
 import target_cases  # noqa: E402
 CASES["planefilters"] = lambda case, golden: target_cases.run_planefilters(case, golden, odh, Probe, ProbeError, server_log)
@@ -10543,6 +10544,7 @@ CASES["tooltip"] = lambda case, golden: tooltip_cases.run_tooltip(case, golden, 
 CASES["zlight"] = lambda case, golden: fov_cases.run_zlight(case, golden, odh, Probe, ProbeError)
 CASES["fovfeather"] = lambda case, golden: fov_cases.run_fovfeather(case, golden, odh, Probe, ProbeError)
 CASES["sightlean"] = lambda case, golden: fov_cases.run_sightlean(case, golden, odh, Probe, ProbeError)
+CASES["sightkeep"] = lambda case, golden: fov_cases.run_sightkeep(case, golden, odh, Probe, ProbeError)
 CASES["sightxray"] = lambda case, golden: fov_cases.run_sightxray(case, golden, odh, Probe, ProbeError)
 CASES["shipsmooth"] = lambda case, golden: fov_cases.run_shipsmooth(case, golden, odh, Probe, ProbeError)
 import sightlevel_cases  # noqa: E402

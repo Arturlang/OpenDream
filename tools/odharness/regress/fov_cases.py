@@ -788,3 +788,40 @@ def run_sightxray(case, golden, odh, Probe, ProbeError):
     except ProbeError as e:
         fails.append(f"{case}: probe: {e}")
     return fails
+
+
+def run_sightkeep(case, golden, odh, Probe, ProbeError):
+    """A mob behind a wall slides back and forth, seen with thermals, mesons and x-ray. The sight shading has its shape, so
+    the shading can't be kept from the last frame. Every frame is also drawn in full, and no pixel may differ."""
+    p = Probe("odprobe", timeout=10)
+    odh("scene", "sightwalls", 600, 600, "--od-only", "--wait", 0, "--cvar", p.cvar)
+    fails = []
+    try:
+        p.wait_ready()
+        p.set_cvar("opendream.plane_hold", "true")
+        p.set_cvar("opendream.sight_through_show", "0.4")
+        p.command("rays 1")
+        p.command("goto_xy 13 12")
+        p.command("marker 8 14")
+        p.command("wave")
+        for name, flags in (("thermals", SEE_MOBS), ("mesons", SEE_TURFS), ("x-ray", SEE_TURFS | SEE_MOBS | SEE_OBJS), ("none", 0)):
+            p.command(f"sightflags {flags}")
+            settled(p, 0.5)
+            p.send("planehold", "verify", "on")
+            a = p.send("status")["animated_looks"]
+            p.framewatch(40)
+            looks = p.send("status")["animated_looks"] - a
+            r = p.send("planehold", "get")
+            p.send("planehold", "verify", "off")
+            print(f"  {case}: {name}: {looks} steps of the animation, {r['compared']} frames compared, {r['differ']} differ")
+            if r["differ"] or flags and (looks < 5 or r["compared"] < 5):
+                fails.append(f"{case}: {name}: {looks} steps, {r['differ']} of {r['compared']} frames differ: {r['last']}")
+    except ProbeError as e:
+        fails.append(f"{case}: probe: {e}")
+    finally:
+        for name, value in (("opendream.sight_through_show", "1"), ("opendream.plane_hold_verify", "false")):
+            try:
+                p.set_cvar(name, value)
+            except Exception:  # noqa: BLE001 - the client may be gone
+                pass
+    return fails

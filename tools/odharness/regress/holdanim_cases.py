@@ -153,6 +153,10 @@ def run_holdanim(case, golden, odh, Probe, ProbeError, server_log):
                     fails.append(f"{case}: {name or 'start'}, look {look}: {full:.0f} frames a second drawn (want 5 to {most}), {held:.0f} held")
         p.set_cvar("opendream.hold_verify", "true")
         p.send("holdwalk", "reset")
+        # The frame right after a flick ends has to show the icon's own look again
+        for i in range(10):
+            act("flick")
+            time.sleep(0.4 + i * 0.03)
         for look, walk in (("0", "false"), ("1", "true")):
             p.set_cvar("opendream.light_look", look)
             p.set_cvar("opendream.hold_walk", walk)

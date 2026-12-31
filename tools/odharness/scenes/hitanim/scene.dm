@@ -8,6 +8,10 @@
 //   place      the item slides from the player onto the table and turns upright (/tg/ transfer_item_to_turf)
 //   turn       the item on the floor turns by 30 degrees, or back
 //   spin       it turns until it's stopped
+//   blink      an icon that loops, for a second
+//   group      a KEEP_TOGETHER thing with an overlay that turns, and something animated in its vis_contents
+//   lamp       a lamp next to the player gets brighter and dimmer
+//   under      something slides on the level below, seen through the hole
 //   wall       a floor tile of the view becomes a wall no one has seen yet, or a floor again
 // "later" starts a lunge after half a second, so a film can start first. -D AUTO plays them all in a loop.
 /world
@@ -275,6 +279,43 @@
 				animate(transform = matrix(), time = 3)
 			else
 				animate(tool, transform = matrix(), time = 0)
+		if("blink")
+			var/obj/bit/B = new(locate(28, 21, 2))
+			B.icon = 'loop.dmi'
+			B.icon_state = "blink"
+			sleep(10)
+			del(B)
+		if("group")
+			var/obj/bit/B = new(locate(24, 21, 2))
+			B.appearance_flags = KEEP_TOGETHER
+			B.alpha = 200
+			var/image/I = image('small.dmi', icon_state = "blue")
+			I.pixel_x = 10
+			B.overlays += I
+			var/obj/visual/V = new
+			V.icon = 'small.dmi'
+			V.icon_state = "tool"
+			V.plane = -4
+			B.vis_contents += V
+			animate(B, transform = turn(matrix(), 90), time = 4)
+			animate(V, pixel_y = 20, time = 8)
+			sleep(9)
+			del(V)
+			del(B)
+		if("lamp")
+#ifdef OPENDREAM
+			var/obj/lamp/L = new(locate(26, 22, 2))
+			for(var/i in 1 to 8)
+				od_set_light(L, 4, i / 8, "#FF8060")
+				sleep(1)
+			del(L)
+#endif
+		if("under")
+			var/obj/bit/B = new(locate(30, 19, 1))
+			B.plane = -113
+			animate(B, pixel_x = 64, time = 8, loop = -1)
+			sleep(9)
+			del(B)
 		if("wall")
 			var/turf/T = locate(23, 20, 2)
 			if(T.opacity)

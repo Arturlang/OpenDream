@@ -51,10 +51,12 @@ def run_planefilters(case, golden, odh, Probe, ProbeError, server_log):
             n = b["frames"] - a["frames"]
             return (b["copies"] - a["copies"]) / n, (b["filtered"] - a["filtered"]) / n
 
+        p.set_cvar("opendream.plane_hold", "false")  # Kept planes make no passes
         p.set_cvar("opendream.direct_plane_filters", "false")
         old, _ = passes()
         p.set_cvar("opendream.direct_plane_filters", "false" if os.environ.get("PLANEFILTERS_OLD") else "true")
         new, direct = passes()
+        p.set_cvar("opendream.plane_hold", "true")
         p.send("planehold", "verify", "on")
         p.framewatch(60)
         r = p.send("planehold", "get")
@@ -69,7 +71,7 @@ def run_planefilters(case, golden, odh, Probe, ProbeError, server_log):
     except (ProbeError, TimeoutError) as e:
         fails.append(f"{case}: {e}")
     finally:
-        reset(p, direct_plane_filters="true")
+        reset(p, direct_plane_filters="true", plane_hold="true")
     return fails
 
 

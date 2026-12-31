@@ -171,6 +171,12 @@ var/list/lamps = list()
 		return
 	new /mob/marker(locate(x, y, 1))
 
+// The green mob slides back and forth
+/mob/verb/wave()
+	for(var/mob/marker/M in world)
+		animate(M, pixel_x = 14, time = 4, loop = -1)
+		animate(pixel_x = -14, time = 4)
+
 /mob/verb/rays(on as num)
 	od_sight_rays(on)
 
