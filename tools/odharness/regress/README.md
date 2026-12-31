@@ -106,7 +106,7 @@ Output and server logs are in `out/regress/<case>/`.
 
 Each case has one or more categories (`categories.CASE_CATS`: light, sight, shuttle, movement, anim, render, text,
 browser, input, sound, window, resources, net, perf, smoke). `--changed` takes the paths changed from BASE (default:
-the merge base with implimentations-master-merge, `HEAD~1` on that branch; the working tree and new files count) and
+the merge base with master, `HEAD~1` on that branch; the working tree and new files count) and
 maps each: a scene folder to the cases that use the scene; a change in `client.py` or a `*_cases.py` to the cases whose
 functions (or helpers of the same file) changed, or that a changed table line names (all of a `*_cases.py` file's
 cases for its top-level lines); any other path by the first entry of `categories.PATH_CATS` it matches. It prints each

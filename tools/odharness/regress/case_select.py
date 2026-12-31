@@ -6,7 +6,7 @@ import categories
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-MAIN_BRANCH = "implimentations-master-merge"
+MAIN_BRANCH = "master"
 _src = {}
 
 
