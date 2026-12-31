@@ -757,6 +757,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
             } finally {
                 _planeHoldMain = false;
             }
+            if (ProbeSnapshotRequested || ProbeWatchFramesLeft > 0) {
+                foreach (var plane in Planes.Values) {
+                    if (plane.Held)
+                        PrepareHeldSprites(worldHandle, plane);
+                }
+            }
+
             ReadKeptLightCheck();
             if (holdCheck != null)
                 EndHoldCheck(holdCheck);

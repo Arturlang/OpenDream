@@ -44,8 +44,12 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     private IRenderTexture? _heldTarget;
     public int ImageVersion;
     public bool HoldValid, HeldEmpty;
-    /// <summary>The last draw had a sprite the keys do not show (the engine's light, the vision shading)</summary>
-    public bool HadOwnDraw;
+    /// <summary>Number of light and sight shading sprites in the last draw, and what they were drawn from</summary>
+    public int HeldOwnDraws;
+    public DreamViewOverlay.LightLook HeldLight;
+    public int HeldTextures;
+    /// <summary>Not drawn this frame, the image of the last one is reused</summary>
+    public bool Held { get; private set; }
     public Vector2i HeldViewport;
     public Box2 HeldBox;
     public TimeSpan HeldAt;
@@ -103,6 +107,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         Sprites.Clear();
         _temporaryRenderTarget = null;
         Drawn = false;
+        Held = false;
         SkippedEmpty = false;
         DrewDirect = false;
     }
@@ -110,6 +115,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// <summary>The plane can be drawn again in this frame (cover cull verify mode)</summary>
     public void ResetDrawn() {
         Drawn = false;
+        Held = false;
         SkippedEmpty = false;
         DrewDirect = false;
     }
@@ -310,6 +316,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         if (EmptyWithNoEffect()) {
             SkippedEmpty = true;
             // A plane that becomes empty has a new image (clear) for its readers
+            var wasClear = HeldEmpty && HoldValid && HasHeldTarget;
             if (!HeldEmpty) {
                 HeldEmpty = true;
                 ImageVersion++;
@@ -328,9 +335,10 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     overlay.ClearImage(handle, _temporaryRenderTarget.Size) is { } clear) {
                     _temporaryRenderTarget = clear;
                     overlay.RenderSourceLookup[name] = clear;
-                } else {
+                } else if (!wasClear) {
                     Passes[0]++;
                     handle.RenderInRenderTarget(_temporaryRenderTarget, () => { }, new Color());
+                    HoldValid = HasHeldTarget;
                 }
 
                 if (Master?.RenderTarget != null) {
@@ -342,13 +350,9 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             return;
         }
 
-        // The render targets this plane reads are drawn first, also those of higher planes (/tg/ relays its
-        // overlay lighting plane 21 to plane 12). Else the read gets the pool's texture with an old image.
-        if (Enabled)
-            overlay.DrawRenderSourcesOf(this, handle, worldAABB);
-
         // The image from the last draw is the one this draw would make (plane hold)
-        if (!HeldEmpty && overlay.CanHoldPlane(this, Index)) {
+        if (!HeldEmpty && Enabled && overlay.CanHoldPlane(this, handle, worldAABB)) {
+            Held = true;
             DreamViewOverlay.PlanesHeld++;
             DreamViewOverlay.PlanesHeldThisFrame++;
             if (Master?.RenderTarget != null && _temporaryRenderTarget != null)
@@ -357,6 +361,11 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         }
 
         HeldEmpty = false;
+        // The render targets this plane reads are drawn first, also those of higher planes (/tg/ relays its
+        // overlay lighting plane 21 to plane 12). Else the read gets the pool's texture with an old image.
+        if (Enabled)
+            overlay.DrawRenderSourcesOf(this, handle, worldAABB);
+        overlay.NotePlaneSources(this);
 
         // A master that copies the plane unchanged: the icons go straight into its render target, with no margin
         var direct = DrawsDirect();
@@ -615,6 +624,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             return;
         }
 
+        if (Held)
+            overlay.PrepareHeldSprites(handle, this);
         handle.UseShader(overlay.BlockColorInstance);
         foreach (var sprite in Sprites) {
             // Maptext isn't clickable unless mouse_opacity is 2, same as BYOND

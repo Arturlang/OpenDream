@@ -403,6 +403,11 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>The shapes of the movables that are seen through walls, so that the turfs around them stay hidden</summary>
     private Texture DrawSeenThrough(DrawingHandleWorld handle, Vector2i targetSize, Vector2 positionOffset) {
+        foreach (var (index, plane) in Planes) {
+            if (plane.Held && ShadeCovers(index))
+                PrepareHeldSprites(handle, plane);
+        }
+
         var shapes = _renderTargetPool.Rent(targetSize * _drawScale);
         _renderTargetPool.ReturnAtEndOfFrame(shapes);
         _seenThroughHandle = handle;

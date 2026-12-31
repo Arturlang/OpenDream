@@ -67,6 +67,8 @@ internal sealed partial class DreamViewOverlay {
         public DreamFilter[]? Filters;
         /// <summary>The plane whose image the sprite is drawn into (a group member: its group's), or int.MinValue</summary>
         public int DrawPlane;
+        /// <summary>Draw order within that plane</summary>
+        public int At;
 
         internal static bool SameFilters(DreamFilter[]? a, DreamFilter[]? b) {
             if (ReferenceEquals(a, b))
@@ -154,7 +156,8 @@ internal sealed partial class DreamViewOverlay {
                        _baseRenderTarget.Size == viewportSize * MapScale &&_gameTiming.RealTime - _lastFullDraw < MaxHold;
         // Particles or a flick: no frame is held, so no keys. The keys of 4000 /tg/ sprites cost 8% of the frame
         // (TG-17). The next frame is drawn too (no last view to match).
-        if (!NothingMovesByItself()) {
+        var changePlanes = _planeHoldOn && ChangeHoldOn;
+        if (!changePlanes && !NothingMovesByItself()) {
             _drawnView = null;
             _holdReady = false;
             _lastFullDraw = _gameTiming.RealTime;
@@ -165,7 +168,9 @@ internal sealed partial class DreamViewOverlay {
         // The view moved (the eye glides): this frame is drawn, and its keys are of no use while the view moves on.
         // PERF-16: the keys of a walking /tg/ frame cost 0.5-0.65 ms. The next frame with the same view is drawn too
         // (no keys to match), then frames are held as before.
-        if (HoldKeysSkipOn && lastView != null && lastView != view && !(HoldWalkOn && ChangeHoldOn)) {
+        // Unchanged planes can still be kept if only the sight or the light changed.
+        if (HoldKeysSkipOn && lastView != null && lastView != view && !(HoldWalkOn && ChangeHoldOn) &&
+            !(changePlanes && SamePlace(lastView.Value, view))) {
             if (HoldMissWanted)
                 HoldMisses["view (no keys)"] = HoldMisses.GetValueOrDefault("view (no keys)") + 1;
             HoldKeysSkipped++;
@@ -180,6 +185,8 @@ internal sealed partial class DreamViewOverlay {
             foreach (var plane in Planes.Values)
                 holdable &= plane.Enabled;
             var same = SameAsLastFrame() && _drawnView == view;
+            if (lastView == null || !SamePlace(lastView.Value, view))
+                _allPlanesChanged = true;
             _drawnKeys.Count = -1; // From an older frame, so nothing may be compared to them
             if (ListVerifyOn)
                 CheckChangeHold(same);
@@ -191,6 +198,7 @@ internal sealed partial class DreamViewOverlay {
             _drawnView = view;
             _lastFullDraw = _gameTiming.RealTime;
             NoPlaneKeys();
+            _planeChanges = changePlanes && !_allPlanesChanged;
             return false;
         }
 
@@ -230,6 +238,10 @@ internal sealed partial class DreamViewOverlay {
         _lastFullDraw = _gameTiming.RealTime;
         return false;
     }
+
+    /// <summary>Whether only the sight or the light differs</summary>
+    private static bool SamePlace(in ViewKey a, in ViewKey b) =>
+        a with { Epoch = b.Epoch, EyePoint = b.EyePoint, SightArea = b.SightArea } == b;
 
     private uint _checkedFrame;
     private KeyBuffer _checkedKeys = new();

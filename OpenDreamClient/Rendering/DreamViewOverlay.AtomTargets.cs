@@ -13,6 +13,8 @@ internal sealed partial class DreamViewOverlay {
         public IRenderTexture? Target;
         public SpriteKey Key;
         public bool Valid, Shared;
+        /// <summary>Incremented on each redraw</summary>
+        public int Version;
         public int TextureEpoch, IconSize;
         public uint LastUsed;
         /// <summary>The sprite that didn't have to be drawn in this frame</summary>
@@ -98,6 +100,7 @@ internal sealed partial class DreamViewOverlay {
 
         Fill(ref kept.Key, sprite, sprite, false, true, 0);
         kept.Valid = true;
+        kept.Version++;
         kept.TextureEpoch = _textureEpoch;
         kept.IconSize = IconSize;
         AtomTargetsDrawn++;

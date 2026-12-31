@@ -1,4 +1,5 @@
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 using Robust.Client.Graphics;
 using Robust.Client.Utility;
 using SixLabors.ImageSharp;
@@ -6,14 +7,9 @@ using SixLabors.ImageSharp.PixelFormats;
 
 namespace OpenDreamClient.Rendering;
 
-// PERF-16 plane hold (cvar opendream.plane_hold). A plane keeps its image from the last drawn frame, and its content
-// pass and copies are not done, when the frame hold's keys show the same sprites and master on it as in the last drawn
-// frame (same looks, icon frames, places, colours, transforms, order), the view is the same, and each image it reads
-// (relays, a master's mask) is one that was not drawn again since. The plane's "*" render target is then its own
-// texture that lasts from frame to frame, not one from the pool. Not held: a plane with the engine's light, the SS14
-// vision shading or a probe light (they change with no key), a sprite that takes clicks on a plane that takes clicks
-// (the mouse map reads the texture of the draw), a menu picture asked for, a hidden sprite (cover cull), a relay of a
-// drawn render target (no "*": no version).
+// Keeps the images of unchanged planes when the whole frame can't be held (cvar opendream.plane_hold). An animated sprite
+// then only redraws its own plane and the planes that read it. The frame hold's check says which planes changed. Without
+// it, the keys of all sprites are compared.
 internal sealed partial class DreamViewOverlay {
     /// <summary>Since start: planes held, planes drawn that could have been checked (test probe)</summary>
     public static long PlanesHeld, PlanesHoldDrawn;
@@ -22,6 +18,8 @@ internal sealed partial class DreamViewOverlay {
     public static bool PlaneHoldVerify;
     public static long PlaneHoldVerified, PlaneHoldDiffer, PlaneHoldDifferPixels;
     public static string? PlaneHoldLastDiffer;
+    /// <summary>Ignores changed sprites, to test that verify mode notices (test probe "planehold break")</summary>
+    public static bool PlaneHoldBreak;
 
     /// <summary>For the test probe's "drawcuts"</summary>
     public static bool ShareClearOn = true;
@@ -48,6 +46,8 @@ internal sealed partial class DreamViewOverlay {
 
     // The keys of this frame (_drawnKeys) and of the last drawn frame (_frameKeys) both match the plane images
     private bool _planeKeys, _lastDrawKeyed;
+    // _planesChanged is complete for this frame
+    private bool _planeChanges;
     // Key indices of each plane in the two buffers, made once a frame when a plane asks
     private bool _planeKeyIndex;
     private readonly Dictionary<int, (List<int> Now, List<int> Last)> _planeKeyRuns = new();
@@ -69,6 +69,7 @@ internal sealed partial class DreamViewOverlay {
         _planeKeys = false;
         _lastDrawKeyed = false;
         _planeKeyIndex = false;
+        _planeChanges = false;
     }
 
     private static void Why(Dictionary<string, long> into, string reason) {
@@ -105,10 +106,9 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// True when the plane's image from its last draw is the one this frame would draw. Its sources are drawn already
-    /// (DreamPlane.Draw calls this after DrawRenderSourcesOf).
+    /// Whether the plane's last image can be reused. Draws the planes it reads first.
     /// </summary>
-    internal bool CanHoldPlane(DreamPlane plane, int planeIndex) {
+    internal bool CanHoldPlane(DreamPlane plane, DrawingHandleWorld handle, Box2 worldAABB) {
         // The keys don't show the ships' shadows
         if (!_planeHoldMain || HasShipShadows || _hadShadows || ShipsFade)
             return false;
@@ -117,12 +117,12 @@ internal sealed partial class DreamViewOverlay {
             return false;
         }
 
-        if (!_planeKeys) {
+        if (!_planeChanges && !_planeKeys) {
             Why(PlaneHoldWhy, "no keys");
             return false;
         }
 
-        if (plane.HeldViewport != _planeHoldViewport || plane.HeldBox != _planeHoldBox) {
+        if (plane.HeldViewport != _planeHoldViewport || plane.HeldBox != _planeHoldBox || plane.HeldTextures != _textureEpoch) {
             Why(PlaneHoldWhy, "view");
             return false;
         }
@@ -133,72 +133,78 @@ internal sealed partial class DreamViewOverlay {
             return false;
         }
 
-        // What the keys do not show; also when it was in the last draw and is gone now (SS14 vision turned off)
-        if (plane.HadOwnDraw) {
-            Why(PlaneHoldWhy, "own draw last");
-            return false;
-        }
-
-        var mouse = plane.Master?.MouseOpacity != MouseOpacity.Transparent;
-        foreach (var sprite in plane.Sprites) {
-            if (sprite.EngineLight || sprite.Culled || sprite.MainIcon?.MenuSnapshotRequested == true) {
-                Why(PlaneHoldWhy, "own draw");
-                return false;
-            }
-
-            if (mouse && sprite.MouseOpacity != MouseOpacity.Transparent && !sprite.ShouldPassMouse) {
-                Why(PlaneHoldWhy, "mouse map");
-                return false;
-            }
-
-            if (sprite.HasRenderSource && !SourceSame(plane, sprite.RenderSource!)) {
-                Why(PlaneHoldWhy, "source");
-                return false;
-            }
-
-            if (!FilterSourcesSame(plane, sprite))
-                return false;
-            if (sprite.KeepTogetherGroup == null)
-                continue;
-
-            foreach (var member in sprite.KeepTogetherGroup) {
-                if ((member.HasRenderSource && !SourceSame(plane, member.RenderSource!)) || !FilterSourcesSame(plane, member))
-                    return false;
-            }
-        }
-
-        if (plane.Master != null && !FilterSourcesSame(plane, plane.Master))
-            return false;
-
-        if (!SameRuns(planeIndex)) {
+        if (!PlaneHoldBreak && (_planeChanges ? _planesChanged.Contains(plane.Index) : !SameRuns(plane.Index))) {
             Why(PlaneHoldWhy, "sprites");
             return false;
         }
 
-        return true;
-    }
+        // Light and sight shading have no keys. With mesons or thermals the shading also has the shapes of sprites from
+        // other planes.
+        var own = OwnDraws(plane);
+        if (own != plane.HeldOwnDraws || own > 0 && (plane.HeldLight != LightState() || _fovShow.Movables > 0)) {
+            Why(PlaneHoldWhy, "light");
+            return false;
+        }
 
-    private bool FilterSourcesSame(DreamPlane plane, RendererMetaData sprite) {
-        if (sprite.NoFilters || sprite.MainIcon?.Appearance is not { Filters.Length: > 0 } appearance)
-            return true;
-
-        foreach (var filter in appearance.Filters) {
-            var source = FilterRenderSource(filter);
-            if (source != null && !IsNoOpFilter(filter) && !SourceSame(plane, source)) {
-                Why(PlaneHoldWhy, "filter source");
-                return false;
-            }
+        foreach (var name in plane.SourceVersions.Keys)
+            DrawRenderSource(name, handle, worldAABB);
+        foreach (var (name, version) in plane.SourceVersions) {
+            var (now, texture) = SourceImage(name);
+            if (now != NoVersion && now == version && ReferenceEquals(texture, plane.SourceTextures.GetValueOrDefault(name)))
+                continue;
+            Why(PlaneHoldWhy, "source");
+            return false;
         }
 
         return true;
     }
 
-    /// <summary>The image of a source is the one the plane read at its last draw</summary>
-    private bool SourceSame(DreamPlane plane, string name) {
-        if (!_renderTargetPlanes.TryGetValue(name, out var source) || !source.HasHeldTarget)
-            return false; // A drawn render target, or a plane image from the pool: no version
-        return plane.SourceVersions.TryGetValue(name, out var version) && version == source.ImageVersion &&
-               ReferenceEquals(source.HeldTargetTexture, plane.SourceTextures.GetValueOrDefault(name));
+    private static int OwnDraws(DreamPlane plane) {
+        var count = 0;
+        foreach (var sprite in plane.Sprites) {
+            if (sprite.EngineLight)
+                count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>Everything the light and sight shading depend on. Hidden tiles are blacked out in the light pass.</summary>
+    internal readonly record struct LightLook(int Epoch, Vector2 EyePoint, Box2 SightArea, long Tiles, Vector2i TilesLow,
+        bool OtherGrids, SightFlags Sight);
+
+    private LightLook LightState() =>
+        new(_redrawEpoch, _lastView?.EyePoint ?? default, _lastView?.SightArea ?? default, _tileVersion, _hiddenTilesLow,
+            _otherGridFrames.Count > 0, _viewSight);
+
+    /// <summary>For images that aren't tracked, so they always count as changed</summary>
+    private const int NoVersion = int.MinValue;
+
+    /// <summary>Version and texture of a render source. If both match, the image is unchanged.</summary>
+    private (int Version, Texture? Texture) SourceImage(string name) {
+        if (_renderTargetPlanes.TryGetValue(name, out var plane))
+            return plane.HasHeldTarget ? (plane.ImageVersion, plane.HeldTargetTexture) : (NoVersion, null);
+        if (!RenderSourceLookup.TryGetValue(name, out var target))
+            return (0, null); // Nothing is drawn for it
+        return _atomTargets.TryGetValue(name, out var kept) && ReferenceEquals(kept.Target, target) && kept.Valid
+            ? (kept.Version, target.Texture) : (NoVersion, null);
+    }
+
+    /// <summary>
+    /// Loads the sprite textures of a plane that wasn't redrawn. The mouse map and the seen-through shapes need them.
+    /// </summary>
+    internal void PrepareHeldSprites(DrawingHandleWorld handle, DreamPlane plane) {
+        foreach (var sprite in plane.Sprites) {
+            if (sprite.EngineLight || sprite.BakedLayer != null || sprite.RenderedTexture != null)
+                continue;
+            if (sprite.HasRenderSource) {
+                if (!RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var source))
+                    continue;
+                sprite.TextureOverride = source.Texture;
+            }
+
+            SkipCulled(handle, sprite);
+        }
     }
 
     /// <summary>After a plane was drawn: what it read, for the next frame's check</summary>
@@ -211,17 +217,22 @@ internal sealed partial class DreamViewOverlay {
         plane.HeldViewport = _planeHoldViewport;
         plane.HeldBox = _planeHoldBox;
         plane.HeldAt = _gameTiming.RealTime;
-        plane.SourceVersions.Clear();
-        plane.SourceTextures.Clear();
-        plane.HadOwnDraw = false;
-        foreach (var sprite in plane.Sprites) {
-            if (sprite.EngineLight)
-                plane.HadOwnDraw = true;
-        }
-
+        plane.HeldTextures = _textureEpoch;
+        plane.HeldLight = LightState();
+        plane.HeldOwnDraws = OwnDraws(plane);
         if (!_planeHoldOn)
             return;
 
+        PlanesHoldDrawn++;
+    }
+
+    /// <summary>Notes the images the plane reads. Call it before the draw, which empties the KEEP_TOGETHER groups.</summary>
+    internal void NotePlaneSources(DreamPlane plane) {
+        if (_planeHoldReference || !_planeHoldMain || !_planeHoldOn)
+            return;
+
+        plane.SourceVersions.Clear();
+        plane.SourceTextures.Clear();
         foreach (var sprite in plane.Sprites) {
             NoteSources(plane, sprite);
             if (sprite.KeepTogetherGroup == null)
@@ -232,7 +243,6 @@ internal sealed partial class DreamViewOverlay {
 
         if (plane.Master != null)
             NoteSources(plane, plane.Master);
-        PlanesHoldDrawn++;
     }
 
     private void NoteSources(DreamPlane plane, RendererMetaData sprite) {
@@ -246,12 +256,8 @@ internal sealed partial class DreamViewOverlay {
         }
     }
 
-    private void NoteSource(DreamPlane plane, string name) {
-        if (!_renderTargetPlanes.TryGetValue(name, out var source))
-            return;
-        plane.SourceVersions[name] = source.ImageVersion;
-        plane.SourceTextures[name] = source.HeldTargetTexture;
-    }
+    private void NoteSource(DreamPlane plane, string name) =>
+        (plane.SourceVersions[name], plane.SourceTextures[name]) = SourceImage(name);
 
     private Vector2i _planeHoldViewport;
     private Box2 _planeHoldBox;
@@ -259,7 +265,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>The keys of the plane's sprites and master in this frame and in the last drawn frame are the same</summary>
     private bool SameRuns(int planeIndex) {
         if (!_planeKeyIndex)
-            IndexPlaneKeys();
+            IndexPlaneKeys(_drawnKeys, _frameKeys);
 
         if (!_planeKeyRuns.TryGetValue(planeIndex, out var runs))
             return true; // No key in either frame
@@ -276,7 +282,7 @@ internal sealed partial class DreamViewOverlay {
         return true;
     }
 
-    private void IndexPlaneKeys() {
+    private void IndexPlaneKeys(KeyBuffer keysNow, KeyBuffer keysLast) {
         _planeKeyIndex = true;
         foreach (var (now, last) in _planeKeyRuns.Values) {
             now.Clear();
@@ -286,8 +292,8 @@ internal sealed partial class DreamViewOverlay {
         }
 
         _planeKeyRuns.Clear();
-        AddRuns(_drawnKeys, true);
-        AddRuns(_frameKeys, false);
+        AddRuns(keysNow, true);
+        AddRuns(keysLast, false);
     }
 
     private void AddRuns(KeyBuffer keys, bool now) {

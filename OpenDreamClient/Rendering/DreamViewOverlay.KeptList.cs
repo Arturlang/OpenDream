@@ -469,8 +469,11 @@ internal sealed partial class DreamViewOverlay {
     private void TakeOut(ListEntry entry) {
         entry.Out = true;
         CountEntry(entry, -1);
-        foreach (var sprite in entry.Sprites)
+        foreach (var sprite in entry.Sprites) {
             sprite.Gone = true;
+            _planesPatched.Add(sprite.Plane);
+        }
+
         _listGone += entry.Sprites.Count;
         var chunk = entry.Chunk;
         switch (entry.Kind) {
@@ -575,6 +578,11 @@ internal sealed partial class DreamViewOverlay {
         if (_changesOn && _holdReady)
             _listNew.AddRange(_listAdds);
         ListTakenOut += _listGone;
+        if (_planeHoldOn) {
+            foreach (var sprite in _listAdds)
+                _planesPatched.Add(sprite.Plane);
+        }
+
         _listAdds.Sort();
         // The removed ones might still be in use by the last drawn frame
         SortedLists.Patch(_listAll, _listAdds, _listGone > 0 ? static s => s.Gone : null, _drawnMetaData, _listScratch);

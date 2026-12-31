@@ -1664,11 +1664,13 @@ internal static partial class TestProbeHook {
                         break;
                     }
                     case "planehold": {
-                        // planehold verify on|off | why on|off | get: planes kept from the last drawn frame (PERF-16)
+                        // planehold verify on|off | break on|off | why on|off | get: planes kept from the last drawn frame (PERF-16)
                         if (parts.Length > 3 && parts[2] == "verify") {
                             SetSwitch("DreamViewOverlay.PlaneHoldVerify", DreamViewOverlay.PlaneHoldVerify, v => DreamViewOverlay.PlaneHoldVerify = v, parts[3] == "on");
                             DreamViewOverlay.PlaneHoldVerified = DreamViewOverlay.PlaneHoldDiffer = DreamViewOverlay.PlaneHoldDifferPixels = 0;
                             DreamViewOverlay.PlaneHoldLastDiffer = null;
+                        } else if (parts.Length > 3 && parts[2] == "break") {
+                            SetSwitch("DreamViewOverlay.PlaneHoldBreak", DreamViewOverlay.PlaneHoldBreak, v => DreamViewOverlay.PlaneHoldBreak = v, parts[3] == "on");
                         } else if (parts.Length > 3 && parts[2] == "why") {
                             SetSwitch("DreamViewOverlay.PlaneHoldWhyOn", DreamViewOverlay.PlaneHoldWhyOn, v => DreamViewOverlay.PlaneHoldWhyOn = v, parts[3] == "on");
                             DreamViewOverlay.PlaneHoldWhy.Clear();
