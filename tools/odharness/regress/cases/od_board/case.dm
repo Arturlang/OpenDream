@@ -9,7 +9,7 @@
 // indrift (drifts in, lands; steps only on the deck), out, outdiag, outdrift (drifts off after the step), outtap.
 // Before (OpenDream dc9bd438): the straight halves of a diagonal key step took the key's place and ended its latch
 // (in, out, in; 180 to 210 degrees), a drift that landed on the deck made no latch (thrown back out), a body gliding
-// off a moving deck was landed back on it. The sweep tool: E:/ToolData/AI-tools/opendream/board.
+// off a moving deck was landed back on it.
 
 /world
 	maxx = 120

@@ -2,14 +2,14 @@
 
     python -I run.py [--byond] [--no-build]
 Env ODH_SLOT for the OpenDream run. Needs cargo (x86_64-pc-windows-msvc; i686-pc-windows-msvc for --byond) and
-E:/ToolData/AI-tools/opendream/odtest.py and byondtest.py.
+odtest.py and byondtest.py in the folder OD_LOCAL_TOOLS names.
 """
 import os, subprocess, sys, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-TOOLS = Path(os.environ.get("OD_AI_TOOLS", r"E:\ToolData\AI-tools\opendream"))
+TOOLS = Path(os.environ.get("OD_LOCAL_TOOLS", HERE))
 TARGET = Path(tempfile.gettempdir()) / "od_byondapi516_target"
 
 

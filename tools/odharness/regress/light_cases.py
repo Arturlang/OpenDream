@@ -1459,7 +1459,7 @@ def wedge_edge(img, x0, x1, y0, y1, top, level=0.5):
 
 
 DYN_OUT = Path(__file__).resolve().parent.parent / "out" / "dynlight"
-FILMS = Path(r"E:\ToolData\AI-tools\opendream\enginelight\out")
+FILMS = DYN_OUT / "films"
 
 
 def shadow_edge_line(img, geometry):

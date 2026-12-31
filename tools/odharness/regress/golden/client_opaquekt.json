@@ -1,5 +1,5 @@
 {
-  "how": "BYOND 516, scenes/opaquekt, left clicks posted into DreamSeeker's map (E:/ToolData/AI-tools/opendream/tgmouse/visxy_by.py ... opaquekt); points are 1-based view pixels from the bottom-left",
+  "how": "BYOND 516, scenes/opaquekt, left clicks posted into DreamSeeker's map; points are 1-based view pixels from the bottom-left",
   "points": [
     [113, 49, "gun icon-x=1;icon-y=1;left=1;button=left;screen-loc=4:17,2:17"],
     [144, 80, "gun icon-x=32;icon-y=32;left=1;button=left;screen-loc=5:16,3:16"],

@@ -12,14 +12,14 @@ It finds what a player would see: wrong overlays, animations, prompts, TGUI wind
     python -I tour.py --until lobby_preferences_xeno   # stop after that step (here: the lobby steps only)
     python -I tour.py --looks      # no lobby, no sound: runechat, order designator copies, fullscreen overlays,
                                    # foam, metal foam, shuttle dust, transit parallax (playtest 2026-12-05); out/tour_looks.
-                                   # BYOND: OD_TOUR_GOLDEN=E:\ToolData\AI-tools\opendream\tour_golden_looks with --golden
+                                   # BYOND: --golden with OD_TOUR_GOLDEN set to another folder
 
 Run `--golden` only when BYOND, TGMC or the steps change. It uses the real mouse for the right-click menu steps
 (BYOND's menu is a native menu), so DreamSeeker must be on top and not covered; the other steps need no focus.
 The OpenDream run uses no real mouse or keyboard: the test probe does the clicks.
 
 Output: `out/tour/od/<nn>_<step>/` and `out/tour/report.html` (OpenDream left, BYOND right, worst first).
-BYOND captures: `E:\ToolData\AI-tools\opendream\tour_golden` (`OD_TOUR_GOLDEN`); they are game screenshots and
+BYOND captures are in the folder `OD_TOUR_GOLDEN` names (`out/tour_golden` if it isn't set); they are game screenshots and
 stay out of the repository.
 
 Multi-z steps (`--ship multiz_debug`) also keep `screen.json` (the probe's sprites, in draw order) and `tiles.txt`
@@ -62,7 +62,7 @@ waits until `tour_<engine>.go` holds that number. Kinds:
 The body swap films (`ghost_swap`, `body_swap`, `ghost_again`, `take_swap`, `fresh_body`) walk the new body 4 steps right after the swap (client/Move, as a held key) and log `length(client.screen)` for the first ticks (`NOTE` lines in the log). The swaps are the ones an admin makes: the Aghost verb out and back in, Give Mob (`take_over`) from the admin ghost, and `spatial_agent`: a ctrl-shift click on the own ghost (`CtrlShiftClickOn`, called on the server with `usr` set), which makes a dressed human, gives it the key and deletes the ghost in one tick. The client is an admin through TGMC's `LOCALHOST_RANK` (log line `NOTE admin: yes`).
 
 A cold resource cache without touching the shared one: `TOUR_CVARS="opendream.rsc_cache=RscCacheTour"` (client cvars, comma separated; delete that folder first) and `TOUR_SERVER_CVARS="opendream.preload_rate=0,net.fakelagmin=0.05"` (no preload, 50 ms lag). With the preload on, a quick tour has all files on disk before the swaps.
-BYOND captures of the `--quick` steps (spatial_agent included; BYOND waits 1.5 s longer before that swap so its film shows it): `E:\ToolData\AI-tools\opendream\tour_golden_quick`, made with `OD_TOUR_GOLDEN` set to that folder (`--golden` deletes the folder first: never run it on `tour_golden` with `--quick`).
+BYOND captures of the `--quick` steps (spatial_agent included; BYOND waits 1.5 s longer before that swap so its film shows it): a folder of their own, made with `OD_TOUR_GOLDEN` set to that folder (`--golden` deletes the folder first: never run it on `tour_golden` with `--quick`).
 
 The film shots (PrintWindow) start late and miss frames: the swap is often over before the first shot. `TOUR_FRAMEDUMP="ghost_swap,body_swap"` takes those film steps with the probe's `framedump` instead: every frame the client drew, as the GPU drew it, in `<step>/dump/<frame>_<ms>.png` (a frame the same as the one before is only listed in `index.txt`; at most 150 kept).
 The stored BYOND films of the swap steps do not show the swap (it came before the first shot).

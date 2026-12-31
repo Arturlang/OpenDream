@@ -1331,8 +1331,8 @@ def run_contextmenu(case, golden):
 
 
 def run_dragptr(case, golden):
-    """The pointer while an atom is dragged (scenes/dragptr; playtest T15). Recorded on BYOND 516 with a real drag
-    (E:/ToolData/AI-tools/opendream/dragcursor.py): MOUSE_ACTIVE_POINTER and MOUSE_DRAG_POINTER show an arrow over a
+    """The pointer while an atom is dragged (scenes/dragptr; playtest T15). Recorded on BYOND 516 with a real drag:
+    MOUSE_ACTIVE_POINTER and MOUSE_DRAG_POINTER show an arrow over a
     dotted box, over a drop zone the box gets a plus; MOUSE_INACTIVE_POINTER and the default show the normal
     pointer, also over a drop zone. OD showed a crosshair, and a hand over every drop zone."""
     p = Probe("odprobe")

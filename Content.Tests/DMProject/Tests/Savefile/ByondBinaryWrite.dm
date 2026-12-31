@@ -1,5 +1,5 @@
 // OpenDream writes BYOND's binary savefile format: __od_savefile_convert(path, "byond" or "opendream").
-// That BYOND 516 reads these files: E:/ToolData/AI-tools/opendream/byondsav/od_to_byond.py.
+// A script that isn't in the repository checks that BYOND 516 reads these files.
 #ifndef BSAV_DIR
 #define BSAV_DIR "byond/"
 #endif

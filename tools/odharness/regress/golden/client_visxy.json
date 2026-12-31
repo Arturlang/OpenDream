@@ -1,5 +1,5 @@
 {
-  "how": "BYOND 516, scenes/visxy, left clicks posted into DreamSeeker's map (E:/ToolData/AI-tools/opendream/tgmouse/visxy_by.py); points are 1-based view pixels from the bottom-left; null: no click",
+  "how": "BYOND 516, scenes/visxy, left clicks posted into DreamSeeker's map; points are 1-based view pixels from the bottom-left; null: no click",
   "points": [
     [49, 49, "plain icon-x=17;icon-y=17;left=1;button=left;screen-loc=2:17,2:17"],
     [114, 18, "scaled icon-x=1;icon-y=1;vis-x=2;vis-y=2;left=1;button=left;screen-loc=4:18,1:18"],

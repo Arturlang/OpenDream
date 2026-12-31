@@ -1,5 +1,5 @@
 // Savefiles that BYOND wrote (its binary format) are read. byond/<name>.sav was written by BYOND 516, byond/<name>.txt
-// is its ExportText("/") there (made by E:/ToolData/AI-tools/opendream/byondsav/make_fixtures.py). Passes on BYOND too.
+// is its ExportText("/") there (made by a script that isn't in the repository). Passes on BYOND too.
 #ifndef BSAV_DIR
 #define BSAV_DIR "byond/"
 #endif

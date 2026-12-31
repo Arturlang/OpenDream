@@ -42,7 +42,7 @@ def run_viewvalue(case, golden, odh, Probe, ProbeError):
     """RW sets client.view = "15x15" and reads it back (getviewsize). BYOND gives the text as it was set (a square one
     too) and a runtime error "invalid view size" for "7", null or "15X15", leaving the view as it was. OD gave 7 for
     every square text and took null as the world's view. The scene's lines must equal golden/client_viewvalue.txt
-    (BYOND, hidden desktop: E:/ToolData/AI-tools/opendream/rwhud/by_hidden.py)."""
+    (BYOND, hidden desktop)."""
     want = [l for l in (HERE / "golden" / f"client_{case}.txt").read_text("utf-8").splitlines() if l.strip()]
     events = HERE.parent / "scenes" / case / "events_od.txt"
     events.unlink(missing_ok=True)

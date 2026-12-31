@@ -367,7 +367,7 @@ def run_zlight(case, golden, odh, Probe, ProbeError):
 
 
 FE_OUT = Path(__file__).resolve().parent.parent / "out" / "fovfeather"
-FE_SAVE = Path(r"E:/ToolData/AI-tools/opendream/enginelight/frames-1215/los_feather")
+FE_SAVE = FE_OUT / "saved"
 FE_DARK = 3          # of 255: a pixel counts as hidden
 FE_MAX_STEP_SHARE = 0.65  # the steepest step with feathering, against the step with none
 
